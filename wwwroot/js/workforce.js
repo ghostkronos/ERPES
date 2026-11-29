@@ -1,0 +1,264 @@
+// Reinforcement planner, dispatch and recall.
+
+// ==========================================
+// 9. İŞÇİ GÖREVLENDİRME VE AKILLI EŞLEŞTİRME
+// ==========================================
+async function fetchWorkforceOverview() {
+    try {
+        const res = await apiFetch('/api/v1/workforce/overview');
+        if (res.ok) {
+            workforceData = await res.json();
+            if (currentState && currentState.plants) {
+                renderPlantCards(currentState.plants);
+            }
+        }
+    } catch (e) {
+        console.error("Workforce fetch error:", e);
+    }
+}
+
+// Rebuilds a select only when its choices change, so live updates never disturb the user's selection.
+function setSelectOptions(select, options) {
+    const html = options.map(([value, label]) => `<option value="${escapeHtml(value)}">${escapeHtml(label)}</option>`).join('');
+    if (select.dataset.options === html) return;
+    const previous = select.value;
+    select.innerHTML = html;
+    select.dataset.options = html;
+    if (options.some(([value]) => String(value) === previous)) select.value = previous;
+}
+
+function populateMatcherOptions() {
+    const plants = currentState?.plants || [];
+    if (plants.length > 0) {
+        setSelectOptions(document.getElementById('wf-opt-plant'), plants.map(p => [p.id, p.name]));
+    }
+    const roles = workforceData?.roles && workforceData.roles.length > 0
+        ? workforceData.roles
+        : [...new Set((currentState?.mobileWorkers || []).map(w => w.roleOrSkill).filter(Boolean))].sort();
+    if (roles.length > 0) {
+        setSelectOptions(document.getElementById('wf-opt-role'),
+            [...roles.map(r => [r, r]), ['Tümü', 'Tüm Uzmanlık Alanları']]);
+    }
+}
+
+function renderWorkerDirectory() {
+    const list = document.getElementById('worker-directory');
+    const workers = currentState?.mobileWorkers || [];
+    const query = document.getElementById('worker-search').value.trim().toLocaleLowerCase('tr-TR');
+    const cityOf = (w) => (currentState?.plants || []).find(p => p.id === w.currentPlantId)?.city || '';
+
+    const matches = workers.filter(w => !query ||
+        `${w.fullName} ${w.roleOrSkill} ${w.employeeCode} ${cityOf(w)}`.toLocaleLowerCase('tr-TR').includes(query));
+
+    document.getElementById('worker-directory-count').textContent = `${matches.length} / ${workers.length} personel`;
+
+    if (matches.length === 0) {
+        list.innerHTML = '<div class="text-xs text-zinc-500 text-center py-4">Aramaya uyan personel yok.</div>';
+        return;
+    }
+
+    list.innerHTML = matches.map(w => {
+        const isAway = w.currentPlantId !== w.homePlantId;
+        const canDispatch = w.isMobilityAccepted && !isAway && w.status !== 'InTransit';
+        const status = isAway || w.status === 'InTransit'
+            ? '<span class="text-[11px] font-medium text-sky-400">Görevde</span>'
+            : w.isMobilityAccepted
+            ? `<span class="text-[11px] text-emerald-400">Rotasyona uygun (€${Number(w.mobilityAllowanceRate)}/gün)</span>`
+            : '<span class="text-[11px] text-zinc-500">Sabit kadro</span>';
+        return `
+            <div class="p-2.5 rounded-lg bg-zinc-900/70 border border-white/[0.06] flex items-center justify-between gap-3">
+                <div class="min-w-0">
+                    <div class="text-xs font-medium text-zinc-100">${escapeHtml(w.fullName)} <span class="font-mono text-[11px] text-zinc-500">${escapeHtml(w.employeeCode)} · ${Number(w.skillScore)}/100</span></div>
+                    <div class="text-[11px] text-zinc-400 mt-0.5">${escapeHtml(w.roleOrSkill)} · ${escapeHtml(cityOf(w))}</div>
+                    <div class="mt-0.5">${status}</div>
+                </div>
+                ${canDispatch ? `
+                    <button data-needs="operator" onclick="openDispatchModal(${Number(w.id)})"
+                            class="px-2.5 py-1.5 rounded-md bg-zinc-100 hover:bg-white text-zinc-950 font-semibold text-[11px] shrink-0 cursor-pointer">
+                        Görevlendir
+                    </button>` : ''}
+            </div>`;
+    }).join('');
+}
+
+async function runWorkforceOptimizer() {
+    const targetPlantId = parseInt(document.getElementById('wf-opt-plant')?.value || '1', 10);
+    const requiredRoleOrSkill = document.getElementById('wf-opt-role')?.value || 'CNC Operatörü';
+    const deficitCount = parseInt(document.getElementById('wf-opt-count')?.value || '3', 10);
+    const durationDays = parseInt(document.getElementById('wf-opt-days')?.value || '7', 10);
+
+    try {
+        const res = await apiFetch('/api/v1/workforce/optimize', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                targetPlantId,
+                requiredRoleOrSkill,
+                deficitCount,
+                durationDays
+            })
+        });
+
+        if (res.ok) {
+            const data = await res.json();
+            playAlertTone('info');
+            const box = document.getElementById('wf-opt-results');
+            if (!box) return;
+
+            if (!data.candidates || data.candidates.length === 0) {
+                box.innerHTML = `<div class="p-3 rounded-xl bg-rose-950/60 border border-rose-500/50 text-xs text-rose-200">
+                    Seçilen kriterlerde diğer fabrikalarda kadro fazlası ve rotasyon onayı bulunan personel bulunamadı.
+                </div>`;
+                return;
+            }
+
+            box.innerHTML = `
+                <div class="flex items-center justify-between text-xs mb-2">
+                    <span class="font-bold text-emerald-400"><i class="fa-solid fa-circle-check mr-1"></i> ${Number(data.matchedCount)} Uygun Uzman Bulundu</span>
+                    <span class="font-mono text-amber-300">Toplam Maliyet: €${Number(data.totalCost).toLocaleString('tr-TR')}</span>
+                </div>
+                <div class="space-y-2">
+                    ${data.candidates.map((c, idx) => `
+                        <div class="p-2.5 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-2 text-xs">
+                            <div>
+                                <div class="font-bold text-white">#${idx + 1} ${escapeHtml(c.worker.fullName)} <span class="text-cyan-400 font-mono">(Yetkinlik: ${Number(c.worker.skillScore)}/100)</span></div>
+                                <div class="text-[10px] text-slate-400">${escapeHtml(c.worker.currentPlant?.city || 'Bursa')} • ${escapeHtml(c.worker.roleOrSkill)} • Günlük Harcırah: €${Number(c.dailyAllowance)}</div>
+                            </div>
+                            <button data-needs="operator" onclick="quickDispatchWorkerFromMatcher(${Number(c.worker.id)}, ${targetPlantId}, ${durationDays})"
+                                    class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] shrink-0 cursor-pointer">
+                                <i class="fa-solid fa-paper-plane mr-1"></i> Görevlendir (€${Number(c.totalEstimatedCost)})
+                            </button>
+                        </div>
+                    `).join('')}
+                </div>
+            `;
+        } else {
+            showToast('Eşleştirme Hatası', await parseApiError(res, 'Uygun personel listesi getirilemedi.'), 'critical');
+        }
+    } catch (e) {
+        console.error(e);
+        showToast('Bağlantı Hatası', 'Sunucuya ulaşılamadı.', 'critical');
+    }
+}
+
+function attemptLockedWorkerDispatch(fullName) {
+    playAlertTone('critical');
+    showToast('Sözleşme Kısıtı', `${fullName} isimli personelin sözleşmesi sabit kadro statüsünde olduğu için başka bir fabrikaya görevlendirilemez.`, 'critical');
+}
+
+function openDispatchModal(workerId) {
+    const pool = currentState?.mobileWorkers || workforceData?.workers || [];
+    const worker = pool.find(w => w.id === workerId);
+    if (!worker) return;
+
+    document.getElementById('dispatch-worker-id').value = worker.id;
+    document.getElementById('dispatch-worker-name').innerText = `${worker.fullName} (${worker.employeeCode})`;
+    document.getElementById('dispatch-worker-meta').innerText = `${worker.roleOrSkill} • Yetkinlik: ${worker.skillScore}/100 • Günlük Harcırah: €${worker.mobilityAllowanceRate} • Mevcut Fabrika: ${worker.currentPlant?.city || resolvePlantCity(worker.currentPlant, worker.currentPlantId)}`;
+
+    const durationEl = document.getElementById('dispatch-duration-days');
+    if (durationEl) durationEl.value = '7';
+    const reasonEl = document.getElementById('dispatch-reason');
+    if (reasonEl) reasonEl.value = 'Üretim hattı kapasite dengeleme ve uzman personel takviyesi';
+
+    const targetSelect = document.getElementById('dispatch-target-plant');
+    if (targetSelect && currentState && currentState.plants) {
+        const otherPlants = currentState.plants.filter(p => p.id !== worker.currentPlantId);
+        targetSelect.innerHTML = otherPlants.map(p => `<option value="${Number(p.id)}">${escapeHtml(p.name)}</option>`).join('');
+    }
+
+    const modal = document.getElementById('worker-dispatch-modal');
+    if (modal) {
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+    }
+}
+
+function closeDispatchModal() {
+    const modal = document.getElementById('worker-dispatch-modal');
+    if (modal) {
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+    }
+}
+
+async function confirmDirectWorkerDispatch() {
+    const workerId = parseInt(document.getElementById('dispatch-worker-id').value, 10);
+    const toPlantId = parseInt(document.getElementById('dispatch-target-plant').value, 10);
+    const durationDays = parseInt(document.getElementById('dispatch-duration-days').value || '7', 10);
+    const reason = document.getElementById('dispatch-reason').value;
+
+    const ok = await quickDispatchWorker(workerId, toPlantId, durationDays, reason);
+    if (ok) {
+        closeDispatchModal();
+    }
+}
+
+async function quickDispatchWorkerFromMatcher(workerId, toPlantId, durationDays = 7) {
+    const ok = await quickDispatchWorker(workerId, toPlantId, durationDays);
+    if (ok) {
+        // The previous candidate list is stale after a dispatch.
+        await runWorkforceOptimizer();
+    }
+}
+
+async function quickDispatchWorker(workerId, toPlantId, durationDays = 7, reason = 'Üretim hattı kapasite dengeleme görevlendirmesi') {
+    try {
+        const res = await apiFetch('/api/v1/workforce/dispatch', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                workerId,
+                toPlantId,
+                durationDays,
+                reason
+            })
+        });
+
+        const data = await res.json();
+        if (res.ok) {
+            playAlertTone('success');
+            const targetPlantObj = (currentState?.plants || []).find(p => p.id === toPlantId);
+            if (targetPlantObj && targetPlantObj.code) {
+                plantSubTabs[targetPlantObj.code] = 'workers';
+            }
+            const workerName = data.order?.worker?.fullName || 'Uzman Personel';
+            const targetCity = targetPlantObj?.city || 'Hedef Fabrika';
+            showToast('Personel Transfer Ediliyor', `${workerName} ➔ ${targetCity} tesisine atandı ve fabrika kadrosuna eklendi!`, 'success');
+            if (!isLiveStreamConnected()) {
+                await fetchState();
+                await fetchWorkforceOverview();
+                await fetchRadar();
+            }
+            return true;
+        } else {
+            playAlertTone('critical');
+            showToast('Görevlendirme Yapılamadı', data.error || 'İşlem gerçekleştirilemedi.', 'critical');
+            return false;
+        }
+    } catch (e) {
+        console.error(e);
+        showToast('Bağlantı Hatası', 'Sunucuya ulaşılamadı.', 'critical');
+        return false;
+    }
+}
+
+async function recallWorker(orderId) {
+    try {
+        const res = await apiFetch(`/api/v1/workforce/recall/${orderId}`, { method: 'POST' });
+        if (res.ok) {
+            playAlertTone('info');
+            showToast('Görev Tamamlandı', 'Personel ana fabrikasına döndürüldü ve kadro sayıları güncellendi.', 'info');
+            if (!isLiveStreamConnected()) {
+                await fetchState();
+                await fetchWorkforceOverview();
+                await fetchRadar();
+            }
+        } else {
+            playAlertTone('critical');
+            showToast('Geri Döndürme Hatası', await parseApiError(res, 'Personel geri döndürülemedi.'), 'critical');
+        }
+    } catch (e) {
+        console.error(e);
+        showToast('Bağlantı Hatası', 'Sunucuya ulaşılamadı.', 'critical');
+    }
+}

@@ -206,6 +206,105 @@ body:not([data-role="Viewer"]) .viewer-note {
     cursor: wait;
 }
 
+/* Sidebar navigation: always visible on wide screens, a drawer below 1024px */
+@media (max-width: 1023px) {
+    #sidebar {
+        visibility: hidden;
+        transform: translateX(-100%);
+        transition: transform 0.2s ease, visibility 0.2s;
+    }
+
+    body.sidebar-open #sidebar {
+        visibility: visible;
+        transform: none;
+    }
+}
+
+.nav-link {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 10px;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 500;
+    color: #a1a1aa;
+}
+
+.nav-link i {
+    width: 18px;
+    text-align: center;
+}
+
+.nav-link:hover {
+    background: #18181b;
+    color: #f4f4f5;
+}
+
+.nav-link[aria-current="page"] {
+    background: #27272a;
+    color: #ffffff;
+}
+
+/* One map, two sizes */
+[data-page="genel"] #map {
+    height: 420px;
+}
+
+[data-page="harita"] #map {
+    height: max(360px, calc(100vh - 220px));
+}
+
+.form-control {
+    width: 100%;
+    background: #18181b;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 8px;
+    padding: 8px 12px;
+    color: #f4f4f5;
+}
+
+.form-control:focus {
+    outline: 2px solid #38bdf8;
+    outline-offset: 1px;
+}
+
+@media (min-width: 640px) {
+    .form-control.sm\:w-64 {
+        width: 16rem;
+    }
+}
+
+.scenario-card {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    text-align: left;
+    padding: 16px;
+    border-radius: 12px;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-hairline);
+    cursor: pointer;
+}
+
+.scenario-card:hover {
+    border-color: var(--border-hover);
+    background: var(--bg-elevated);
+}
+
+.scenario-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: #ffffff;
+}
+
+.scenario-text {
+    font-size: 12px;
+    line-height: 1.5;
+    color: #a1a1aa;
+}
+
 /* Toast Animation */
 .toast-enter {
     animation: slideInRight 0.24s cubic-bezier(0.16, 1, 0.3, 1) forwards;

@@ -1,0 +1,205 @@
+// Vehicle detail panel.
+
+// ==========================================
+// 6. TAŞIMA ARACI DETAY MODALI (KARA / HAVA / DENİZ)
+// ==========================================
+function openVehicleDetailModal(type, code) {
+    const modal = document.getElementById('vehicle-detail-modal');
+    const iconBox = document.getElementById('veh-modal-icon-box');
+    const iconEl = document.getElementById('veh-modal-icon');
+    const catEl = document.getElementById('veh-modal-category');
+    const titleEl = document.getElementById('veh-modal-title');
+    const bodyEl = document.getElementById('veh-modal-body');
+    const focusBtn = document.getElementById('veh-modal-focus-btn');
+
+    if (!modal || !bodyEl) return;
+
+    if (type === 'land') {
+        const lv = (currentRadar?.landVehicles || []).find(x => x.vehicleCode === code);
+        if (!lv) return;
+
+        iconBox.className = 'w-10 h-10 rounded-xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-300 text-lg';
+        iconEl.className = `fa-solid ${lv.status === 'WorkerShuttle' ? 'fa-van-shuttle' : 'fa-truck-fast'}`;
+        catEl.className = 'text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-700';
+        catEl.innerText = 'KARA LOJİSTİK VE TAŞIMA ARACI';
+        titleEl.innerText = `${lv.plateNumber} — ${lv.vehicleType}`;
+
+        bodyEl.innerHTML = `
+            <div class="grid grid-cols-2 gap-2.5 bg-slate-950 p-3 rounded-xl border border-slate-800">
+                <div>
+                    <div class="text-[10px] text-slate-400">Araç Kodu / Plaka</div>
+                    <div class="font-bold text-white font-mono">${escapeHtml(lv.vehicleCode)} • ${escapeHtml(lv.plateNumber)}</div>
+                </div>
+                <div>
+                    <div class="text-[10px] text-slate-400">Sürücü & İletişim</div>
+                    <div class="font-bold text-white">${escapeHtml(lv.driverName)}</div>
+                    <div class="text-[10px] text-cyan-300 font-mono">${escapeHtml(lv.driverPhone)}</div>
+                </div>
+            </div>
+            <div class="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
+                <div>
+                    <div class="text-[10px] text-slate-400">Taşınan Kaynak / Yük</div>
+                    <div class="font-bold text-cyan-300 text-sm">${escapeHtml(lv.cargoDescription)}</div>
+                    <div class="text-xs text-white font-mono mt-0.5">Miktar: ${escapeHtml(lv.quantityText)}</div>
+                </div>
+                <div class="pt-2 border-t border-slate-800/80 grid grid-cols-2 gap-2">
+                    <div>
+                        <div class="text-[10px] text-slate-400">Çıkış Noktası</div>
+                        <div class="font-semibold text-slate-200">${escapeHtml(lv.originLocation)}</div>
+                    </div>
+                    <div>
+                        <div class="text-[10px] text-slate-400">Varış Fabrikası</div>
+                        <div class="font-bold text-white">${escapeHtml(lv.destinationLocation)}</div>
+                    </div>
+                </div>
+            </div>
+            <div class="grid grid-cols-3 gap-2 text-center bg-slate-950 p-2.5 rounded-xl border border-slate-800">
+                <div>
+                    <div class="text-[10px] text-slate-400">Anlık Hız</div>
+                    <div class="font-mono font-bold text-white">${Number(lv.speedKmh)} km/s</div>
+                </div>
+                <div class="border-x border-slate-800">
+                    <div class="text-[10px] text-slate-400">Konum Koordinatı</div>
+                    <div class="font-mono font-bold text-slate-200">${Number(lv.latitude).toFixed(3)}, ${Number(lv.longitude).toFixed(3)}</div>
+                </div>
+                <div>
+                    <div class="text-[10px] text-slate-400">Tahmini Varış</div>
+                    <div class="font-bold text-emerald-400">${escapeHtml(lv.eta)}</div>
+                </div>
+            </div>
+        `;
+
+        focusBtn.onclick = () => {
+            closeVehicleDetailModal();
+            showOnMap(lv.latitude, lv.longitude, 9);
+        };
+    } else if (type === 'air') {
+        const a = (currentRadar?.aircraft || []).find(x => x.callsign === code);
+        if (!a) return;
+
+        iconBox.className = 'w-10 h-10 rounded-xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-300 text-lg';
+        iconEl.className = 'fa-solid fa-plane-up';
+        catEl.className = 'text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-amber-950 text-amber-300 border border-amber-700';
+        catEl.innerText = 'HAVA KARGO TAŞIMA ARACI';
+        titleEl.innerText = `${a.callsign} — Hava Kargo Seferi`;
+
+        bodyEl.innerHTML = `
+            <div class="grid grid-cols-2 gap-2.5 bg-slate-950 p-3 rounded-xl border border-slate-800">
+                <div>
+                    <div class="text-[10px] text-slate-400">Uçuş Kodu / Kayıt</div>
+                    <div class="font-bold text-white font-mono">${escapeHtml(a.callsign)} (${escapeHtml(a.icao24)})</div>
+                </div>
+                <div>
+                    <div class="text-[10px] text-slate-400">Operatör & Ekip</div>
+                    <div class="font-bold text-white">${escapeHtml(a.pilotOrOperator || 'Hava Kargo Filosu')}</div>
+                    <div class="text-[10px] text-amber-300">${escapeHtml(a.originCountry)}</div>
+                </div>
+            </div>
+            <div class="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
+                <div>
+                    <div class="text-[10px] text-slate-400">Taşınan Kritik Komponent</div>
+                    <div class="font-bold text-cyan-300 text-sm">${escapeHtml(a.cargoType)}</div>
+                </div>
+                <div class="pt-2 border-t border-slate-800/80 grid grid-cols-2 gap-2">
+                    <div>
+                        <div class="text-[10px] text-slate-400">Kalkış Havalimanı</div>
+                        <div class="font-semibold text-slate-200">${escapeHtml(a.originAirport || 'Avrupa Kargo Hub')}</div>
+                    </div>
+                    <div>
+                        <div class="text-[10px] text-slate-400">Hedef Tesis & Havalimanı</div>
+                        <div class="font-bold text-white">${escapeHtml(a.destinationAirport)}</div>
+                        <div class="text-[10px] text-cyan-400">${escapeHtml(a.targetPlantName)}</div>
+                    </div>
+                </div>
+            </div>
+            <div class="grid grid-cols-3 gap-2 text-center bg-slate-950 p-2.5 rounded-xl border border-slate-800">
+                <div>
+                    <div class="text-[10px] text-slate-400">Seyir İrtifası</div>
+                    <div class="font-mono font-bold text-white">${Number(a.altitudeMeters)} m</div>
+                </div>
+                <div class="border-x border-slate-800">
+                    <div class="text-[10px] text-slate-400">Hız / Yön</div>
+                    <div class="font-mono font-bold text-slate-200">${Number(a.velocityKnots)} kn (${Number(a.heading)}°)</div>
+                </div>
+                <div>
+                    <div class="text-[10px] text-slate-400">Sevkiyat Durumu</div>
+                    <div class="font-bold ${a.status === 'Critical' ? 'text-rose-400' : 'text-emerald-400'}">${escapeHtml(a.eta)}</div>
+                </div>
+            </div>
+        `;
+
+        focusBtn.onclick = () => {
+            closeVehicleDetailModal();
+            showOnMap(a.latitude, a.longitude, 8);
+        };
+    } else if (type === 'sea') {
+        const v = (currentRadar?.vessels || []).find(x => x.mmsi === code);
+        if (!v) return;
+
+        iconBox.className = 'w-10 h-10 rounded-xl bg-blue-500/20 border border-blue-500/40 flex items-center justify-center text-blue-300 text-lg';
+        iconEl.className = 'fa-solid fa-ship';
+        catEl.className = 'text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-blue-950 text-blue-300 border border-blue-700';
+        catEl.innerText = 'DENİZ KONTEYNER GEMİSİ';
+        titleEl.innerText = `${v.vesselName} (${v.flag})`;
+
+        bodyEl.innerHTML = `
+            <div class="grid grid-cols-2 gap-2.5 bg-slate-950 p-3 rounded-xl border border-slate-800">
+                <div>
+                    <div class="text-[10px] text-slate-400">Gemi Adı & Deniz Kodu</div>
+                    <div class="font-bold text-white font-mono">${escapeHtml(v.vesselName)} • ${escapeHtml(v.mmsi)}</div>
+                </div>
+                <div>
+                    <div class="text-[10px] text-slate-400">Deniz Acentesi & Kaptan</div>
+                    <div class="font-bold text-white">${escapeHtml(v.captainOrAgency || 'Deniz Lojistik Hattı')}</div>
+                </div>
+            </div>
+            <div class="p-3 rounded-xl bg-slate-950 border border-slate-800 space-y-2">
+                <div>
+                    <div class="text-[10px] text-slate-400">Konteyner Yük Manifestosu</div>
+                    <div class="font-bold text-cyan-300 text-sm">${escapeHtml(v.cargoManifest)}</div>
+                </div>
+                <div class="pt-2 border-t border-slate-800/80 grid grid-cols-2 gap-2">
+                    <div>
+                        <div class="text-[10px] text-slate-400">Çıkış Limanı</div>
+                        <div class="font-semibold text-slate-200">${escapeHtml(v.originPort)}</div>
+                    </div>
+                    <div>
+                        <div class="text-[10px] text-slate-400">Varış Limanı & Fabrika</div>
+                        <div class="font-bold text-white">${escapeHtml(v.destinationPort)}</div>
+                        <div class="text-[10px] text-cyan-400">${escapeHtml(v.targetPlantName)}</div>
+                    </div>
+                </div>
+            </div>
+            <div class="grid grid-cols-3 gap-2 text-center bg-slate-950 p-2.5 rounded-xl border border-slate-800">
+                <div>
+                    <div class="text-[10px] text-slate-400">Gemi Hızı</div>
+                    <div class="font-mono font-bold text-white">${Number(v.speedKnots)} Deniz Mili/s</div>
+                </div>
+                <div class="border-x border-slate-800">
+                    <div class="text-[10px] text-slate-400">Rota Açısı</div>
+                    <div class="font-mono font-bold text-slate-200">${Number(v.course)}°</div>
+                </div>
+                <div>
+                    <div class="text-[10px] text-slate-400">Tahmini Varış (ETA)</div>
+                    <div class="font-bold ${v.status === 'StrikeAlert' ? 'text-rose-400' : 'text-emerald-400'}">${escapeHtml(v.eta)}</div>
+                </div>
+            </div>
+        `;
+
+        focusBtn.onclick = () => {
+            closeVehicleDetailModal();
+            showOnMap(v.latitude, v.longitude, 9);
+        };
+    }
+
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+}
+
+function closeVehicleDetailModal() {
+    const modal = document.getElementById('vehicle-detail-modal');
+    if (modal) {
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+    }
+}

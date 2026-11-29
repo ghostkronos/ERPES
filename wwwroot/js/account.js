@@ -18,6 +18,8 @@ async function loadSession() {
 
     // Role-gated controls are hidden by CSS; the server enforces the same rules.
     document.body.dataset.role = currentUser.role;
+    // Leaves a page the (possibly changed) role may not open.
+    applyRoute();
     const initials = currentUser.fullName.split(/\s+/).filter(Boolean).slice(0, 2)
         .map(part => part[0].toLocaleUpperCase('tr-TR')).join('');
     document.getElementById('user-initials').textContent = initials;
@@ -78,12 +80,6 @@ async function submitPasswordChange(event) {
     } catch (_) {
         showToast('Bağlantı Hatası', 'Sunucuya ulaşılamadı.', 'critical');
     }
-}
-
-async function openUsersModal() {
-    toggleUserMenu(false);
-    setModalOpen('users-modal', true);
-    await renderUsers();
 }
 
 async function renderUsers() {
@@ -152,6 +148,5 @@ document.addEventListener('DOMContentLoaded', () => {
         if (e.key !== 'Escape') return;
         toggleUserMenu(false);
         setModalOpen('account-modal', false);
-        setModalOpen('users-modal', false);
     });
 });
