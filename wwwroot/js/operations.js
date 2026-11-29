@@ -14,28 +14,42 @@ function metricRow(metrics) {
         `<div><dt>${label}</dt><dd class="${tone || ''}">${value}</dd></div>`).join('')}</dl>`;
 }
 
-function materialProposalCard(m) {
+const TRANSPORT_LABELS = { ExpressTruck: 'Ekspres tır', ExpressVan: 'Ekspres panelvan' };
+const DELAY_LABELS = { MarineLogistics: 'Deniz sevkiyatı gecikmesi', AirCargo: 'Hava kargo rötarı' };
+
+// Cost as a share of the penalty it avoids.
+function balanceBar(cost, penalty) {
+    const share = penalty > 0 ? Math.min(100, cost / penalty * 100) : 100;
+    return `<div class="balance" title="Maliyetin önlenen cezaya oranı" aria-hidden="true"><i style="--w:${share.toFixed(1)}%"></i></div>`;
+}
+
+function materialProposalCard(m, alert) {
     const fromCity = resolvePlantCity(m.fromPlant, m.fromPlantId);
     const toCity = resolvePlantCity(m.toPlant, m.toPlantId);
+    const cause = DELAY_LABELS[alert?.sourceType] || 'Acil sevkiyat önerisi';
+    const delay = Number(alert?.delayHours) > 0 ? ` · +${Number(alert.delayHours)} saat` : '';
     return `
-        <article class="item-card" data-tone="critical">
+        <article class="decision">
             <div class="flex items-center justify-between gap-2">
-                <span class="badge badge-critical">Acil sevkiyat önerisi</span>
-                <span class="text-xs font-mono text-zinc-400">#${Number(m.id)}</span>
+                <span class="badge badge-critical">${escapeHtml(cause)}${delay}</span>
+                <span class="text-xs font-mono muted">#${Number(m.id)}</span>
             </div>
-            <h3 class="text-sm font-semibold text-white mt-2">${escapeHtml(m.materialName)}</h3>
-            <p class="text-[13px] text-zinc-300 mt-1">
-                <i class="fa-solid fa-route text-sky-400 mr-1" aria-hidden="true"></i>
-                ${escapeHtml(routeText(m))} · ${Number(m.quantity).toLocaleString('tr-TR')} ${escapeHtml(m.unit)}
-            </p>
+            <div class="route">
+                <div><span class="eyebrow">Kaynak</span><strong>${escapeHtml(fromCity)}</strong></div>
+                <span class="route-line" aria-hidden="true"></span>
+                <div class="text-right"><span class="eyebrow">Hedef</span><strong>${escapeHtml(toCity)}</strong></div>
+            </div>
+            <h3 class="text-[13px]">${Number(m.quantity).toLocaleString('tr-TR')} ${escapeHtml(m.unit)} ${escapeHtml(m.materialName)}
+                <span class="muted">· ${escapeHtml(TRANSPORT_LABELS[m.transportMode] || m.transportMode)}</span></h3>
             ${metricRow([
-                ['Nakliye maliyeti', formatEur(m.estimatedCost), 'text-amber-400'],
+                ['Nakliye maliyeti', formatEur(m.estimatedCost), ''],
                 ['Önlenen ceza', formatEur(m.preventedPenaltyAmount), 'text-emerald-400'],
                 ['Net tasarruf', formatEur(m.preventedPenaltyAmount - m.estimatedCost), 'text-emerald-400']
             ])}
+            ${balanceBar(Number(m.estimatedCost), Number(m.preventedPenaltyAmount))}
             ${decisionButtons(
-                `<button onclick="approveMaterialTransfer(${Number(m.id)}, ${escapeAttrArg(fromCity)}, ${escapeAttrArg(toCity)})" class="btn btn-success flex-1">
-                    <i class="fa-solid fa-truck-fast" aria-hidden="true"></i> Sevkiyatı Onayla
+                `<button onclick="approveMaterialTransfer(${Number(m.id)}, ${escapeAttrArg(fromCity)}, ${escapeAttrArg(toCity)})" class="btn btn-success">
+                    Sevkiyatı onayla <i class="fa-solid fa-arrow-right arrow text-xs" aria-hidden="true"></i>
                 </button>`,
                 'MaterialTransfer', m.id, `${m.materialName} · ${routeText(m)}`)}
         </article>`;
@@ -46,26 +60,27 @@ function workerProposalCard(group) {
     const targetCity = resolvePlantCity(primary.toPlant, primary.toPlantId);
     const total = (key) => group.reduce((sum, w) => sum + Number(w[key] || 0), 0);
     const people = group.map(w => `
-        <li class="flex flex-wrap items-baseline justify-between gap-x-3">
-            <span class="text-[13px] font-medium text-zinc-100">${escapeHtml(w.worker?.fullName || 'Uzman Operatör')}</span>
-            <span class="text-xs text-zinc-400">${escapeHtml(w.worker?.roleOrSkill || 'Uzman')} · ${escapeHtml(resolvePlantCity(w.fromPlant, w.fromPlantId))} · Yetkinlik ${Number(w.worker?.skillScore || 0)}</span>
+        <li>
+            <span class="text-[13px]">${escapeHtml(w.worker?.fullName || 'Uzman Operatör')}</span>
+            <span class="text-xs muted">${escapeHtml(w.worker?.roleOrSkill || 'Uzman')} · ${escapeHtml(resolvePlantCity(w.fromPlant, w.fromPlantId))} · Yetkinlik ${Number(w.worker?.skillScore || 0)}</span>
         </li>`).join('');
 
     return `
-        <article class="item-card" data-tone="warning">
+        <article class="decision">
             <div class="flex items-center justify-between gap-2">
                 <span class="badge badge-warning">Personel takviyesi önerisi</span>
-                <span class="text-xs text-zinc-400">${group.length} kişi</span>
+                <span class="text-xs muted">${group.length} kişi</span>
             </div>
-            <h3 class="text-sm font-semibold text-white mt-2">${escapeHtml(targetCity)} tesisine geçici görevlendirme</h3>
-            <ul class="mt-2 space-y-1.5">${people}</ul>
+            <h3 class="text-[22px] font-light tracking-tight mt-4 mb-2">${escapeHtml(targetCity)} tesisine geçici görevlendirme</h3>
+            <ul class="people">${people}</ul>
             ${metricRow([
-                ['7 günlük maliyet', formatEur(total('estimatedCost')), 'text-amber-400'],
+                ['7 günlük maliyet', formatEur(total('estimatedCost')), ''],
                 ['Önlenen ceza', formatEur(total('preventedPenaltyAmount')), 'text-emerald-400']
             ])}
+            ${balanceBar(total('estimatedCost'), total('preventedPenaltyAmount'))}
             ${decisionButtons(
-                `<button onclick="approveWorkerTransfer(${Number(primary.id)})" class="btn btn-warning flex-1">
-                    <i class="fa-solid fa-user-check" aria-hidden="true"></i> Görevlendirmeyi Onayla
+                `<button onclick="approveWorkerTransfer(${Number(primary.id)})" class="btn btn-warning">
+                    Görevlendirmeyi onayla <i class="fa-solid fa-arrow-right arrow text-xs" aria-hidden="true"></i>
                 </button>`,
                 'WorkerTransfer', primary.id, `${targetCity} tesisine ${group.length} kişilik görevlendirme`)}
         </article>`;
@@ -102,7 +117,8 @@ function renderPrescriptiveDecisionCenter(materialTransfers, workerTransfers, al
     const inTransitWorkers = workerTransfers.filter(w => w.status === 'InTransit');
 
     // Pending decisions first: one card per shipment, one per target plant for staff.
-    const cards = proposedMaterials.map(materialProposalCard);
+    const cards = proposedMaterials.map(m =>
+        materialProposalCard(m, (alerts || []).find(a => a.associatedMaterialTransferOrderId === m.id)));
 
     const workersByTarget = new Map();
     proposedWorkers.forEach(w => {
@@ -154,13 +170,14 @@ function renderAlertFeed(alerts) {
     list.innerHTML = alerts.slice(0, 8).map(a => {
         const tone = a.isResolved ? 'neutral' : a.severity === 'Critical' ? 'critical' : 'warning';
         return `
-            <article class="item-card" data-tone="${tone}">
-                <div class="flex items-center justify-between gap-2">
+            <article class="event" data-tone="${tone}">
+                <i aria-hidden="true"></i>
+                <div class="min-w-0">
+                    <h3 class="text-[13px]">${escapeHtml(cleanTitle(a.title))}</h3>
+                    <p class="text-xs muted mt-1 mb-1.5 leading-relaxed">${escapeHtml(a.description)}</p>
                     <span class="badge badge-${tone}">${a.isResolved ? 'Kapatıldı' : 'Aktif'}</span>
-                    <time class="text-xs font-mono text-zinc-400">${new Date(a.createdAt).toLocaleTimeString('tr-TR')}</time>
                 </div>
-                <h3 class="text-[13px] font-semibold text-zinc-100 mt-2">${escapeHtml(cleanTitle(a.title))}</h3>
-                <p class="text-xs text-zinc-400 mt-1 leading-relaxed">${escapeHtml(a.description)}</p>
+                <time class="text-xs font-mono muted">${new Date(a.createdAt).toLocaleTimeString('tr-TR')}</time>
             </article>`;
     }).join('');
 }

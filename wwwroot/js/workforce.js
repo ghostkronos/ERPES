@@ -3,20 +3,6 @@
 // ==========================================
 // 9. İŞÇİ GÖREVLENDİRME VE AKILLI EŞLEŞTİRME
 // ==========================================
-async function fetchWorkforceOverview() {
-    try {
-        const res = await apiFetch('/api/v1/workforce/overview');
-        if (res.ok) {
-            workforceData = await res.json();
-            if (currentState && currentState.plants) {
-                renderPlantCards(currentState.plants);
-            }
-        }
-    } catch (e) {
-        console.error("Workforce fetch error:", e);
-    }
-}
-
 // Rebuilds a select only when its choices change, so live updates never disturb the user's selection.
 function setSelectOptions(select, options) {
     const html = options.map(([value, label]) => `<option value="${escapeHtml(value)}">${escapeHtml(label)}</option>`).join('');
@@ -32,9 +18,7 @@ function populateMatcherOptions() {
     if (plants.length > 0) {
         setSelectOptions(document.getElementById('wf-opt-plant'), plants.map(p => [p.id, p.name]));
     }
-    const roles = workforceData?.roles && workforceData.roles.length > 0
-        ? workforceData.roles
-        : [...new Set((currentState?.mobileWorkers || []).map(w => w.roleOrSkill).filter(Boolean))].sort();
+    const roles = [...new Set((currentState?.mobileWorkers || []).map(w => w.roleOrSkill).filter(Boolean))].sort();
     if (roles.length > 0) {
         setSelectOptions(document.getElementById('wf-opt-role'),
             [...roles.map(r => [r, r]), ['Tümü', 'Tüm Uzmanlık Alanları']]);
@@ -74,7 +58,7 @@ function renderWorkerDirectory() {
                 </div>
                 ${canDispatch ? `
                     <button data-needs="operator" onclick="openDispatchModal(${Number(w.id)})"
-                            class="px-2.5 py-1.5 rounded-md bg-zinc-100 hover:bg-white text-zinc-950 font-semibold text-xs shrink-0 cursor-pointer">
+                            class="btn btn-secondary shrink-0">
                         Görevlendir
                     </button>` : ''}
             </div>`;
@@ -125,8 +109,8 @@ async function runWorkforceOptimizer() {
                                 <div class="text-[11px] text-zinc-400">${escapeHtml(c.worker.currentPlant?.city || '—')} • ${escapeHtml(c.worker.roleOrSkill)} • Günlük Harcırah: €${Number(c.dailyAllowance)}</div>
                             </div>
                             <button data-needs="operator" onclick="quickDispatchWorkerFromMatcher(${Number(c.worker.id)}, ${targetPlantId}, ${durationDays})"
-                                    class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs shrink-0 cursor-pointer">
-                                <i class="fa-solid fa-paper-plane mr-1"></i> Görevlendir (€${Number(c.totalEstimatedCost)})
+                                    class="btn btn-primary shrink-0">
+                                Görevlendir (€${Number(c.totalEstimatedCost)})
                             </button>
                         </div>
                     `).join('')}
@@ -218,7 +202,6 @@ async function quickDispatchWorker(workerId, toPlantId, durationDays = 7, reason
             if (!isLiveStreamConnected()) {
                 showToast('Personel görevlendirildi', `${workerName} ➔ ${targetCity}`, 'success');
                 await fetchState();
-                await fetchWorkforceOverview();
                 await fetchRadar();
             }
             return true;
@@ -242,7 +225,6 @@ async function recallWorker(orderId) {
             showToast('Görev Tamamlandı', 'Personel ana fabrikasına döndürüldü ve kadro sayıları güncellendi.', 'info');
             if (!isLiveStreamConnected()) {
                 await fetchState();
-                await fetchWorkforceOverview();
                 await fetchRadar();
             }
         } else {

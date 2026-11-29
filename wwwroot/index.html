@@ -1,74 +1,70 @@
 <!DOCTYPE html>
-<html lang="tr" class="dark">
+<html lang="tr">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>ERPES Operasyon Kulesi</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23ffffff'/%3E%3Cpath d='M3 16C7 10 11 8 16 8s9 2 13 8c-4 6-8 8-13 8S7 22 3 16Z' fill='none' stroke='%2314151a' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='4.5' fill='%233550d8'/%3E%3Ccircle cx='16' cy='16' r='2' fill='%2314151a'/%3E%3C/svg%3E">
     <script src="https://cdn.tailwindcss.com"></script>
+    <script src="/js/theme.js?v=21"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-    <link rel="stylesheet" href="/css/style.css?v=17">
+    <link rel="stylesheet" href="/css/style.css?v=21">
 </head>
-<body class="min-h-screen bg-grid-pattern text-zinc-100 antialiased selection:bg-sky-500 selection:text-zinc-950">
+<body class="min-h-screen antialiased">
+    <canvas id="aura" aria-hidden="true"></canvas>
 
     <!-- Bottom-right: on the crisis page this is the alert feed, away from the approval buttons -->
-    <div id="toast-container" aria-live="polite" class="fixed bottom-4 left-4 right-4 sm:left-auto z-[9999] flex flex-col gap-2"></div>
+    <div id="toast-container" aria-live="polite" class="fixed bottom-4 left-4 right-4 sm:left-auto z-[9999] flex flex-col items-end gap-2"></div>
 
     <a href="#icerik" class="skip-link" onclick="event.preventDefault(); document.getElementById('icerik').focus();">İçeriğe geç</a>
 
-    <!-- Single-Row Executive Command Bar -->
-    <header class="sticky top-0 z-50 border-b border-white/[0.08] bg-[#09090b]/90 backdrop-blur-xl">
-        <div class="px-4 lg:px-5 h-14 flex items-center justify-between gap-3">
+    <header class="app-header">
+        <div class="app-bar">
+            <a href="#/genel" class="brand" aria-label="ERPES genel bakış"><svg class="mark" width="34" height="34" viewBox="0 0 32 32" aria-hidden="true"><g class="eye"><path class="lid" d="M2 16C6 9.4 10.7 6.4 16 6.4S26 9.4 30 16C26 22.6 21.3 25.6 16 25.6S6 22.6 2 16Z"/><circle class="iris" cx="16" cy="16" r="5.8"/><path class="arc" d="M16 10.2a5.8 5.8 0 0 1 5.8 5.8"/><circle class="core" cx="16" cy="16" r="2.5"/><circle class="glint" cx="17.1" cy="14.9" r=".75"/></g></svg><span class="word">ERPES</span></a>
+            <h1 id="page-title" class="sr-only">Genel Bakış</h1>
 
-            <div class="flex items-center gap-3 min-w-0">
-                <button id="sidebar-toggle" type="button" aria-controls="sidebar" aria-expanded="false" aria-label="Menüyü aç"
-                        class="lg:hidden w-8 h-8 rounded-lg bg-zinc-900 border border-white/[0.12] flex items-center justify-center text-zinc-300 cursor-pointer shrink-0">
-                    <i class="fa-solid fa-bars text-sm" aria-hidden="true"></i>
+            <nav id="app-nav" class="app-nav" aria-label="Ana menü">
+                <a href="#/genel" data-nav="genel" class="nav-link">Genel Bakış</a>
+                <a href="#/harita" data-nav="harita" class="nav-link">Canlı Harita</a>
+                <a href="#/kriz" data-nav="kriz" class="nav-link">Kriz Merkezi <span id="nav-pending-badge" class="count hidden" title="Onay bekleyen öneri"></span></a>
+                <a href="#/tesisler" data-nav="tesisler" class="nav-link">Tesisler</a>
+                <a href="#/personel" data-nav="personel" data-needs="operator" class="nav-link">Personel</a>
+                <a href="#/kayitlar" data-nav="kayitlar" class="nav-link">Kayıtlar</a>
+                <a href="#/simulasyon" data-nav="simulasyon" data-needs="admin" class="nav-link">Simülasyon</a>
+                <a href="#/kullanicilar" data-nav="kullanicilar" data-needs="admin" class="nav-link">Kullanıcılar</a>
+                <span id="nav-indicator" aria-hidden="true"></span>
+            </nav>
+
+            <div class="tools">
+                <span id="live-stream" class="live hidden md:flex" data-status="reconnecting">
+                    <span class="dot" aria-hidden="true"></span>
+                    <span id="live-stream-badge">Bağlanıyor...</span>
+                    <span id="live-clock" class="font-mono text-xs muted tabular-nums">--:--:--</span>
+                </span>
+
+                <a id="crisis-counter" href="#/kriz" class="pill">Yükleniyor…</a>
+
+                <button type="button" class="icon-btn" onclick="toggleTheme()" aria-label="Açık ve koyu tema arasında geç" title="Tema">
+                    <i class="fa-solid fa-circle-half-stroke text-sm" aria-hidden="true"></i>
                 </button>
-                <a href="#/genel" class="flex items-center gap-3 shrink-0">
-                    <span class="hidden sm:flex w-8 h-8 rounded-lg bg-zinc-900 border border-white/[0.12] items-center justify-center text-sky-400 shadow-inner">
-                        <i class="fa-solid fa-tower-observation text-sm" aria-hidden="true"></i>
-                    </span>
-                    <span class="font-semibold text-sm tracking-tight text-white">ERPES</span>
-                </a>
-                <span class="text-zinc-600 hidden sm:inline">/</span>
-                <h1 id="page-title" class="text-sm font-medium text-zinc-300 truncate hidden sm:block">Genel Bakış</h1>
-            </div>
-
-            <div class="flex items-center gap-2.5 shrink-0">
-                <div class="hidden lg:flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-zinc-900/90 border border-white/[0.08]">
-                    <span id="live-stream-dot" class="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse"></span>
-                    <span id="live-stream-badge" class="text-xs text-amber-300 font-medium">Bağlanıyor...</span>
-                </div>
-
-                <a id="crisis-counter" href="#/kriz" class="px-2.5 py-1 text-xs font-semibold rounded-md bg-emerald-500/10 border border-emerald-500/25 text-emerald-400">
-                    Yükleniyor…
-                </a>
-
-                <div class="hidden md:flex items-center gap-1.5 pl-2.5 border-l border-white/[0.08] font-mono tabular-nums">
-                    <span id="live-clock" class="text-[13px] font-medium text-zinc-200">--:--:--</span>
-                    <span class="text-[11px] text-zinc-400">TRT</span>
-                </div>
 
                 <div id="user-menu-root" class="relative">
                     <button id="user-menu-button" type="button" onclick="toggleUserMenu()" aria-haspopup="true" aria-expanded="false" aria-controls="user-menu"
-                            class="flex items-center gap-2 pl-1 pr-2 py-1 rounded-lg bg-zinc-900/90 border border-white/[0.08] hover:border-white/[0.18] cursor-pointer">
-                        <span id="user-initials" class="w-6 h-6 rounded-md bg-sky-500/15 text-sky-300 text-[11px] font-semibold flex items-center justify-center">··</span>
-                        <span class="hidden xl:flex flex-col items-start leading-tight">
-                            <span id="user-name" class="text-xs font-medium text-zinc-100 max-w-[140px] truncate">...</span>
-                            <span id="user-role" class="text-[11px] text-zinc-400"></span>
-                        </span>
-                        <i class="fa-solid fa-chevron-down text-[11px] text-zinc-400" aria-hidden="true"></i>
+                            aria-label="Hesap menüsü" class="cursor-pointer rounded-full block">
+                        <span id="user-initials" class="avatar">··</span>
                     </button>
-                    <div id="user-menu" class="hidden absolute right-0 mt-2 w-60 rounded-xl bg-[#111114] border border-white/[0.12] shadow-2xl p-1.5 z-[60]">
-                        <div class="px-2.5 py-2 border-b border-white/[0.08] mb-1">
-                            <div id="user-menu-name" class="text-[13px] font-semibold text-white truncate"></div>
-                            <div id="user-menu-email" class="text-xs text-zinc-400 truncate"></div>
+                    <div id="user-menu" class="menu hidden">
+                        <div class="px-2.5 py-2 mb-1 border-b border-white/[0.08]">
+                            <div id="user-name" class="hidden"></div>
+                            <div id="user-menu-name" class="text-[13px] font-medium truncate"></div>
+                            <div id="user-menu-email" class="text-xs muted truncate"></div>
+                            <div id="user-role" class="text-[11px] muted mt-0.5"></div>
                         </div>
-                        <button type="button" onclick="openAccountModal()" class="w-full text-left px-2.5 py-2 rounded-lg text-[13px] text-zinc-200 hover:bg-zinc-800 flex items-center gap-2 cursor-pointer">
-                            <i class="fa-solid fa-user-gear w-4 text-zinc-400" aria-hidden="true"></i> Hesabım
+                        <button type="button" onclick="openAccountModal()">
+                            <i class="fa-solid fa-user-gear w-4 muted" aria-hidden="true"></i> Hesabım
                         </button>
-                        <button type="button" onclick="logout()" class="w-full text-left px-2.5 py-2 rounded-lg text-[13px] text-rose-300 hover:bg-zinc-800 flex items-center gap-2 cursor-pointer">
+                        <button type="button" onclick="logout()" class="text-rose-400">
                             <i class="fa-solid fa-right-from-bracket w-4" aria-hidden="true"></i> Çıkış Yap
                         </button>
                     </div>
@@ -77,101 +73,72 @@
         </div>
     </header>
 
-    <div id="sidebar-backdrop" class="hidden fixed inset-0 top-14 z-30 bg-black/60 lg:hidden"></div>
-
-    <aside id="sidebar" class="fixed left-0 bottom-0 top-14 z-40 w-56 overflow-y-auto border-r border-white/[0.08] bg-[#0d0d10] p-3">
-        <nav aria-label="Ana menü" class="space-y-1">
-            <a href="#/genel" data-nav="genel" class="nav-link"><i class="fa-solid fa-gauge-high" aria-hidden="true"></i> Genel Bakış</a>
-            <a href="#/harita" data-nav="harita" class="nav-link"><i class="fa-solid fa-map-location-dot" aria-hidden="true"></i> Canlı Harita</a>
-            <a href="#/kriz" data-nav="kriz" class="nav-link">
-                <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> Kriz Merkezi
-                <span id="nav-pending-badge" class="hidden ml-auto min-w-[20px] text-center px-1.5 rounded-full bg-rose-500 text-zinc-950 text-xs font-semibold" title="Onay bekleyen öneri"></span>
-            </a>
-            <a href="#/tesisler" data-nav="tesisler" class="nav-link"><i class="fa-solid fa-industry" aria-hidden="true"></i> Tesisler</a>
-            <a href="#/personel" data-nav="personel" data-needs="operator" class="nav-link"><i class="fa-solid fa-users" aria-hidden="true"></i> Personel</a>
-            <a href="#/kayitlar" data-nav="kayitlar" class="nav-link"><i class="fa-solid fa-clipboard-list" aria-hidden="true"></i> Kayıtlar</a>
-
-            <div data-needs="admin" class="pt-3 mt-3 border-t border-white/[0.08] space-y-1">
-                <div class="px-2.5 pb-1 text-xs font-medium uppercase tracking-wider text-zinc-400">Yönetim</div>
-                <a href="#/simulasyon" data-nav="simulasyon" class="nav-link"><i class="fa-solid fa-flask" aria-hidden="true"></i> Simülasyon</a>
-                <a href="#/kullanicilar" data-nav="kullanicilar" class="nav-link"><i class="fa-solid fa-user-shield" aria-hidden="true"></i> Kullanıcılar</a>
-            </div>
-        </nav>
-    </aside>
-
-    <main id="icerik" tabindex="-1" class="lg:pl-56 focus:outline-none">
-        <div class="max-w-[1600px] mx-auto px-4 lg:px-5 py-5">
+    <main id="icerik" tabindex="-1" class="focus:outline-none">
+        <div class="page-shell">
 
             <div id="data-error" role="alert" class="hidden mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-500/35 bg-rose-500/10 px-4 py-3">
                 <span class="text-[13px] text-rose-200"><i class="fa-solid fa-plug-circle-xmark mr-2" aria-hidden="true"></i>Güncel veriler alınamadı. Gösterilen bilgiler eski olabilir.</span>
-                <button type="button" onclick="fetchState(); fetchRadar(); fetchWorkforceOverview();" class="btn btn-secondary">Tekrar dene</button>
+                <button type="button" onclick="fetchState(); fetchRadar();" class="btn btn-secondary">Tekrar dene</button>
             </div>
 
             <!-- ============ GENEL BAKIŞ ============ -->
-            <section data-page="genel" class="space-y-5">
-                <!-- Executive KPI Strip -->
-                <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
-                    <div class="surface-card rounded-xl p-4" title="Kayıtlı tedarik aksamalarından onaylı transferle karşılananların oranı">
-                        <div class="flex items-center justify-between gap-2 mb-2">
-                            <span class="text-xs font-medium uppercase tracking-wider text-zinc-400">OTIF Teslimat Oranı</span>
-                            <span class="font-mono text-[11px] px-2 py-0.5 rounded bg-zinc-900 text-zinc-400 border border-white/[0.08] whitespace-nowrap">Hedef %95</span>
-                        </div>
-                        <div id="kpi-otif" class="text-2xl font-semibold font-mono tabular-nums text-white tracking-tight">—</div>
-                        <div class="mt-2 pt-2 border-t border-white/[0.06] flex items-center justify-between gap-2 text-xs">
-                            <span id="kpi-otif-detail" class="text-zinc-400 truncate">—</span>
-                            <span id="kpi-otif-status" class="text-zinc-400 font-medium whitespace-nowrap">—</span>
-                        </div>
+            <section data-page="genel">
+                <div class="page-head">
+                    <div class="rise" style="--d:0">
+                        <div id="hero-date" class="eyebrow">&nbsp;</div>
+                        <h2 id="hero-title" class="page-title">Operasyon durumu yükleniyor…</h2>
+                        <p id="hero-lead" class="page-lead">&nbsp;</p>
                     </div>
-
-                    <div class="surface-card rounded-xl p-4">
-                        <div class="flex items-center justify-between gap-2 mb-2">
-                            <span class="text-xs font-medium uppercase tracking-wider text-zinc-400">Kritik Stok Yetme Süresi</span>
-                            <span class="font-mono text-[11px] px-2 py-0.5 rounded bg-zinc-900 text-amber-400/90 border border-amber-500/20 whitespace-nowrap">Eşik 3.0 Gün</span>
-                        </div>
-                        <div id="kpi-tts" class="text-2xl font-semibold font-mono tabular-nums text-amber-400 tracking-tight">—</div>
-                        <div class="mt-2 pt-2 border-t border-white/[0.06] flex items-center justify-between gap-2 text-xs">
-                            <span id="kpi-tts-material" class="text-zinc-400 truncate">—</span>
-                            <span id="kpi-tts-consumption" class="text-zinc-300 font-mono whitespace-nowrap"></span>
-                        </div>
-                    </div>
-
-                    <div class="surface-card rounded-xl p-4">
-                        <div class="flex items-center justify-between gap-2 mb-2">
-                            <span class="text-xs font-medium uppercase tracking-wider text-zinc-400">Tesis İş Yükü Farkı</span>
-                            <span id="kpi-variance-count" class="font-mono text-[11px] px-2 py-0.5 rounded bg-zinc-900 text-zinc-400 border border-white/[0.08] whitespace-nowrap">— Tesis</span>
-                        </div>
-                        <div id="kpi-variance" class="text-2xl font-semibold font-mono tabular-nums text-sky-400 tracking-tight">—</div>
-                        <div class="mt-2 pt-2 border-t border-white/[0.06] flex items-center justify-between gap-2 text-xs">
-                            <span id="kpi-variance-breakdown" class="text-zinc-400 truncate">—</span>
-                        </div>
-                    </div>
-
-                    <div class="surface-card rounded-xl p-4">
-                        <div class="flex items-center justify-between gap-2 mb-2">
-                            <span class="text-xs font-medium uppercase tracking-wider text-zinc-400">Önlenen Gecikme Cezası</span>
-                            <span class="font-mono text-[11px] px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 whitespace-nowrap">Toplam</span>
-                        </div>
-                        <div id="kpi-savings" class="text-2xl font-semibold font-mono tabular-nums text-emerald-400 tracking-tight">—</div>
-                        <div id="kpi-cost" class="mt-2 pt-2 border-t border-white/[0.06] text-xs font-mono text-zinc-400 truncate">
-                            Acil Sevkiyat Maliyeti: —
-                        </div>
+                    <div class="status-chips rise" style="--d:1">
+                        <div id="overview-status" class="status-chips"><div class="skeleton" aria-hidden="true"></div><div class="skeleton" aria-hidden="true"></div></div>
+                        <a id="hero-action" href="#/kriz" class="btn btn-primary hidden"><span id="hero-action-label">Öneriyi incele</span> <i class="fa-solid fa-arrow-right arrow text-xs" aria-hidden="true"></i></a>
                     </div>
                 </div>
 
-                <div class="grid grid-cols-1 xl:grid-cols-12 gap-4">
-                    <div class="xl:col-span-8" data-map-slot></div>
+                <div class="kpis">
+                    <div class="kpi rise" style="--d:2" title="Kayıtlı tedarik aksamalarından onaylı transferle karşılananların oranı">
+                        <div class="eyebrow">OTIF teslimat oranı</div>
+                        <div id="kpi-otif" class="kpi-value">—</div>
+                        <div class="meter"><i id="kpi-otif-bar"></i></div>
+                        <div class="kpi-foot"><span id="kpi-otif-detail" class="truncate">—</span><span id="kpi-otif-status" class="whitespace-nowrap">Hedef %95</span></div>
+                    </div>
+                    <div class="kpi rise" style="--d:3">
+                        <div class="eyebrow">Kritik stok süresi</div>
+                        <div id="kpi-tts" class="kpi-value">—</div>
+                        <div class="meter"><i id="kpi-tts-bar"></i></div>
+                        <div class="kpi-foot"><span id="kpi-tts-material" class="truncate">—</span><span id="kpi-tts-consumption" class="font-mono whitespace-nowrap"></span></div>
+                    </div>
+                    <div class="kpi rise" style="--d:4">
+                        <div class="eyebrow">Tesis iş yükü farkı</div>
+                        <div id="kpi-variance" class="kpi-value">—</div>
+                        <div id="kpi-variance-bars" class="meter bars"></div>
+                        <div class="kpi-foot"><span id="kpi-variance-breakdown" class="truncate">—</span><span id="kpi-variance-count" class="whitespace-nowrap">— Tesis</span></div>
+                    </div>
+                    <div class="kpi rise" style="--d:5">
+                        <div class="eyebrow">Önlenen gecikme cezası</div>
+                        <div id="kpi-savings" class="kpi-value">—</div>
+                        <div class="meter" title="Önlenen cezanın acil operasyon maliyetine oranı"><i id="kpi-savings-bar" style="--c: var(--ok)"></i></div>
+                        <div class="kpi-foot"><span id="kpi-cost" class="truncate">Acil operasyon maliyeti: —</span></div>
+                    </div>
+                </div>
 
-                    <div class="order-first xl:order-none xl:col-span-4 flex flex-col gap-4">
-                        <div class="surface-card rounded-xl p-4">
-                            <h2 class="font-semibold text-sm text-white pb-3 mb-3 border-b border-white/[0.08]">Durum Özeti</h2>
-                            <div id="overview-status" class="grid grid-cols-3 gap-2"><div class="skeleton" aria-hidden="true"></div><div class="skeleton" aria-hidden="true"></div><div class="skeleton" aria-hidden="true"></div></div>
-                        </div>
-                        <div class="surface-card rounded-xl p-4 flex-1">
-                            <div class="flex items-center justify-between pb-3 mb-3 border-b border-white/[0.08]">
-                                <h2 class="font-semibold text-sm text-white">Tesisler</h2>
-                                <a href="#/tesisler" class="text-[13px] text-sky-400 hover:text-sky-300">Detaylar</a>
+                <div class="overview-grid">
+                    <div class="rise min-w-0" style="--d:6" data-map-slot></div>
+
+                    <div class="stack min-w-0">
+                        <div class="surface-card rise" style="--d:7">
+                            <div class="card-head">
+                                <h2 class="card-title">Tesisler</h2>
+                                <a href="#/tesisler" class="text-[13px] text-sky-400">Ayrıntılar</a>
                             </div>
-                            <div id="overview-plants" class="space-y-2"><div class="skeleton" aria-hidden="true"></div><div class="skeleton" aria-hidden="true"></div><div class="skeleton" aria-hidden="true"></div></div>
+                            <div id="overview-plants"><div class="skeleton mx-4 mb-4" aria-hidden="true"></div></div>
+                        </div>
+                        <div class="surface-card rise" style="--d:8">
+                            <div class="card-head">
+                                <h2 class="card-title">Canlı kargo uçuşları</h2>
+                                <span class="dot" aria-hidden="true"></span>
+                            </div>
+                            <div id="overview-flights"><div class="skeleton mx-4 mb-4" aria-hidden="true"></div></div>
                         </div>
                     </div>
                 </div>
@@ -181,56 +148,43 @@
             <section data-page="harita" class="hidden">
                 <div data-map-slot>
                     <!-- One map instance; the router moves it between the overview and the map page. -->
-                    <div id="map-shell" class="surface-card rounded-xl overflow-hidden flex flex-col">
-                        <div class="px-4 py-3 border-b border-white/[0.08] flex flex-wrap items-center justify-between gap-2">
-                            <div class="flex items-center gap-2.5">
-                                <span class="w-2 h-2 rounded-full bg-sky-400"></span>
-                                <h2 class="font-semibold text-sm text-white">Canlı Fabrika ve Filo Haritası</h2>
-                                <span id="radar-source-badge" class="text-xs font-mono px-2 py-0.5 rounded bg-zinc-900 text-zinc-400 border border-white/[0.08]">
-                                    Canlı Filo Takibi
-                                </span>
+                    <div id="map-shell" class="surface-card">
+                        <div class="card-head">
+                            <div>
+                                <h2 class="card-title">Canlı ağ</h2>
+                                <p id="radar-source-badge" class="card-sub">Canlı filo takibi</p>
                             </div>
-
-                            <div class="flex flex-wrap items-center gap-1 bg-zinc-900/90 p-1 rounded-lg border border-white/[0.08]">
-                                <button id="filter-btn-all" type="button" aria-pressed="true" onclick="setMapFilter('all')"
-                                        class="px-2.5 py-1 rounded-md text-xs font-semibold bg-zinc-800 text-white transition-colors cursor-pointer">
-                                    Tümü
-                                </button>
-                                <button id="filter-btn-plants" type="button" aria-pressed="false" onclick="setMapFilter('plants')"
-                                        class="px-2.5 py-1 rounded-md text-xs font-medium text-zinc-400 hover:text-zinc-200 transition-colors cursor-pointer">
-                                    Tesisler (<span id="plant-count">0</span>)
-                                </button>
-                                <button id="filter-btn-land" type="button" aria-pressed="false" onclick="setMapFilter('land')"
-                                        class="px-2.5 py-1 rounded-md text-xs font-medium text-zinc-400 hover:text-zinc-200 transition-colors cursor-pointer">
-                                    Kara (<span id="live-land-count">0</span>)
-                                </button>
-                                <button id="filter-btn-vessels" type="button" aria-pressed="false" onclick="setMapFilter('vessels')"
-                                        class="px-2.5 py-1 rounded-md text-xs font-medium text-zinc-400 hover:text-zinc-200 transition-colors cursor-pointer">
-                                    Deniz (<span id="live-vessel-count">0</span>)
-                                </button>
-                                <button id="filter-btn-aircraft" type="button" aria-pressed="false" onclick="setMapFilter('aircraft')"
-                                        class="px-2.5 py-1 rounded-md text-xs font-medium text-zinc-400 hover:text-zinc-200 transition-colors cursor-pointer">
-                                    Hava (<span id="live-flight-count">0</span>)
-                                </button>
-                                <span class="w-px h-4 bg-white/[0.12] mx-0.5" aria-hidden="true"></span>
-                                <button id="traffic-toggle" type="button" aria-pressed="true" onclick="toggleAirTraffic()" class="toggle-chip"
-                                        title="Şirket filosu dışındaki uçuşları göster veya gizle">
-                                    Çevre trafiği (<span id="live-traffic-count">0</span>)
-                                </button>
+                            <div class="filters">
+                                <div id="map-seg" class="seg" role="group" aria-label="Harita filtresi">
+                                    <span class="seg-pill" aria-hidden="true"></span>
+                                    <button id="filter-btn-all" type="button" aria-pressed="true" onclick="setMapFilter('all')">Tümü</button>
+                                    <button id="filter-btn-plants" type="button" aria-pressed="false" onclick="setMapFilter('plants')">Tesisler <em id="plant-count">0</em></button>
+                                    <button id="filter-btn-land" type="button" aria-pressed="false" onclick="setMapFilter('land')">Kara <em id="live-land-count">0</em></button>
+                                    <button id="filter-btn-vessels" type="button" aria-pressed="false" onclick="setMapFilter('vessels')">Deniz <em id="live-vessel-count">0</em></button>
+                                    <button id="filter-btn-aircraft" type="button" aria-pressed="false" onclick="setMapFilter('aircraft')">Hava <em id="live-flight-count">0</em></button>
+                                </div>
+                                <button id="traffic-toggle" type="button" aria-pressed="true" onclick="toggleAirTraffic()" class="chip"
+                                        title="Canlı kargo uçuşlarını göster veya gizle">Canlı kargo <em id="live-traffic-count">0</em></button>
                             </div>
                         </div>
 
-                        <div id="map" class="w-full relative z-10"></div>
-
-                        <div class="px-4 py-2 bg-[#0d0d10] border-t border-white/[0.06] flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-400">
-                            <div class="flex flex-wrap items-center gap-4">
-                                <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-sm bg-sky-400"></span> Fabrika</span>
-                                <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-emerald-400"></span> Kara filosu</span>
-                                <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-blue-400"></span> Şirket gemisi</span>
-                                <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-amber-400"></span> Şirket kargo uçağı</span>
-                                <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-zinc-500"></span> Çevre trafiği</span>
+                        <div class="map-box">
+                            <div id="map" class="w-full"></div>
+                            <div class="base-switch" role="group" aria-label="Harita görünümü">
+                                <button type="button" data-base="plain" aria-pressed="true" onclick="setMapBase('plain')">Sade</button>
+                                <button type="button" data-base="road" aria-pressed="false" onclick="setMapBase('road')">Karayolu</button>
                             </div>
-                            <span class="text-zinc-400">Detay için simgelere tıklayın · Yakınlaştırma: Ctrl + kaydırma</span>
+                        </div>
+
+                        <div class="legend">
+                            <span style="--c:var(--accent)"><i class="square"></i>Fabrika</span>
+                            <span style="--c:var(--ok)"><i></i>Kara filosu</span>
+                            <span style="--c:var(--sea)"><i></i>Şirket gemisi</span>
+                            <span style="--c:var(--air)"><i></i>Şirket kargo uçağı</span>
+                            <span style="--c:var(--ink)"><i></i>Canlı kargo uçuşu</span>
+                            <span class="hint">Ayrıntı için simgelere tıklayın · Yakınlaştırma: Ctrl + kaydırma</span>
+                            <span class="source"><span id="flight-source">Canlı uçuş verisi alınıyor</span> ·
+                                <a href="https://adsb.fi" target="_blank" rel="noopener noreferrer">adsb.fi</a></span>
                         </div>
                     </div>
                 </div>
@@ -238,61 +192,58 @@
 
             <!-- ============ KRİZ MERKEZİ ============ -->
             <section data-page="kriz" class="hidden">
-                <div class="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
-                    <div class="xl:col-span-7 surface-card rounded-xl p-4">
-                        <div class="flex items-center justify-between pb-3 mb-3 border-b border-white/[0.08]">
-                            <div>
-                                <h2 class="font-semibold text-sm text-white">Kriz Çözüm Merkezi</h2>
-                                <p class="text-xs text-zinc-400 mt-0.5">Otomatik transfer ve personel önerileri</p>
-                            </div>
-                        </div>
-
-                        <p class="viewer-note mb-3 p-2.5 rounded-lg bg-sky-500/10 border border-sky-500/25 text-xs text-sky-200">
-                            Yalnızca görüntüleme yetkiniz var. Onay için yöneticinizden Operatör rolü isteyin.
-                        </p>
-
-                        <div id="prescriptive-action-container" class="space-y-3"><div class="skeleton" aria-hidden="true"></div><div class="skeleton" aria-hidden="true"></div></div>
+                <div class="page-head rise" style="--d:0">
+                    <div>
+                        <div class="eyebrow">Kriz merkezi</div>
+                        <h2 class="page-title">Karar bekleyen öneriler</h2>
+                        <p class="page-lead">Her öneri maliyeti ve önlediği cezayla birlikte gelir.</p>
                     </div>
+                </div>
 
-                    <div class="xl:col-span-5 surface-card rounded-xl p-4">
-                        <div class="flex items-center justify-between pb-2.5 mb-3 border-b border-white/[0.08]">
-                            <h2 class="font-semibold text-[13px] uppercase tracking-wider text-zinc-300 flex items-center gap-2">
-                                <i class="fa-solid fa-bell text-amber-400 text-xs" aria-hidden="true"></i> Operasyon Bildirimleri
-                            </h2>
-                            <span class="text-[11px] text-emerald-400 font-medium flex items-center gap-1.5">
-                                <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span> Canlı
-                            </span>
+                <p class="viewer-note mb-4 px-4 py-3 rounded-xl bg-sky-500/10 border border-sky-500/25 text-xs text-sky-300">
+                    Yalnızca görüntüleme yetkiniz var. Onay için yöneticinizden Operatör rolü isteyin.
+                </p>
+
+                <div class="crisis-grid">
+                    <div id="prescriptive-action-container" class="space-y-4 min-w-0 rise" style="--d:1"><div class="skeleton" aria-hidden="true"></div><div class="skeleton" aria-hidden="true"></div></div>
+
+                    <div class="surface-card rise min-w-0" style="--d:2">
+                        <div class="card-head">
+                            <h2 class="card-title">Operasyon bildirimleri</h2>
+                            <span class="live"><span class="dot" aria-hidden="true"></span> Canlı</span>
                         </div>
-                        <div id="recent-alerts-list" class="space-y-2 max-h-[65vh] overflow-y-auto pr-1"><div class="skeleton" aria-hidden="true"></div><div class="skeleton" aria-hidden="true"></div><div class="skeleton" aria-hidden="true"></div></div>
+                        <div id="recent-alerts-list" class="timeline"><div class="skeleton" aria-hidden="true"></div></div>
                     </div>
                 </div>
             </section>
 
             <!-- ============ TESİSLER ============ -->
-            <section data-page="tesisler" class="hidden space-y-3.5">
-                <div class="flex flex-wrap items-center justify-between gap-3">
+            <section data-page="tesisler" class="hidden">
+                <div class="page-head rise" style="--d:0">
                     <div>
-                        <h2 class="font-semibold text-base text-white">Fabrika Bazlı Kaynak ve İş Gücü Yönetimi</h2>
-                        <p class="text-[13px] text-zinc-400 mt-0.5">
-                            Her fabrikanın altında taşıma araçları, personel kadrosu ve emniyet stokları yer alır.
-                        </p>
+                        <div class="eyebrow">Tesisler</div>
+                        <h2 class="page-title">Yük, kadro ve stok</h2>
+                        <p class="page-lead">Her tesisin taşıma araçları, personel kadrosu ve emniyet stokları.</p>
                     </div>
-                    <a data-needs="operator" href="#/personel"
-                       class="px-3.5 py-2 rounded-lg bg-zinc-100 hover:bg-white text-zinc-950 font-semibold text-[13px] flex items-center gap-2 transition-colors shadow-sm">
-                        <i class="fa-solid fa-users-viewfinder text-zinc-700" aria-hidden="true"></i> Personel Takviyesi Planla
-                    </a>
+                    <a data-needs="operator" href="#/personel" class="btn btn-primary">Personel takviyesi planla <i class="fa-solid fa-arrow-right arrow text-xs" aria-hidden="true"></i></a>
                 </div>
 
-                <div id="plant-cards-container" class="grid grid-cols-1 lg:grid-cols-2 2xl:grid-cols-3 gap-4 items-start"><div class="skeleton" aria-hidden="true"></div><div class="skeleton" aria-hidden="true"></div><div class="skeleton" aria-hidden="true"></div></div>
+                <div id="plant-cards-container" class="plant-grid rise" style="--d:1"><div class="skeleton" aria-hidden="true"></div><div class="skeleton" aria-hidden="true"></div><div class="skeleton" aria-hidden="true"></div></div>
             </section>
 
             <!-- ============ PERSONEL ============ -->
             <section data-page="personel" data-needs="operator" class="hidden">
-                <div class="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
-                    <div class="xl:col-span-5 surface-card rounded-xl p-4">
+                <div class="page-head rise" style="--d:0">
+                    <div>
+                        <div class="eyebrow">Personel</div>
+                        <h2 class="page-title">Doğru uzman, doğru tesiste</h2>
+                        <p class="page-lead">Kadro fazlası olan tesislerden rotasyona uygun uzmanları eşleştirin.</p>
+                    </div>
+                </div>
+                <div class="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start rise" style="--d:1">
+                    <div class="xl:col-span-5 surface-card p-5">
                         <div class="border-b border-white/[0.08] pb-3 mb-4">
                             <h2 class="font-semibold text-sm text-white flex items-center gap-2">
-                                <i class="fa-solid fa-users-viewfinder text-amber-400" aria-hidden="true"></i>
                                 Personel Takviyesi Planlayıcı
                             </h2>
                             <p class="text-xs text-zinc-400 mt-0.5">
@@ -318,7 +269,7 @@
                                 <input id="wf-opt-days" type="number" min="1" max="30" value="7" required class="form-control font-mono">
                             </div>
                             <button type="submit"
-                                    class="sm:col-span-2 py-2.5 px-4 rounded-lg bg-zinc-100 hover:bg-white text-zinc-950 font-semibold text-[13px] flex items-center justify-center gap-2 transition-colors cursor-pointer">
+                                    class="sm:col-span-2 btn btn-primary">
                                 <i class="fa-solid fa-magnifying-glass-chart" aria-hidden="true"></i> Uygun Personelleri Listele
                             </button>
                         </form>
@@ -330,7 +281,7 @@
                         </div>
                     </div>
 
-                    <div class="xl:col-span-7 surface-card rounded-xl p-4">
+                    <div class="xl:col-span-7 surface-card p-5">
                         <div class="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] pb-3 mb-3">
                             <div>
                                 <h2 class="font-semibold text-sm text-white">Personel Listesi</h2>
@@ -345,7 +296,14 @@
 
             <!-- ============ KAYITLAR ============ -->
             <section data-page="kayitlar" class="hidden">
-                <div class="surface-card rounded-xl p-4">
+                <div class="page-head rise" style="--d:0">
+                    <div>
+                        <div class="eyebrow">Kayıtlar</div>
+                        <h2 class="page-title">Ne yapıldı, ne bekliyor</h2>
+                        <p class="page-lead">Sevkiyatlar, görevlendirmeler ve kimin neyi onayladığı.</p>
+                    </div>
+                </div>
+                <div class="surface-card p-5 rise" style="--d:1">
                     <div class="pb-3 mb-3 border-b border-white/[0.08]">
                         <h2 class="font-semibold text-sm text-white">Sevkiyat ve Personel Görevlendirmeleri</h2>
                         <p class="text-xs text-zinc-400 mt-0.5">Onay bekleyenlerin tümü ile son 10 sevkiyat ve son 15 görevlendirme</p>
@@ -369,7 +327,7 @@
                     <p id="ledger-no-match" class="hidden text-[13px] text-zinc-400 text-center py-4">Bu filtreye uyan kayıt yok.</p>
                 </div>
 
-                <div data-needs="operator" class="surface-card rounded-xl p-4 mt-4">
+                <div data-needs="operator" class="surface-card p-5 mt-5 rise" style="--d:2">
                     <div class="pb-3 mb-3 border-b border-white/[0.08]">
                         <h2 class="font-semibold text-sm text-white">İşlem Kaydı</h2>
                         <p class="text-xs text-zinc-400 mt-0.5">Kim, neyi, ne zaman yaptı. Sistem sıfırlansa da korunur; son 100 işlem.</p>
@@ -379,13 +337,16 @@
             </section>
 
             <!-- ============ SİMÜLASYON ============ -->
-            <section data-page="simulasyon" data-needs="admin" class="hidden space-y-4">
-                <div>
-                    <h2 class="font-semibold text-base text-white">Kriz Simülasyonu</h2>
-                    <p class="text-[13px] text-zinc-400 mt-0.5">Bir senaryo başlatın, oluşan öneriyi <a href="#/kriz" class="text-sky-400 hover:text-sky-300">Kriz Merkezi</a>'nde değerlendirin.</p>
+            <section data-page="simulasyon" data-needs="admin" class="hidden space-y-5">
+                <div class="page-head rise" style="--d:0">
+                    <div>
+                        <div class="eyebrow">Simülasyon</div>
+                        <h2 class="page-title">Bir senaryo başlatın</h2>
+                        <p class="page-lead">Oluşan öneriyi <a href="#/kriz" class="text-sky-400">Kriz Merkezi</a>’nde değerlendirin.</p>
+                    </div>
                 </div>
 
-                <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
+                <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 rise" style="--d:1">
                     <button type="button" onclick="triggerRotterdamSimulation()" class="scenario-card">
                         <i class="fa-solid fa-ship text-rose-400" aria-hidden="true"></i>
                         <span class="scenario-title">Deniz Krizi</span>
@@ -408,12 +369,12 @@
                     </button>
                 </div>
 
-                <div class="surface-card rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+                <div class="surface-card p-5 flex flex-wrap items-center justify-between gap-3 rise" style="--d:2">
                     <div>
                         <h3 class="font-semibold text-sm text-white">Sistemi Sıfırla</h3>
                         <p class="text-xs text-zinc-400 mt-0.5">Tüm fabrikaları, stokları ve kadroları başlangıç durumuna döndürür. Kullanıcı hesapları korunur.</p>
                     </div>
-                    <button type="button" onclick="openResetConfirmModal()" class="px-3.5 py-2 rounded-lg bg-rose-500/15 border border-rose-500/35 text-rose-300 hover:bg-rose-500/25 text-[13px] font-semibold flex items-center gap-2 cursor-pointer">
+                    <button type="button" onclick="openResetConfirmModal()" class="btn btn-secondary text-rose-400">
                         <i class="fa-solid fa-rotate-left" aria-hidden="true"></i> Sıfırla
                     </button>
                 </div>
@@ -421,11 +382,14 @@
 
             <!-- ============ KULLANICILAR ============ -->
             <section data-page="kullanicilar" data-needs="admin" class="hidden">
-                <div class="surface-card rounded-xl p-4 max-w-2xl">
-                    <div class="border-b border-white/[0.08] pb-3 mb-3">
-                        <h2 class="font-semibold text-sm text-white">Kullanıcılar ve Roller</h2>
-                        <p class="text-xs text-zinc-400 mt-0.5">İzleyici görüntüler, Operatör onaylar, Yönetici her şeyi yönetir.</p>
+                <div class="page-head rise" style="--d:0">
+                    <div>
+                        <div class="eyebrow">Yönetim</div>
+                        <h2 class="page-title">Kullanıcılar ve roller</h2>
+                        <p class="page-lead">İzleyici görüntüler, Operatör onaylar, Yönetici her şeyi yönetir.</p>
                     </div>
+                </div>
+                <div class="surface-card p-5 max-w-2xl rise" style="--d:1">
                     <div id="users-list" class="space-y-1.5"></div>
                 </div>
             </section>
@@ -434,8 +398,8 @@
 
     <!-- MODAL 1: TRANSPORT VEHICLE DETAIL (side panel) -->
     <div id="vehicle-detail-modal" role="dialog" aria-modal="true" aria-labelledby="veh-modal-title"
-         class="fixed inset-0 z-[999] hidden items-stretch justify-end bg-black/60">
-        <div class="bg-[#111114] w-full max-w-md h-full overflow-y-auto p-5 border-l border-white/[0.12] shadow-2xl">
+         class="fixed inset-0 z-[999] hidden items-stretch justify-end backdrop">
+        <div class="sheet side w-full max-w-md h-full overflow-y-auto p-6">
             <div class="flex items-center justify-between border-b border-white/[0.08] pb-3.5 mb-4">
                 <div class="flex items-center gap-3">
                     <div id="veh-modal-icon-box" class="w-9 h-9 rounded-lg bg-zinc-900 border border-white/[0.1] flex items-center justify-center text-sky-400">
@@ -456,10 +420,10 @@
             <div id="veh-modal-body" class="space-y-2.5 text-[13px]"></div>
 
             <div class="flex justify-end gap-2 mt-5 pt-3.5 border-t border-white/[0.08]">
-                <button onclick="closeVehicleDetailModal()" class="px-3.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-white/[0.08] text-zinc-300 text-[13px] font-medium cursor-pointer">
+                <button onclick="closeVehicleDetailModal()" class="btn btn-secondary">
                     Kapat
                 </button>
-                <button id="veh-modal-focus-btn" class="px-3.5 py-1.5 rounded-lg bg-zinc-100 hover:bg-white text-zinc-950 text-[13px] font-semibold flex items-center gap-1.5 cursor-pointer">
+                <button id="veh-modal-focus-btn" class="btn btn-primary">
                     <i class="fa-solid fa-location-crosshairs" aria-hidden="true"></i> Haritada Odaklan
                 </button>
             </div>
@@ -468,8 +432,8 @@
 
     <!-- MODAL 2: DIRECT WORKER DISPATCH -->
     <div id="worker-dispatch-modal" role="dialog" aria-modal="true" aria-labelledby="dispatch-title"
-         class="fixed inset-0 z-[999] hidden items-center justify-center bg-black/80 backdrop-blur-sm p-4">
-        <div class="bg-[#111114] rounded-xl max-w-md w-full p-5 border border-white/[0.12] shadow-2xl">
+         class="fixed inset-0 z-[999] hidden items-center justify-center backdrop p-4">
+        <div class="sheet max-w-md w-full p-6">
             <div class="flex items-center justify-between border-b border-white/[0.08] pb-3.5 mb-4">
                 <h3 id="dispatch-title" class="font-semibold text-sm text-white flex items-center gap-2">
                     <i class="fa-solid fa-user-check text-amber-400" aria-hidden="true"></i> Personel Görevlendirme Emri
@@ -504,10 +468,10 @@
             </div>
 
             <div class="flex justify-end gap-2 mt-5 pt-3.5 border-t border-white/[0.08]">
-                <button onclick="closeDispatchModal()" class="px-3.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-white/[0.08] text-zinc-300 text-[13px] font-medium cursor-pointer">
+                <button onclick="closeDispatchModal()" class="btn btn-secondary">
                     İptal
                 </button>
-                <button onclick="confirmDirectWorkerDispatch()" class="px-3.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-zinc-950 text-[13px] font-semibold flex items-center gap-1.5 cursor-pointer">
+                <button onclick="confirmDirectWorkerDispatch()" class="btn btn-primary">
                     <i class="fa-solid fa-paper-plane" aria-hidden="true"></i> Onayla & Sevk Et
                 </button>
             </div>
@@ -516,8 +480,8 @@
 
     <!-- MODAL 3: RESET CONFIRMATION -->
     <div id="reset-confirm-modal" role="alertdialog" aria-modal="true" aria-labelledby="reset-confirm-title" aria-describedby="reset-confirm-text"
-         class="fixed inset-0 z-[999] hidden items-center justify-center bg-black/80 backdrop-blur-sm p-4">
-        <div class="bg-[#111114] rounded-xl max-w-sm w-full p-5 border border-white/[0.12] shadow-2xl">
+         class="fixed inset-0 z-[999] hidden items-center justify-center backdrop p-4">
+        <div class="sheet max-w-sm w-full p-6">
             <h3 id="reset-confirm-title" class="font-semibold text-sm text-white flex items-center gap-2">
                 <i class="fa-solid fa-triangle-exclamation text-rose-400" aria-hidden="true"></i> Sistem sıfırlansın mı?
             </h3>
@@ -525,10 +489,10 @@
                 Tüm uyarılar, transfer emirleri ve personel görevlendirmeleri silinir; stoklar ve kadrolar başlangıç değerlerine döner. Bu işlem geri alınamaz.
             </p>
             <div class="flex justify-end gap-2 mt-5 pt-3.5 border-t border-white/[0.08]">
-                <button id="reset-cancel-btn" onclick="closeResetConfirmModal()" class="px-3.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-white/[0.08] text-zinc-300 text-[13px] font-medium cursor-pointer">
+                <button id="reset-cancel-btn" onclick="closeResetConfirmModal()" class="btn btn-secondary">
                     Vazgeç
                 </button>
-                <button onclick="triggerResetSystem()" class="px-3.5 py-1.5 rounded-lg bg-rose-500 hover:bg-rose-400 text-zinc-950 text-[13px] font-semibold cursor-pointer">
+                <button onclick="triggerResetSystem()" class="btn btn-danger">
                     Evet, Sıfırla
                 </button>
             </div>
@@ -537,8 +501,8 @@
 
     <!-- MODAL 5: REJECT A RECOMMENDATION -->
     <div id="reject-modal" role="dialog" aria-modal="true" aria-labelledby="reject-title"
-         class="fixed inset-0 z-[999] hidden items-center justify-center bg-black/80 backdrop-blur-sm p-4">
-        <div class="bg-[#111114] rounded-xl max-w-md w-full p-5 border border-white/[0.12] shadow-2xl">
+         class="fixed inset-0 z-[999] hidden items-center justify-center backdrop p-4">
+        <div class="sheet max-w-md w-full p-6">
             <h3 id="reject-title" class="font-semibold text-sm text-white">Öneriyi Reddet</h3>
             <p id="reject-target" class="text-[13px] text-zinc-300 mt-1"></p>
             <form id="reject-form" class="mt-4">
@@ -548,7 +512,7 @@
                 <p class="text-xs text-zinc-400 mt-2">İlgili uyarı kapatılır, transfer yapılmaz ve gerekçe işlem kaydına yazılır.</p>
                 <div class="flex justify-end gap-2 mt-4 pt-3.5 border-t border-white/[0.08]">
                     <button type="button" onclick="closeRejectModal()" class="btn btn-secondary">Vazgeç</button>
-                    <button type="submit" class="btn bg-rose-500 hover:bg-rose-400 text-zinc-950">Reddet</button>
+                    <button type="submit" class="btn btn-danger">Reddet</button>
                 </div>
             </form>
         </div>
@@ -556,8 +520,8 @@
 
     <!-- MODAL 4: ACCOUNT -->
     <div id="account-modal" role="dialog" aria-modal="true" aria-labelledby="account-title"
-         class="fixed inset-0 z-[999] hidden items-center justify-center bg-black/80 backdrop-blur-sm p-4">
-        <div class="bg-[#111114] rounded-xl max-w-sm w-full p-5 border border-white/[0.12] shadow-2xl">
+         class="fixed inset-0 z-[999] hidden items-center justify-center backdrop p-4">
+        <div class="sheet max-w-sm w-full p-6">
             <h3 id="account-title" class="font-semibold text-sm text-white border-b border-white/[0.08] pb-3.5 mb-4">Parola Değiştir</h3>
             <form id="password-form" class="space-y-3">
                 <div>
@@ -573,8 +537,8 @@
                     <input id="confirm-password" name="confirm" type="password" required autocomplete="new-password" maxlength="128" class="auth-input">
                 </div>
                 <div class="flex justify-end gap-2 pt-3.5 border-t border-white/[0.08]">
-                    <button type="button" onclick="setModalOpen('account-modal', false)" class="px-3.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-white/[0.08] text-zinc-300 text-[13px] font-medium cursor-pointer">Vazgeç</button>
-                    <button type="submit" class="px-3.5 py-1.5 rounded-lg bg-zinc-100 hover:bg-white text-zinc-950 text-[13px] font-semibold cursor-pointer">Parolayı Güncelle</button>
+                    <button type="button" onclick="setModalOpen('account-modal', false)" class="btn btn-secondary">Vazgeç</button>
+                    <button type="submit" class="btn btn-primary">Parolayı Güncelle</button>
                 </div>
             </form>
         </div>
@@ -583,18 +547,19 @@
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.0/signalr.min.js"></script>
     <!-- Classic scripts sharing one global scope; app.js holds state and boots, router.js runs last. -->
-    <script src="/js/session.js?v=17"></script>
-    <script src="/js/core.js?v=17"></script>
-    <script src="/js/map.js?v=17"></script>
-    <script src="/js/plants.js?v=17"></script>
-    <script src="/js/vehicles.js?v=17"></script>
-    <script src="/js/operations.js?v=17"></script>
-    <script src="/js/actions.js?v=17"></script>
-    <script src="/js/workforce.js?v=17"></script>
-    <script src="/js/overview.js?v=17"></script>
-    <script src="/js/audit.js?v=17"></script>
-    <script src="/js/app.js?v=17"></script>
-    <script src="/js/account.js?v=17"></script>
-    <script src="/js/router.js?v=17"></script>
+    <script src="/js/session.js?v=21"></script>
+    <script src="/js/core.js?v=21"></script>
+    <script src="/js/ambient.js?v=21"></script>
+    <script src="/js/map.js?v=21"></script>
+    <script src="/js/plants.js?v=21"></script>
+    <script src="/js/vehicles.js?v=21"></script>
+    <script src="/js/operations.js?v=21"></script>
+    <script src="/js/actions.js?v=21"></script>
+    <script src="/js/workforce.js?v=21"></script>
+    <script src="/js/overview.js?v=21"></script>
+    <script src="/js/audit.js?v=21"></script>
+    <script src="/js/app.js?v=21"></script>
+    <script src="/js/account.js?v=21"></script>
+    <script src="/js/router.js?v=21"></script>
 </body>
 </html>

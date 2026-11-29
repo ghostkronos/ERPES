@@ -152,29 +152,24 @@ function showToast(title, message, type = 'info') {
     const container = document.getElementById('toast-container');
     if (!container) return;
 
-    const colors = {
-        critical: 'border-rose-500/40 bg-[#18181b]/95 text-rose-100',
-        warning: 'border-amber-500/40 bg-[#18181b]/95 text-amber-100',
-        success: 'border-emerald-500/40 bg-[#18181b]/95 text-emerald-100',
-        info: 'border-white/[0.14] bg-[#18181b]/95 text-zinc-100'
-    };
-
     const icons = {
-        critical: 'fa-triangle-exclamation text-rose-400',
-        warning: 'fa-bolt text-amber-400',
-        success: 'fa-circle-check text-emerald-400',
-        info: 'fa-bell text-sky-400'
+        critical: 'fa-triangle-exclamation',
+        warning: 'fa-bolt',
+        success: 'fa-circle-check',
+        info: 'fa-bell'
     };
+    const tone = icons[type] ? type : 'info';
 
     const toast = document.createElement('div');
-    toast.className = `toast-enter flex items-start gap-3 p-3.5 rounded-xl border backdrop-blur-md shadow-2xl max-w-sm ${colors[type] || colors.info}`;
+    toast.className = 'toast';
+    toast.dataset.tone = tone;
     toast.innerHTML = `
-        <i class="fa-solid ${icons[type] || icons.info} text-sm mt-0.5"></i>
+        <i class="fa-solid ${icons[tone]} text-sm mt-0.5" aria-hidden="true"></i>
         <div class="flex-1 min-w-0">
-            <div class="font-semibold text-[13px] text-white">${escapeHtml(title)}</div>
-            <div class="text-xs text-zinc-300 mt-0.5 leading-snug">${escapeHtml(message)}</div>
+            <div class="font-medium text-[13px]">${escapeHtml(title)}</div>
+            <div class="text-xs muted mt-0.5 leading-snug">${escapeHtml(message)}</div>
         </div>
-        <button type="button" aria-label="Bildirimi kapat" onclick="this.parentElement.remove()" class="text-zinc-400 hover:text-white text-[13px] cursor-pointer">
+        <button type="button" aria-label="Bildirimi kapat" onclick="this.parentElement.remove()" class="muted text-[13px] cursor-pointer">
             <i class="fa-solid fa-xmark" aria-hidden="true"></i>
         </button>
     `;
@@ -186,4 +181,38 @@ function showToast(title, message, type = 'info') {
     setTimeout(() => {
         if (toast.parentElement) toast.remove();
     }, 5500);
+}
+
+// Counts from the shown value to the new one. The final text is set even if frames are paused.
+function animateNumber(element, value, format) {
+    if (!element) return;
+    const to = Number(value) || 0;
+    const from = Number(element.dataset.value ?? 0);
+    element.dataset.value = String(to);
+    const finish = () => { element.textContent = format(Number(element.dataset.value)); };
+    if (from === to || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        finish();
+        return;
+    }
+    const duration = 1100;
+    const start = performance.now();
+    const step = (now) => {
+        const t = Math.min(1, (now - start) / duration);
+        if (Number(element.dataset.value) !== to) return;
+        element.textContent = format(from + (to - from) * (1 - Math.pow(1 - t, 4)));
+        if (t < 1) window.requestAnimationFrame(step);
+        else finish();
+    };
+    window.requestAnimationFrame(step);
+    setTimeout(finish, duration + 80);
+}
+
+// A check mark that draws itself in the middle of the screen after an approval.
+function celebrateApproval() {
+    const burst = document.createElement('div');
+    burst.className = 'approval-burst';
+    burst.setAttribute('aria-hidden', 'true');
+    burst.innerHTML = '<svg viewBox="0 0 52 52"><circle cx="26" cy="26" r="24"/><path d="m16 27 7 7 14-15"/></svg>';
+    document.body.appendChild(burst);
+    setTimeout(() => burst.remove(), 1750);
 }

@@ -9,6 +9,7 @@ async function triggerRotterdamSimulation() {
         if (res.ok) {
             const data = await res.json();
             playAlertTone('critical');
+            if (isLiveStreamConnected()) showToast('Senaryo işleniyor', 'Öneri hazırlanıyor…', 'info');
             if (!isLiveStreamConnected()) {
                 showToast('Deniz Lojistik Krizi Başlatıldı', data.scenarioTitle || 'Deniz sevkiyat gecikmesi tespit edildi. Alternatif stok aranıyor...', 'critical');
                 setTimeout(() => {
@@ -32,6 +33,7 @@ async function triggerAirCargoSimulation() {
         if (res.ok) {
             const data = await res.json();
             playAlertTone('critical');
+            if (isLiveStreamConnected()) showToast('Senaryo işleniyor', 'Öneri hazırlanıyor…', 'info');
             if (!isLiveStreamConnected()) {
                 showToast('Hava Kargo Rötarı Başlatıldı', data.scenarioTitle || 'Hava kargo sevkiyatı gecikti. En yakın fabrika emniyet stoğu analiz ediliyor...', 'warning');
                 setTimeout(() => {
@@ -55,11 +57,11 @@ async function triggerWorkforceSimulation() {
         if (res.ok) {
             const data = await res.json();
             playAlertTone('critical');
+            if (isLiveStreamConnected()) showToast('Senaryo işleniyor', 'Öneri hazırlanıyor…', 'info');
             if (!isLiveStreamConnected()) {
                 showToast('Personel Darboğazı Başlatıldı', data.scenarioTitle || 'Üretim hattı için rotasyona uygun uzman personel taranıyor...', 'warning');
                 setTimeout(() => {
                     fetchState();
-                    fetchWorkforceOverview();
                 }, 350);
             }
         } else {
@@ -77,11 +79,11 @@ async function triggerRandomCrisisSimulation() {
         if (res.ok) {
             const data = await res.json();
             playAlertTone('critical');
+            if (isLiveStreamConnected()) showToast('Senaryo işleniyor', 'Öneri hazırlanıyor…', 'info');
             if (!isLiveStreamConnected()) {
                 showToast('Rastgele Kriz Senaryosu Başlatıldı', data.scenarioTitle || 'Yeni operasyonel kriz tespit edildi, çözüm önerisi hazırlandı.', 'critical');
                 setTimeout(() => {
                     fetchState();
-                    fetchWorkforceOverview();
                     fetchRadar();
                 }, 350);
             }
@@ -113,6 +115,7 @@ async function approveMaterialTransfer(orderId, fromCity = '', toCity = '') {
                 return;
             }
             playAlertTone('success');
+            celebrateApproval();
             const isIzmirRoute =
                 fromCity.toLocaleLowerCase('tr-TR').includes('izmir') ||
                 toCity.toLocaleLowerCase('tr-TR').includes('izmir');
@@ -159,11 +162,11 @@ async function approveWorkerTransfer(orderId) {
                 showToast('Görevlendirme iptal edildi', 'Seçilen personel veya donör tesisin kadro fazlası artık uygun değil.', 'warning');
             } else {
                 playAlertTone('success');
+                celebrateApproval();
             }
             if (!isLiveStreamConnected()) {
                 if (result.order?.status !== 'Cancelled') showToast('Görevlendirme onaylandı', 'Ekip hedef fabrikaya sevk edildi.', 'success');
                 await fetchState();
-                await fetchWorkforceOverview();
                 await fetchRadar();
             }
             focusMapOn(39.9, 28.6, 7);
@@ -248,7 +251,6 @@ async function triggerResetSystem() {
             showToast('Operasyon Sıfırlandı', 'Tüm fabrikalar, stoklar, taşıma filosu ve personel kadroları başlangıç durumuna döndürüldü.', 'info');
             if (!isLiveStreamConnected()) {
                 await fetchState();
-                await fetchWorkforceOverview();
                 await fetchRadar();
             }
             focusMapOn(39.75, 28.25, 7);

@@ -23,10 +23,10 @@ function selectAuthView(view) {
     Object.keys(AUTH_VIEWS).forEach(name => {
         const active = name === view;
         document.getElementById(`${name}-form`).classList.toggle('hidden', !active);
-        const tab = document.getElementById(`tab-${name}`);
-        tab.setAttribute('aria-selected', String(active));
-        tab.className = `py-2 rounded-md text-sm font-medium cursor-pointer ${active ? 'bg-zinc-800 text-white' : 'text-zinc-400 hover:text-zinc-200'}`;
+        document.getElementById(`tab-${name}`).setAttribute('aria-selected', String(active));
     });
+    // The highlight slides under the selected tab.
+    document.querySelector('[role="tablist"]').style.setProperty('--i', Object.keys(AUTH_VIEWS).indexOf(view));
     document.getElementById('auth-title').textContent = AUTH_VIEWS[view].title;
     document.getElementById('auth-subtitle').textContent = AUTH_VIEWS[view].subtitle;
     showAuthError('');
