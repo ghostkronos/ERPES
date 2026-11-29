@@ -8,6 +8,7 @@ public static class DbInitializer
     public static void Initialize(ApplicationDbContext context)
     {
         context.Database.EnsureCreated();
+        EnsureUserTable(context);
 
         if (context.Plants.Any())
         {
@@ -15,6 +16,60 @@ public static class DbInitializer
         }
 
         SeedBaselineData(context);
+    }
+
+    // EnsureCreated() never adds tables to an existing database.
+    private static void EnsureUserTable(ApplicationDbContext context)
+    {
+        if (context.Database.IsSqlite())
+        {
+            // Local zero-config databases are upgraded in place; no data is touched.
+            context.Database.ExecuteSqlRaw("""
+                CREATE TABLE IF NOT EXISTS "AppUsers" (
+                    "Id" INTEGER NOT NULL CONSTRAINT "PK_AppUsers" PRIMARY KEY AUTOINCREMENT,
+                    "Email" TEXT NOT NULL,
+                    "FullName" TEXT NOT NULL,
+                    "PasswordHash" TEXT NOT NULL,
+                    "Role" TEXT NOT NULL,
+                    "SecurityStamp" TEXT NOT NULL,
+                    "CreatedAt" TEXT NOT NULL
+                );
+                """);
+            context.Database.ExecuteSqlRaw(
+                """CREATE UNIQUE INDEX IF NOT EXISTS "IX_AppUsers_Email" ON "AppUsers" ("Email");""");
+            context.Database.ExecuteSqlRaw("""
+                CREATE TABLE IF NOT EXISTS "AuditEntries" (
+                    "Id" INTEGER NOT NULL CONSTRAINT "PK_AuditEntries" PRIMARY KEY AUTOINCREMENT,
+                    "CreatedAt" TEXT NOT NULL,
+                    "UserId" INTEGER NULL,
+                    "UserName" TEXT NOT NULL,
+                    "Action" TEXT NOT NULL,
+                    "OrderType" TEXT NULL,
+                    "OrderId" INTEGER NULL,
+                    "Summary" TEXT NOT NULL,
+                    "Reason" TEXT NULL
+                );
+                """);
+        }
+        else if (context.Database.IsNpgsql())
+        {
+            // The live schema is never altered here (run supabase_migration.sql). If the table exists,
+            // keep password hashes away from Supabase's public REST roles. Fails fast if it is missing.
+            context.Database.ExecuteSqlRaw("""
+                DO $$
+                BEGIN
+                    IF to_regclass('public."AppUsers"') IS NULL OR to_regclass('public."AuditEntries"') IS NULL THEN
+                        RAISE EXCEPTION 'Table "AppUsers" or "AuditEntries" is missing. Run Infrastructure/Data/supabase_migration.sql.';
+                    END IF;
+                    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+                        REVOKE ALL ON TABLE public."AppUsers", public."AuditEntries" FROM anon;
+                    END IF;
+                    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+                        REVOKE ALL ON TABLE public."AppUsers", public."AuditEntries" FROM authenticated;
+                    END IF;
+                END $$;
+                """);
+        }
     }
 
     private static void SeedBaselineData(ApplicationDbContext context)
@@ -206,7 +261,7 @@ public static class DbInitializer
 
         var kpi = new OperationalKpi
         {
-            OtifPercent = 98.4,
+            OtifPercent = 100,
             AverageTimeToSurviveDays = 2.0,
             MultiPlantWorkloadVariance = 44.5,
             TotalAvoidedPenaltyEur = 0,
@@ -227,7 +282,7 @@ public static class DbInitializer
         }
     }
 
-    public static void ResetToBaseline(ApplicationDbContext context)
+    public static void ResetToBaseline(ApplicationDbContext context, AuditEntry auditEntry)
     {
         using var transaction = context.Database.BeginTransaction();
 
@@ -242,6 +297,8 @@ public static class DbInitializer
         context.ChangeTracker.Clear();
 
         SeedBaselineData(context);
+        context.AuditEntries.Add(auditEntry);
+        context.SaveChanges();
         transaction.Commit();
     }
 }

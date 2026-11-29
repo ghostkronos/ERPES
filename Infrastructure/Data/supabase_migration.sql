@@ -110,6 +110,70 @@ CREATE TABLE IF NOT EXISTS "OperationalKpis" (
     "UpdatedAt" TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- 8. APP USERS (GİRİŞ HESAPLARI)
+CREATE TABLE IF NOT EXISTS "AppUsers" (
+    "Id" SERIAL PRIMARY KEY,
+    "Email" VARCHAR(200) NOT NULL,
+    "FullName" VARCHAR(120) NOT NULL,
+    "PasswordHash" TEXT NOT NULL,
+    "Role" VARCHAR(32) NOT NULL DEFAULT 'Viewer',
+    "SecurityStamp" VARCHAR(64) NOT NULL,
+    "CreatedAt" TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS "IX_AppUsers_Email" ON "AppUsers" ("Email");
+
+-- Parola özetleri Supabase'in herkese açık REST API'sinden okunamasın.
+-- Uygulama tablo sahibi (postgres) olarak bağlandığı için etkilenmez.
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+        REVOKE ALL ON TABLE public."AppUsers" FROM anon;
+    END IF;
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+        REVOKE ALL ON TABLE public."AppUsers" FROM authenticated;
+    END IF;
+END $$;
+
+-- 9. AUDIT ENTRIES (İŞLEM KAYDI: kim, neyi, ne zaman, neden)
+CREATE TABLE IF NOT EXISTS "AuditEntries" (
+    "Id" SERIAL PRIMARY KEY,
+    "CreatedAt" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    "UserId" INTEGER NULL,
+    "UserName" VARCHAR(120) NOT NULL,
+    "Action" VARCHAR(40) NOT NULL,
+    "OrderType" VARCHAR(16) NULL,
+    "OrderId" INTEGER NULL,
+    "Summary" TEXT NOT NULL,
+    "Reason" VARCHAR(300) NULL
+);
+
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+        REVOKE ALL ON TABLE public."AuditEntries" FROM anon;
+    END IF;
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+        REVOKE ALL ON TABLE public."AuditEntries" FROM authenticated;
+    END IF;
+END $$;
+
+-- 10. HERKESE AÇIK API ERİŞİMİNİ KAPAT
+-- Uygulama tablo sahibi (postgres) olarak bağlanır; anon ve authenticated rollerinin
+-- hiçbir tabloya erişmesi gerekmez. Sonradan açılan tablolar da otomatik açılmaz.
+DO $$
+DECLARE
+    api_role TEXT;
+BEGIN
+    FOREACH api_role IN ARRAY ARRAY['anon', 'authenticated'] LOOP
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = api_role) THEN
+            EXECUTE format('REVOKE ALL ON TABLE public."Plants", public."InventoryItems", public."Workers", public."WorkerTransferOrders", public."MaterialTransferOrders", public."ExternalTelemetryAlerts", public."OperationalKpis", public."AppUsers", public."AuditEntries" FROM %I', api_role);
+            EXECUTE format('REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM %I', api_role);
+            EXECUTE format('ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM %I', api_role);
+            EXECUTE format('ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON SEQUENCES FROM %I', api_role);
+        END IF;
+    END LOOP;
+END $$;
+
 -- İNDEKSLER (LINQ Performans Optimizasyonu)
 CREATE INDEX IF NOT EXISTS "IX_Workers_Mobility_Skill" ON "Workers" ("IsMobilityAccepted", "Status", "RoleOrSkill", "MobilityAllowanceRate", "SkillScore" DESC);
 CREATE INDEX IF NOT EXISTS "IX_Inventory_Material_Plant" ON "InventoryItems" ("MaterialCode", "PlantId");

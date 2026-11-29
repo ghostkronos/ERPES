@@ -1,5 +1,7 @@
 using System.Threading.Channels;
 using ERPES.ControlTower.Core.DTOs;
+using ERPES.ControlTower.Infrastructure.Security;
+using Microsoft.AspNetCore.Authorization;
 using ERPES.ControlTower.Services;
 using Microsoft.AspNetCore.Mvc;
 
@@ -41,21 +43,26 @@ public class OperationsController : ControllerBase
     }
 
     [HttpPost("approve-action")]
+    [Authorize(Policy = Policies.Operate)]
     public async Task<IActionResult> ApproveAction([FromBody] ActionApprovalDto dto)
     {
-        _logger.LogInformation("Prescriptive action approved: Type={Type}, OrderId={OrderId}, Approver={Approver}",
-            dto.ActionType, dto.OrderId, dto.ApprovedBy);
+        // The approver comes from the session; a client-supplied name is never trusted.
+        var approver = User.GetActor();
+        _logger.LogInformation("Prescriptive action approved: Type={Type}, OrderId={OrderId}, UserId={UserId}",
+            dto.ActionType, dto.OrderId, User.GetUserId());
 
         if (dto.ActionType == "MaterialTransfer" && dto.OrderId.HasValue)
         {
-            var result = await _decisionEngine.ApproveMaterialTransferAsync(dto.OrderId.Value, dto.ApprovedBy);
+            var result = await _decisionEngine.ApproveMaterialTransferAsync(dto.OrderId.Value, approver);
             if (result == null)
                 return NotFound(new { error = "Malzeme transfer emri bulunamadı." });
+            if (result.Status == "Proposed")
+                return Conflict(new { error = "Donör tesiste bu malzemeden stok kalmadı. Öneriyi reddedebilirsiniz." });
             return Ok(new { success = true, order = result });
         }
         else if (dto.ActionType == "WorkerTransfer" && dto.OrderId.HasValue)
         {
-            var result = await _decisionEngine.ApproveWorkerTransferAsync(dto.OrderId.Value, dto.ApprovedBy);
+            var result = await _decisionEngine.ApproveWorkerTransferAsync(dto.OrderId.Value, approver);
             if (result == null)
                 return NotFound(new { error = "Personel transfer emri bulunamadı." });
             return Ok(new { success = true, order = result });
@@ -64,7 +71,38 @@ public class OperationsController : ControllerBase
         return BadRequest(new { error = "Geçersiz işlem tipi veya eksik emir numarası." });
     }
 
+    [HttpPost("reject-action")]
+    [Authorize(Policy = Policies.Operate)]
+    public async Task<IActionResult> RejectAction([FromBody] ActionRejectionDto dto)
+    {
+        var reason = dto.Reason?.Trim() ?? string.Empty;
+        if (reason.Length is < 3 or > 300 || reason.Any(c => char.IsControl(c) && c is not ('\n' or '\r' or '\t')))
+            return BadRequest(new { error = "Red gerekçesi 3-300 karakter olmalı ve özel karakter içermemelidir." });
+
+        string? status = null;
+        if (dto.ActionType == "MaterialTransfer" && dto.OrderId.HasValue)
+        {
+            status = (await _decisionEngine.RejectMaterialTransferAsync(dto.OrderId.Value, reason, User.GetActor()))?.Status;
+        }
+        else if (dto.ActionType == "WorkerTransfer" && dto.OrderId.HasValue)
+        {
+            status = (await _decisionEngine.RejectWorkerTransferAsync(dto.OrderId.Value, reason, User.GetActor()))?.Status;
+        }
+        else
+        {
+            return BadRequest(new { error = "Geçersiz işlem tipi veya eksik emir numarası." });
+        }
+
+        return status switch
+        {
+            null => NotFound(new { error = "Transfer emri bulunamadı." }),
+            "Rejected" => Ok(new { success = true }),
+            _ => Conflict(new { error = "Bu emir artık onay beklemiyor." })
+        };
+    }
+
     [HttpPost("simulate/rotterdam-crisis")]
+    [Authorize(Policy = Policies.Administer)]
     public async Task<IActionResult> SimulateRotterdamCrisis()
     {
         var variants = new[]
@@ -110,6 +148,7 @@ public class OperationsController : ControllerBase
     }
 
     [HttpPost("simulate/air-cargo-delay")]
+    [Authorize(Policy = Policies.Administer)]
     public async Task<IActionResult> SimulateAirCargoDelay()
     {
         var variants = new[]
@@ -155,6 +194,7 @@ public class OperationsController : ControllerBase
     }
 
     [HttpPost("simulate/workforce-bottleneck")]
+    [Authorize(Policy = Policies.Administer)]
     public async Task<IActionResult> SimulateWorkforceBottleneck()
     {
         var variants = new[]
@@ -207,6 +247,7 @@ public class OperationsController : ControllerBase
     }
 
     [HttpPost("simulate/random-crisis")]
+    [Authorize(Policy = Policies.Administer)]
     public async Task<IActionResult> SimulateRandomCrisis()
     {
         int roll = Random.Shared.Next(3);
@@ -216,9 +257,10 @@ public class OperationsController : ControllerBase
     }
 
     [HttpPost("reset")]
+    [Authorize(Policy = Policies.Administer)]
     public async Task<IActionResult> ResetSystem()
     {
-        await _decisionEngine.ResetStateAsync();
+        await _decisionEngine.ResetStateAsync(User.GetActor());
         return Ok(new { message = "Tüm fabrikalar, stoklar ve personel kadroları başlangıç durumuna sıfırlandı." });
     }
 }

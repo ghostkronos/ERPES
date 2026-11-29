@@ -30,6 +30,9 @@ public class AircraftPositionDto
     public string Eta { get; set; } = "Zamanında (1s 45dk)";
     public string Status { get; set; } = "OnTime";
     public bool IsLiveAdsb { get; set; } = true;
+
+    /// <summary>Cargo flight booked for a plant. False means surrounding traffic with no cargo data.</summary>
+    public bool IsCompanyFleet { get; set; }
 }
 
 public class VesselPositionDto

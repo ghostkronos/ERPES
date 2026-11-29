@@ -7,408 +7,597 @@
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-    <link rel="stylesheet" href="/css/style.css?v=10">
+    <link rel="stylesheet" href="/css/style.css?v=16">
 </head>
 <body class="min-h-screen bg-grid-pattern text-zinc-100 antialiased selection:bg-sky-500 selection:text-zinc-950">
 
-    <!-- Toast Notification Stack -->
-    <div id="toast-container" class="fixed bottom-5 right-5 z-[9999] flex flex-col gap-2"></div>
+    <!-- Bottom-right: on the crisis page this is the alert feed, away from the approval buttons -->
+    <div id="toast-container" aria-live="polite" class="fixed bottom-4 left-4 right-4 sm:left-auto z-[9999] flex flex-col gap-2"></div>
+
+    <a href="#icerik" class="skip-link" onclick="event.preventDefault(); document.getElementById('icerik').focus();">İçeriğe geç</a>
 
     <!-- Single-Row Executive Command Bar -->
     <header class="sticky top-0 z-50 border-b border-white/[0.08] bg-[#09090b]/90 backdrop-blur-xl">
-        <div class="max-w-[1800px] mx-auto px-5 h-14 flex items-center justify-between gap-3">
+        <div class="px-4 lg:px-5 h-14 flex items-center justify-between gap-3">
 
-            <!-- Left: Brand Identity -->
-            <div class="flex items-center gap-3 shrink-0">
-                <div class="w-8 h-8 rounded-lg bg-zinc-900 border border-white/[0.12] flex items-center justify-center text-sky-400 shadow-inner">
-                    <i class="fa-solid fa-tower-observation text-sm"></i>
-                </div>
-                <div class="flex items-center gap-2">
-                    <span class="font-bold text-sm tracking-tight text-white">ERPES</span>
-                    <span class="text-zinc-600 hidden sm:inline">/</span>
-                    <span class="text-xs font-medium text-zinc-400 hidden sm:inline">Operasyon Kulesi</span>
-                </div>
+            <div class="flex items-center gap-3 min-w-0">
+                <button id="sidebar-toggle" type="button" aria-controls="sidebar" aria-expanded="false" aria-label="Menüyü aç"
+                        class="lg:hidden w-8 h-8 rounded-lg bg-zinc-900 border border-white/[0.12] flex items-center justify-center text-zinc-300 cursor-pointer shrink-0">
+                    <i class="fa-solid fa-bars text-sm" aria-hidden="true"></i>
+                </button>
+                <a href="#/genel" class="flex items-center gap-3 shrink-0">
+                    <span class="hidden sm:flex w-8 h-8 rounded-lg bg-zinc-900 border border-white/[0.12] items-center justify-center text-sky-400 shadow-inner">
+                        <i class="fa-solid fa-tower-observation text-sm" aria-hidden="true"></i>
+                    </span>
+                    <span class="font-semibold text-sm tracking-tight text-white">ERPES</span>
+                </a>
+                <span class="text-zinc-600 hidden sm:inline">/</span>
+                <h1 id="page-title" class="text-sm font-medium text-zinc-300 truncate hidden sm:block">Genel Bakış</h1>
             </div>
 
-            <!-- Center: Compact Segmented Scenario Bar -->
-            <div class="hidden lg:flex items-center gap-1 bg-zinc-900/90 p-1 rounded-lg border border-white/[0.08]">
-                <button onclick="triggerRotterdamSimulation()"
-                        class="px-2.5 py-1 rounded-md text-[11px] font-medium text-zinc-300 hover:text-white hover:bg-zinc-800 flex items-center gap-1.5 transition-colors cursor-pointer">
-                    <span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span> Deniz Krizi
-                </button>
-                <button onclick="triggerAirCargoSimulation()"
-                        class="px-2.5 py-1 rounded-md text-[11px] font-medium text-zinc-300 hover:text-white hover:bg-zinc-800 flex items-center gap-1.5 transition-colors cursor-pointer">
-                    <span class="w-1.5 h-1.5 rounded-full bg-sky-400"></span> Hava Kargo
-                </button>
-                <button onclick="triggerWorkforceSimulation()"
-                        class="px-2.5 py-1 rounded-md text-[11px] font-medium text-zinc-300 hover:text-white hover:bg-zinc-800 flex items-center gap-1.5 transition-colors cursor-pointer">
-                    <span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span> Personel
-                </button>
-                <div class="w-px h-4 bg-white/[0.08] mx-0.5"></div>
-                <button onclick="triggerRandomCrisisSimulation()"
-                        class="px-2.5 py-1 rounded-md text-[11px] font-semibold text-zinc-200 hover:text-white hover:bg-zinc-800 flex items-center gap-1.5 transition-colors cursor-pointer"
-                        title="Rastgele bir operasyonel kriz senaryosu başlatır">
-                    <i class="fa-solid fa-bolt text-violet-400 text-[10px]"></i> Rastgele Kriz
-                </button>
-                <button onclick="triggerResetSystem()"
-                        class="px-2.5 py-1 rounded-md text-[11px] font-medium text-zinc-400 hover:text-white hover:bg-zinc-800 flex items-center gap-1.5 transition-colors cursor-pointer"
-                        title="Tüm fabrikaları ve kadroları başlangıç durumuna döndür">
-                    <i class="fa-solid fa-rotate-left text-[10px]"></i> Sıfırla
-                </button>
-            </div>
-
-            <!-- Right: Live Status, Crisis Pill & Clock -->
             <div class="flex items-center gap-2.5 shrink-0">
-                <div class="hidden xl:flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-zinc-900/90 border border-white/[0.08]">
+                <div class="hidden lg:flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-zinc-900/90 border border-white/[0.08]">
                     <span id="live-stream-dot" class="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse"></span>
-                    <span id="live-stream-badge" class="text-[11px] text-amber-300 font-medium">Bağlanıyor...</span>
+                    <span id="live-stream-badge" class="text-xs text-amber-300 font-medium">Bağlanıyor...</span>
                 </div>
 
-                <div id="crisis-counter" class="px-2.5 py-1 text-[11px] font-semibold rounded-md bg-emerald-500/10 border border-emerald-500/25 text-emerald-400">
-                    OPERASYON STABİL
+                <a id="crisis-counter" href="#/kriz" class="px-2.5 py-1 text-xs font-semibold rounded-md bg-emerald-500/10 border border-emerald-500/25 text-emerald-400">
+                    Yükleniyor…
+                </a>
+
+                <div class="hidden md:flex items-center gap-1.5 pl-2.5 border-l border-white/[0.08] font-mono tabular-nums">
+                    <span id="live-clock" class="text-[13px] font-medium text-zinc-200">--:--:--</span>
+                    <span class="text-[11px] text-zinc-400">TRT</span>
                 </div>
 
-                <div class="hidden sm:flex items-center gap-1.5 pl-2.5 border-l border-white/[0.08] font-mono tabular-nums">
-                    <span id="live-clock" class="text-xs font-medium text-zinc-200">--:--:--</span>
-                    <span class="text-[10px] text-zinc-500">TRT</span>
+                <div id="user-menu-root" class="relative">
+                    <button id="user-menu-button" type="button" onclick="toggleUserMenu()" aria-haspopup="true" aria-expanded="false" aria-controls="user-menu"
+                            class="flex items-center gap-2 pl-1 pr-2 py-1 rounded-lg bg-zinc-900/90 border border-white/[0.08] hover:border-white/[0.18] cursor-pointer">
+                        <span id="user-initials" class="w-6 h-6 rounded-md bg-sky-500/15 text-sky-300 text-[11px] font-semibold flex items-center justify-center">··</span>
+                        <span class="hidden xl:flex flex-col items-start leading-tight">
+                            <span id="user-name" class="text-xs font-medium text-zinc-100 max-w-[140px] truncate">...</span>
+                            <span id="user-role" class="text-[11px] text-zinc-400"></span>
+                        </span>
+                        <i class="fa-solid fa-chevron-down text-[11px] text-zinc-400" aria-hidden="true"></i>
+                    </button>
+                    <div id="user-menu" class="hidden absolute right-0 mt-2 w-60 rounded-xl bg-[#111114] border border-white/[0.12] shadow-2xl p-1.5 z-[60]">
+                        <div class="px-2.5 py-2 border-b border-white/[0.08] mb-1">
+                            <div id="user-menu-name" class="text-[13px] font-semibold text-white truncate"></div>
+                            <div id="user-menu-email" class="text-xs text-zinc-400 truncate"></div>
+                        </div>
+                        <button type="button" onclick="openAccountModal()" class="w-full text-left px-2.5 py-2 rounded-lg text-[13px] text-zinc-200 hover:bg-zinc-800 flex items-center gap-2 cursor-pointer">
+                            <i class="fa-solid fa-user-gear w-4 text-zinc-400" aria-hidden="true"></i> Hesabım
+                        </button>
+                        <button type="button" onclick="logout()" class="w-full text-left px-2.5 py-2 rounded-lg text-[13px] text-rose-300 hover:bg-zinc-800 flex items-center gap-2 cursor-pointer">
+                            <i class="fa-solid fa-right-from-bracket w-4" aria-hidden="true"></i> Çıkış Yap
+                        </button>
+                    </div>
                 </div>
             </div>
         </div>
     </header>
 
-    <!-- Main Container -->
-    <main class="max-w-[1800px] mx-auto px-5 py-5 space-y-5">
+    <div id="sidebar-backdrop" class="hidden fixed inset-0 top-14 z-30 bg-black/60 lg:hidden"></div>
 
-        <!-- Mobile Scenario Bar (only < lg) -->
-        <div class="flex lg:hidden flex-wrap items-center gap-1.5 bg-[#111114] p-2 rounded-xl border border-white/[0.08]">
-            <button onclick="triggerRotterdamSimulation()" class="px-2.5 py-1 rounded-md bg-zinc-900 border border-white/[0.08] text-zinc-200 text-[11px] font-medium cursor-pointer">Deniz Krizi</button>
-            <button onclick="triggerAirCargoSimulation()" class="px-2.5 py-1 rounded-md bg-zinc-900 border border-white/[0.08] text-zinc-200 text-[11px] font-medium cursor-pointer">Hava Kargo</button>
-            <button onclick="triggerWorkforceSimulation()" class="px-2.5 py-1 rounded-md bg-zinc-900 border border-white/[0.08] text-zinc-200 text-[11px] font-medium cursor-pointer">Personel</button>
-            <button onclick="triggerRandomCrisisSimulation()" class="px-2.5 py-1 rounded-md bg-zinc-900 border border-white/[0.08] text-zinc-200 text-[11px] font-semibold cursor-pointer">Rastgele Kriz</button>
-            <button onclick="triggerResetSystem()" class="px-2.5 py-1 rounded-md bg-zinc-900 border border-white/[0.08] text-zinc-400 text-[11px] font-medium cursor-pointer ml-auto">Sıfırla</button>
-        </div>
+    <aside id="sidebar" class="fixed left-0 bottom-0 top-14 z-40 w-56 overflow-y-auto border-r border-white/[0.08] bg-[#0d0d10] p-3">
+        <nav aria-label="Ana menü" class="space-y-1">
+            <a href="#/genel" data-nav="genel" class="nav-link"><i class="fa-solid fa-gauge-high" aria-hidden="true"></i> Genel Bakış</a>
+            <a href="#/harita" data-nav="harita" class="nav-link"><i class="fa-solid fa-map-location-dot" aria-hidden="true"></i> Canlı Harita</a>
+            <a href="#/kriz" data-nav="kriz" class="nav-link">
+                <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> Kriz Merkezi
+                <span id="nav-pending-badge" class="hidden ml-auto min-w-[20px] text-center px-1.5 rounded-full bg-rose-500 text-zinc-950 text-xs font-semibold" title="Onay bekleyen öneri"></span>
+            </a>
+            <a href="#/tesisler" data-nav="tesisler" class="nav-link"><i class="fa-solid fa-industry" aria-hidden="true"></i> Tesisler</a>
+            <a href="#/personel" data-nav="personel" data-needs="operator" class="nav-link"><i class="fa-solid fa-users" aria-hidden="true"></i> Personel</a>
+            <a href="#/kayitlar" data-nav="kayitlar" class="nav-link"><i class="fa-solid fa-clipboard-list" aria-hidden="true"></i> Kayıtlar</a>
 
-        <!-- Executive KPI Strip -->
-        <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-            <div class="surface-card rounded-xl p-4">
-                <div class="flex items-center justify-between gap-2 mb-2">
-                    <span class="text-[11px] font-medium uppercase tracking-wider text-zinc-400">OTIF Teslimat Oranı</span>
-                    <span class="font-mono text-[10px] px-2 py-0.5 rounded bg-zinc-900 text-zinc-400 border border-white/[0.08] whitespace-nowrap">Hedef %95</span>
-                </div>
-                <div id="kpi-otif" class="text-2xl font-bold font-mono tabular-nums text-white tracking-tight">%98.4</div>
-                <div class="mt-2 pt-2 border-t border-white/[0.06] flex items-center justify-between gap-2 text-[11px]">
-                    <span class="text-zinc-500 truncate">Müşteri Sipariş Performansı</span>
-                    <span id="kpi-otif-status" class="text-emerald-400 font-medium whitespace-nowrap"><i class="fa-solid fa-arrow-trend-up mr-1"></i>Optimal</span>
-                </div>
+            <div data-needs="admin" class="pt-3 mt-3 border-t border-white/[0.08] space-y-1">
+                <div class="px-2.5 pb-1 text-xs font-medium uppercase tracking-wider text-zinc-400">Yönetim</div>
+                <a href="#/simulasyon" data-nav="simulasyon" class="nav-link"><i class="fa-solid fa-flask" aria-hidden="true"></i> Simülasyon</a>
+                <a href="#/kullanicilar" data-nav="kullanicilar" class="nav-link"><i class="fa-solid fa-user-shield" aria-hidden="true"></i> Kullanıcılar</a>
+            </div>
+        </nav>
+    </aside>
+
+    <main id="icerik" tabindex="-1" class="lg:pl-56 focus:outline-none">
+        <div class="max-w-[1600px] mx-auto px-4 lg:px-5 py-5">
+
+            <div id="data-error" role="alert" class="hidden mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-500/35 bg-rose-500/10 px-4 py-3">
+                <span class="text-[13px] text-rose-200"><i class="fa-solid fa-plug-circle-xmark mr-2" aria-hidden="true"></i>Güncel veriler alınamadı. Gösterilen bilgiler eski olabilir.</span>
+                <button type="button" onclick="fetchState(); fetchRadar(); fetchWorkforceOverview();" class="btn btn-secondary">Tekrar dene</button>
             </div>
 
-            <div class="surface-card rounded-xl p-4">
-                <div class="flex items-center justify-between gap-2 mb-2">
-                    <span class="text-[11px] font-medium uppercase tracking-wider text-zinc-400">Kritik Stok Yetme Süresi</span>
-                    <span class="font-mono text-[10px] px-2 py-0.5 rounded bg-zinc-900 text-amber-400/90 border border-amber-500/20 whitespace-nowrap">Eşik 3.0 Gün</span>
-                </div>
-                <div id="kpi-tts" class="text-2xl font-bold font-mono tabular-nums text-amber-400 tracking-tight">2.0 Gün</div>
-                <div class="mt-2 pt-2 border-t border-white/[0.06] flex items-center justify-between gap-2 text-[11px]">
-                    <span id="kpi-tts-material" class="text-zinc-500 truncate">Tesis A — Otomotiv Çip</span>
-                    <span id="kpi-tts-consumption" class="text-zinc-300 font-mono whitespace-nowrap">200 Adet/Gün</span>
-                </div>
-            </div>
+            <!-- ============ GENEL BAKIŞ ============ -->
+            <section data-page="genel" class="space-y-5">
+                <!-- Executive KPI Strip -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
+                    <div class="surface-card rounded-xl p-4" title="Kayıtlı tedarik aksamalarından onaylı transferle karşılananların oranı">
+                        <div class="flex items-center justify-between gap-2 mb-2">
+                            <span class="text-xs font-medium uppercase tracking-wider text-zinc-400">OTIF Teslimat Oranı</span>
+                            <span class="font-mono text-[11px] px-2 py-0.5 rounded bg-zinc-900 text-zinc-400 border border-white/[0.08] whitespace-nowrap">Hedef %95</span>
+                        </div>
+                        <div id="kpi-otif" class="text-2xl font-semibold font-mono tabular-nums text-white tracking-tight">—</div>
+                        <div class="mt-2 pt-2 border-t border-white/[0.06] flex items-center justify-between gap-2 text-xs">
+                            <span id="kpi-otif-detail" class="text-zinc-400 truncate">—</span>
+                            <span id="kpi-otif-status" class="text-zinc-400 font-medium whitespace-nowrap">—</span>
+                        </div>
+                    </div>
 
-            <div class="surface-card rounded-xl p-4">
-                <div class="flex items-center justify-between gap-2 mb-2">
-                    <span class="text-[11px] font-medium uppercase tracking-wider text-zinc-400">Tesis İş Yükü Farkı</span>
-                    <span class="font-mono text-[10px] px-2 py-0.5 rounded bg-zinc-900 text-zinc-400 border border-white/[0.08] whitespace-nowrap">3 Fabrika</span>
-                </div>
-                <div id="kpi-variance" class="text-2xl font-bold font-mono tabular-nums text-sky-400 tracking-tight">%44.5</div>
-                <div class="mt-2 pt-2 border-t border-white/[0.06] flex items-center justify-between gap-2 text-[11px]">
-                    <span id="kpi-variance-breakdown" class="text-zinc-500 truncate">Kocaeli (%108.5) — Bursa (%64.0) — İzmir (%76.0)</span>
-                </div>
-            </div>
+                    <div class="surface-card rounded-xl p-4">
+                        <div class="flex items-center justify-between gap-2 mb-2">
+                            <span class="text-xs font-medium uppercase tracking-wider text-zinc-400">Kritik Stok Yetme Süresi</span>
+                            <span class="font-mono text-[11px] px-2 py-0.5 rounded bg-zinc-900 text-amber-400/90 border border-amber-500/20 whitespace-nowrap">Eşik 3.0 Gün</span>
+                        </div>
+                        <div id="kpi-tts" class="text-2xl font-semibold font-mono tabular-nums text-amber-400 tracking-tight">—</div>
+                        <div class="mt-2 pt-2 border-t border-white/[0.06] flex items-center justify-between gap-2 text-xs">
+                            <span id="kpi-tts-material" class="text-zinc-400 truncate">—</span>
+                            <span id="kpi-tts-consumption" class="text-zinc-300 font-mono whitespace-nowrap"></span>
+                        </div>
+                    </div>
 
-            <div class="surface-card rounded-xl p-4">
-                <div class="flex items-center justify-between gap-2 mb-2">
-                    <span class="text-[11px] font-medium uppercase tracking-wider text-zinc-400">Önlenen Gecikme Cezası</span>
-                    <span class="font-mono text-[10px] px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 whitespace-nowrap">Net Kazanç</span>
-                </div>
-                <div id="kpi-savings" class="text-2xl font-bold font-mono tabular-nums text-emerald-400 tracking-tight">€0</div>
-                <div id="kpi-cost" class="mt-2 pt-2 border-t border-white/[0.06] text-[11px] font-mono text-zinc-500 truncate">
-                    Acil Sevkiyat Maliyeti: €0
-                </div>
-            </div>
-        </section>
+                    <div class="surface-card rounded-xl p-4">
+                        <div class="flex items-center justify-between gap-2 mb-2">
+                            <span class="text-xs font-medium uppercase tracking-wider text-zinc-400">Tesis İş Yükü Farkı</span>
+                            <span class="font-mono text-[11px] px-2 py-0.5 rounded bg-zinc-900 text-zinc-400 border border-white/[0.08] whitespace-nowrap">3 Fabrika</span>
+                        </div>
+                        <div id="kpi-variance" class="text-2xl font-semibold font-mono tabular-nums text-sky-400 tracking-tight">—</div>
+                        <div class="mt-2 pt-2 border-t border-white/[0.06] flex items-center justify-between gap-2 text-xs">
+                            <span id="kpi-variance-breakdown" class="text-zinc-400 truncate">—</span>
+                        </div>
+                    </div>
 
-        <!-- Hero Split Workspace: Map (8 cols) + Decision & Alerts (4 cols) -->
-        <section class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                    <div class="surface-card rounded-xl p-4">
+                        <div class="flex items-center justify-between gap-2 mb-2">
+                            <span class="text-xs font-medium uppercase tracking-wider text-zinc-400">Önlenen Gecikme Cezası</span>
+                            <span class="font-mono text-[11px] px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 whitespace-nowrap">Net Kazanç</span>
+                        </div>
+                        <div id="kpi-savings" class="text-2xl font-semibold font-mono tabular-nums text-emerald-400 tracking-tight">—</div>
+                        <div id="kpi-cost" class="mt-2 pt-2 border-t border-white/[0.06] text-xs font-mono text-zinc-400 truncate">
+                            Acil Sevkiyat Maliyeti: —
+                        </div>
+                    </div>
+                </div>
 
-            <!-- Left 8 Columns: Geo-Radar Map with Floating Filter Bar -->
-            <div class="lg:col-span-8">
-                <div class="surface-card rounded-xl overflow-hidden flex flex-col">
-                    <div class="px-4 py-3 border-b border-white/[0.08] flex flex-wrap items-center justify-between gap-2">
-                        <div class="flex items-center gap-2.5">
-                            <span class="w-2 h-2 rounded-full bg-sky-400"></span>
-                            <h2 class="font-semibold text-sm text-white">Canlı Fabrika ve Filo Haritası</h2>
-                            <span id="radar-source-badge" class="text-[11px] font-mono px-2 py-0.5 rounded bg-zinc-900 text-zinc-400 border border-white/[0.08]">
-                                Canlı Filo Takibi
+                <div class="grid grid-cols-1 xl:grid-cols-12 gap-4">
+                    <div class="xl:col-span-8" data-map-slot></div>
+
+                    <div class="order-first xl:order-none xl:col-span-4 flex flex-col gap-4">
+                        <div class="surface-card rounded-xl p-4">
+                            <h2 class="font-semibold text-sm text-white pb-3 mb-3 border-b border-white/[0.08]">Durum Özeti</h2>
+                            <div id="overview-status" class="grid grid-cols-3 gap-2"><div class="skeleton" aria-hidden="true"></div><div class="skeleton" aria-hidden="true"></div><div class="skeleton" aria-hidden="true"></div></div>
+                        </div>
+                        <div class="surface-card rounded-xl p-4 flex-1">
+                            <div class="flex items-center justify-between pb-3 mb-3 border-b border-white/[0.08]">
+                                <h2 class="font-semibold text-sm text-white">Tesisler</h2>
+                                <a href="#/tesisler" class="text-[13px] text-sky-400 hover:text-sky-300">Detaylar</a>
+                            </div>
+                            <div id="overview-plants" class="space-y-2"><div class="skeleton" aria-hidden="true"></div><div class="skeleton" aria-hidden="true"></div><div class="skeleton" aria-hidden="true"></div></div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ============ CANLI HARİTA ============ -->
+            <section data-page="harita" class="hidden">
+                <div data-map-slot>
+                    <!-- One map instance; the router moves it between the overview and the map page. -->
+                    <div id="map-shell" class="surface-card rounded-xl overflow-hidden flex flex-col">
+                        <div class="px-4 py-3 border-b border-white/[0.08] flex flex-wrap items-center justify-between gap-2">
+                            <div class="flex items-center gap-2.5">
+                                <span class="w-2 h-2 rounded-full bg-sky-400"></span>
+                                <h2 class="font-semibold text-sm text-white">Canlı Fabrika ve Filo Haritası</h2>
+                                <span id="radar-source-badge" class="text-xs font-mono px-2 py-0.5 rounded bg-zinc-900 text-zinc-400 border border-white/[0.08]">
+                                    Canlı Filo Takibi
+                                </span>
+                            </div>
+
+                            <div class="flex flex-wrap items-center gap-1 bg-zinc-900/90 p-1 rounded-lg border border-white/[0.08]">
+                                <button id="filter-btn-all" type="button" aria-pressed="true" onclick="setMapFilter('all')"
+                                        class="px-2.5 py-1 rounded-md text-xs font-semibold bg-zinc-800 text-white transition-colors cursor-pointer">
+                                    Tümü
+                                </button>
+                                <button id="filter-btn-plants" type="button" aria-pressed="false" onclick="setMapFilter('plants')"
+                                        class="px-2.5 py-1 rounded-md text-xs font-medium text-zinc-400 hover:text-zinc-200 transition-colors cursor-pointer">
+                                    Tesisler (3)
+                                </button>
+                                <button id="filter-btn-land" type="button" aria-pressed="false" onclick="setMapFilter('land')"
+                                        class="px-2.5 py-1 rounded-md text-xs font-medium text-zinc-400 hover:text-zinc-200 transition-colors cursor-pointer">
+                                    Kara (<span id="live-land-count">0</span>)
+                                </button>
+                                <button id="filter-btn-vessels" type="button" aria-pressed="false" onclick="setMapFilter('vessels')"
+                                        class="px-2.5 py-1 rounded-md text-xs font-medium text-zinc-400 hover:text-zinc-200 transition-colors cursor-pointer">
+                                    Deniz (<span id="live-vessel-count">0</span>)
+                                </button>
+                                <button id="filter-btn-aircraft" type="button" aria-pressed="false" onclick="setMapFilter('aircraft')"
+                                        class="px-2.5 py-1 rounded-md text-xs font-medium text-zinc-400 hover:text-zinc-200 transition-colors cursor-pointer">
+                                    Hava (<span id="live-flight-count">0</span>)
+                                </button>
+                                <span class="w-px h-4 bg-white/[0.12] mx-0.5" aria-hidden="true"></span>
+                                <button id="traffic-toggle" type="button" aria-pressed="true" onclick="toggleAirTraffic()" class="toggle-chip"
+                                        title="Şirket filosu dışındaki uçuşları göster veya gizle">
+                                    Çevre trafiği (<span id="live-traffic-count">0</span>)
+                                </button>
+                            </div>
+                        </div>
+
+                        <div id="map" class="w-full relative z-10"></div>
+
+                        <div class="px-4 py-2 bg-[#0d0d10] border-t border-white/[0.06] flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-400">
+                            <div class="flex flex-wrap items-center gap-4">
+                                <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-sm bg-sky-400"></span> Fabrika</span>
+                                <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-emerald-400"></span> Kara filosu</span>
+                                <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-blue-400"></span> Şirket gemisi</span>
+                                <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-amber-400"></span> Şirket kargo uçağı</span>
+                                <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-zinc-500"></span> Çevre trafiği</span>
+                            </div>
+                            <span class="text-zinc-400">Detay için simgelere tıklayın · Yakınlaştırma: Ctrl + kaydırma</span>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ============ KRİZ MERKEZİ ============ -->
+            <section data-page="kriz" class="hidden">
+                <div class="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+                    <div class="xl:col-span-7 surface-card rounded-xl p-4">
+                        <div class="flex items-center justify-between pb-3 mb-3 border-b border-white/[0.08]">
+                            <div>
+                                <h2 class="font-semibold text-sm text-white">Kriz Çözüm Merkezi</h2>
+                                <p class="text-xs text-zinc-400 mt-0.5">Otomatik transfer ve personel önerileri</p>
+                            </div>
+                            <span class="px-2 py-0.5 rounded bg-zinc-900 text-zinc-400 border border-white/[0.08] text-[11px] font-mono">
+                                Karar Destek
                             </span>
                         </div>
 
-                        <div class="flex flex-wrap items-center gap-1 bg-zinc-900/90 p-1 rounded-lg border border-white/[0.08]">
-                            <button id="filter-btn-all" onclick="setMapFilter('all')"
-                                    class="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-zinc-800 text-white transition-colors cursor-pointer">
-                                Tümü
-                            </button>
-                            <button id="filter-btn-plants" onclick="setMapFilter('plants')"
-                                    class="px-2.5 py-1 rounded-md text-[11px] font-medium text-zinc-400 hover:text-zinc-200 transition-colors cursor-pointer">
-                                Tesisler (3)
-                            </button>
-                            <button id="filter-btn-land" onclick="setMapFilter('land')"
-                                    class="px-2.5 py-1 rounded-md text-[11px] font-medium text-zinc-400 hover:text-zinc-200 transition-colors cursor-pointer">
-                                Kara (<span id="live-land-count">3</span>)
-                            </button>
-                            <button id="filter-btn-vessels" onclick="setMapFilter('vessels')"
-                                    class="px-2.5 py-1 rounded-md text-[11px] font-medium text-zinc-400 hover:text-zinc-200 transition-colors cursor-pointer">
-                                Deniz (<span id="live-vessel-count">4</span>)
-                            </button>
-                            <button id="filter-btn-aircraft" onclick="setMapFilter('aircraft')"
-                                    class="px-2.5 py-1 rounded-md text-[11px] font-medium text-zinc-400 hover:text-zinc-200 transition-colors cursor-pointer">
-                                Hava (<span id="live-flight-count">0</span>)
-                            </button>
-                        </div>
+                        <p class="viewer-note mb-3 p-2.5 rounded-lg bg-sky-500/10 border border-sky-500/25 text-xs text-sky-200">
+                            Yalnızca görüntüleme yetkiniz var. Onay için yöneticinizden Operatör rolü isteyin.
+                        </p>
+
+                        <div id="prescriptive-action-container" class="space-y-3"><div class="skeleton" aria-hidden="true"></div><div class="skeleton" aria-hidden="true"></div></div>
                     </div>
 
-                    <div id="map" class="w-full h-[540px] min-h-[540px] relative z-10"></div>
-
-                    <div class="px-4 py-2 bg-[#0d0d10] border-t border-white/[0.06] flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-500">
-                        <div class="flex flex-wrap items-center gap-4">
-                            <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-sm bg-sky-400"></span> Fabrika</span>
-                            <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-emerald-400"></span> Kara Filosu</span>
-                            <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-blue-400"></span> Deniz Gemisi</span>
-                            <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-amber-400"></span> Hava Kargo</span>
+                    <div class="xl:col-span-5 surface-card rounded-xl p-4">
+                        <div class="flex items-center justify-between pb-2.5 mb-3 border-b border-white/[0.08]">
+                            <h2 class="font-semibold text-[13px] uppercase tracking-wider text-zinc-300 flex items-center gap-2">
+                                <i class="fa-solid fa-bell text-amber-400 text-xs" aria-hidden="true"></i> Operasyon Bildirimleri
+                            </h2>
+                            <span class="text-[11px] text-emerald-400 font-medium flex items-center gap-1.5">
+                                <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span> Canlı
+                            </span>
                         </div>
-                        <span class="text-zinc-400">Detaylar için simgelerin üzerine gelin veya tıklayın</span>
+                        <div id="recent-alerts-list" class="space-y-2 max-h-[65vh] overflow-y-auto pr-1"><div class="skeleton" aria-hidden="true"></div><div class="skeleton" aria-hidden="true"></div><div class="skeleton" aria-hidden="true"></div></div>
                     </div>
                 </div>
-            </div>
+            </section>
 
-            <!-- Right 4 Columns: Decision Support & Alert Feed -->
-            <div class="lg:col-span-4 flex flex-col gap-4">
+            <!-- ============ TESİSLER ============ -->
+            <section data-page="tesisler" class="hidden space-y-3.5">
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                        <h2 class="font-semibold text-base text-white">Fabrika Bazlı Kaynak ve İş Gücü Yönetimi</h2>
+                        <p class="text-[13px] text-zinc-400 mt-0.5">
+                            Her fabrikanın altında taşıma araçları, personel kadrosu ve emniyet stokları yer alır.
+                        </p>
+                    </div>
+                    <a data-needs="operator" href="#/personel"
+                       class="px-3.5 py-2 rounded-lg bg-zinc-100 hover:bg-white text-zinc-950 font-semibold text-[13px] flex items-center gap-2 transition-colors shadow-sm">
+                        <i class="fa-solid fa-users-viewfinder text-zinc-700" aria-hidden="true"></i> Akıllı Personel Takviyesi Planla
+                    </a>
+                </div>
+
+                <div id="plant-cards-container" class="grid grid-cols-1 lg:grid-cols-2 2xl:grid-cols-3 gap-4 items-start"><div class="skeleton" aria-hidden="true"></div><div class="skeleton" aria-hidden="true"></div><div class="skeleton" aria-hidden="true"></div></div>
+            </section>
+
+            <!-- ============ PERSONEL ============ -->
+            <section data-page="personel" data-needs="operator" class="hidden">
+                <div class="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+                    <div class="xl:col-span-5 surface-card rounded-xl p-4">
+                        <div class="border-b border-white/[0.08] pb-3 mb-4">
+                            <h2 class="font-semibold text-sm text-white flex items-center gap-2">
+                                <i class="fa-solid fa-users-viewfinder text-amber-400" aria-hidden="true"></i>
+                                Akıllı Personel Takviyesi Planlayıcı
+                            </h2>
+                            <p class="text-xs text-zinc-400 mt-0.5">
+                                Rotasyona uygun ve en düşük maliyetli uzmanları kadro fazlası olan tesislerden eşleştirir.
+                            </p>
+                        </div>
+
+                        <form id="matcher-form" class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[13px]">
+                            <div>
+                                <label for="wf-opt-plant" class="block text-zinc-400 font-medium mb-1.5">Hedef Fabrika</label>
+                                <select id="wf-opt-plant" class="form-control"></select>
+                            </div>
+                            <div>
+                                <label for="wf-opt-role" class="block text-zinc-400 font-medium mb-1.5">Uzmanlık Alanı</label>
+                                <select id="wf-opt-role" class="form-control"></select>
+                            </div>
+                            <div>
+                                <label for="wf-opt-count" class="block text-zinc-400 font-medium mb-1.5">Talep Edilen Kişi Sayısı</label>
+                                <input id="wf-opt-count" type="number" min="1" max="6" value="3" required class="form-control font-mono">
+                            </div>
+                            <div>
+                                <label for="wf-opt-days" class="block text-zinc-400 font-medium mb-1.5">Görevlendirme Süresi (Gün)</label>
+                                <input id="wf-opt-days" type="number" min="1" max="30" value="7" required class="form-control font-mono">
+                            </div>
+                            <button type="submit"
+                                    class="sm:col-span-2 py-2.5 px-4 rounded-lg bg-zinc-100 hover:bg-white text-zinc-950 font-semibold text-[13px] flex items-center justify-center gap-2 transition-colors cursor-pointer">
+                                <i class="fa-solid fa-magnifying-glass-chart" aria-hidden="true"></i> Uygun Personelleri Listele
+                            </button>
+                        </form>
+
+                        <div id="wf-opt-results" class="mt-4 pt-3 border-t border-white/[0.08] space-y-2">
+                            <div class="text-[13px] text-zinc-400 text-center py-3">
+                                Kriterleri seçip yukarıdaki butona tıklayarak uygun adayları görüntüleyebilirsiniz.
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="xl:col-span-7 surface-card rounded-xl p-4">
+                        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] pb-3 mb-3">
+                            <div>
+                                <h2 class="font-semibold text-sm text-white">Personel Listesi</h2>
+                                <p id="worker-directory-count" class="text-xs text-zinc-400 mt-0.5"></p>
+                            </div>
+                            <input id="worker-search" type="search" placeholder="Ad, uzmanlık veya şehir ara" aria-label="Personel ara" class="form-control text-[13px] sm:w-64">
+                        </div>
+                        <div id="worker-directory" class="space-y-1.5 max-h-[65vh] overflow-y-auto pr-1"><div class="skeleton" aria-hidden="true"></div><div class="skeleton" aria-hidden="true"></div><div class="skeleton" aria-hidden="true"></div><div class="skeleton" aria-hidden="true"></div></div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ============ KAYITLAR ============ -->
+            <section data-page="kayitlar" class="hidden">
                 <div class="surface-card rounded-xl p-4">
-                    <div class="flex items-center justify-between pb-3 mb-3 border-b border-white/[0.08]">
-                        <div>
-                            <h3 class="font-semibold text-sm text-white">Kriz Çözüm Merkezi</h3>
-                            <p class="text-[11px] text-zinc-400 mt-0.5">Otomatik transfer ve personel önerileri</p>
-                        </div>
-                        <span class="px-2 py-0.5 rounded bg-zinc-900 text-zinc-400 border border-white/[0.08] text-[10px] font-mono">
-                            Karar Destek
-                        </span>
+                    <div class="pb-3 mb-3 border-b border-white/[0.08]">
+                        <h2 class="font-semibold text-sm text-white">Sevkiyat ve Personel Görevlendirmeleri</h2>
+                        <p class="text-xs text-zinc-400 mt-0.5">Onay bekleyenlerin tümü ile son 10 sevkiyat ve son 15 görevlendirme</p>
                     </div>
-
-                    <div id="prescriptive-action-container" class="space-y-3">
-                        <!-- Populated by JS -->
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 mb-3 text-[13px]">
+                        <select id="ledger-kind" aria-label="Kayıt türü" class="form-control">
+                            <option value="all">Tüm türler</option>
+                            <option value="material">Malzeme sevkiyatı</option>
+                            <option value="worker">Personel görevlendirme</option>
+                        </select>
+                        <select id="ledger-status" aria-label="Kayıt durumu" class="form-control">
+                            <option value="all">Tüm durumlar</option>
+                            <option value="Proposed">Onay bekliyor</option>
+                            <option value="InTransit">Yolda / görevde</option>
+                            <option value="Completed">Tamamlandı</option>
+                            <option value="Rejected">Reddedildi</option>
+                        </select>
+                        <input id="ledger-search" type="search" placeholder="Malzeme, kişi veya şehir ara" aria-label="Kayıtlarda ara" class="form-control">
                     </div>
+                    <div id="active-operations-summary" class="space-y-2"><div class="skeleton" aria-hidden="true"></div><div class="skeleton" aria-hidden="true"></div><div class="skeleton" aria-hidden="true"></div></div>
+                    <p id="ledger-no-match" class="hidden text-[13px] text-zinc-400 text-center py-4">Bu filtreye uyan kayıt yok.</p>
                 </div>
 
-                <div class="surface-card rounded-xl p-4 flex-1 flex flex-col">
-                    <div class="flex items-center justify-between pb-2.5 mb-3 border-b border-white/[0.08]">
-                        <h4 class="font-semibold text-xs uppercase tracking-wider text-zinc-300 flex items-center gap-2">
-                            <i class="fa-solid fa-bell text-amber-400 text-[11px]"></i> Operasyon Bildirimleri
-                        </h4>
-                        <span class="text-[10px] text-emerald-400 font-medium flex items-center gap-1.5">
-                            <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span> Canlı
-                        </span>
+                <div data-needs="operator" class="surface-card rounded-xl p-4 mt-4">
+                    <div class="pb-3 mb-3 border-b border-white/[0.08]">
+                        <h2 class="font-semibold text-sm text-white">İşlem Kaydı</h2>
+                        <p class="text-xs text-zinc-400 mt-0.5">Kim, neyi, ne zaman yaptı. Sistem sıfırlansa da korunur; son 100 işlem.</p>
                     </div>
-                    <div id="recent-alerts-list" class="space-y-2 max-h-[260px] overflow-y-auto pr-1">
-                        <!-- Populated by JS -->
-                    </div>
+                    <div id="audit-list" class="space-y-2"><div class="skeleton" aria-hidden="true"></div></div>
                 </div>
-            </div>
-        </section>
+            </section>
 
-        <!-- Factory Command Grid -->
-        <section class="space-y-3.5">
-            <div class="flex flex-wrap items-center justify-between gap-3">
+            <!-- ============ SİMÜLASYON ============ -->
+            <section data-page="simulasyon" data-needs="admin" class="hidden space-y-4">
                 <div>
-                    <h2 class="font-semibold text-base text-white">Fabrika Bazlı Kaynak ve İş Gücü Yönetimi</h2>
-                    <p class="text-xs text-zinc-400 mt-0.5">
-                        Her fabrikanın altında taşıma araçları, personel kadrosu ve emniyet stokları yer alır.
-                    </p>
+                    <h2 class="font-semibold text-base text-white">Kriz Simülasyonu</h2>
+                    <p class="text-[13px] text-zinc-400 mt-0.5">Bir senaryo başlatın, oluşan öneriyi <a href="#/kriz" class="text-sky-400 hover:text-sky-300">Kriz Merkezi</a>'nde değerlendirin.</p>
                 </div>
-                <button onclick="openSmartWorkforceMatcherModal()"
-                        class="px-3.5 py-2 rounded-lg bg-zinc-100 hover:bg-white text-zinc-950 font-semibold text-xs flex items-center gap-2 transition-colors cursor-pointer shadow-sm">
-                    <i class="fa-solid fa-users-viewfinder text-zinc-700"></i> Akıllı Personel Takviyesi Planla
-                </button>
-            </div>
 
-            <div id="plant-cards-container" class="grid grid-cols-1 xl:grid-cols-3 gap-4">
-                <!-- Populated by JS -->
-            </div>
-        </section>
-
-        <!-- Active Transfer & Assignment Ledger -->
-        <section class="surface-card rounded-xl p-4">
-            <div class="flex flex-wrap items-center justify-between gap-2 pb-3 mb-3 border-b border-white/[0.08]">
-                <div>
-                    <h3 class="font-semibold text-sm text-white">Aktif Sevkiyat ve Personel Görevlendirmeleri</h3>
-                    <p class="text-[11px] text-zinc-400 mt-0.5">Onaylanan malzeme transferleri ve geçici personel rotasyonları</p>
+                <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
+                    <button type="button" onclick="triggerRotterdamSimulation()" class="scenario-card">
+                        <i class="fa-solid fa-ship text-rose-400" aria-hidden="true"></i>
+                        <span class="scenario-title">Deniz Krizi</span>
+                        <span class="scenario-text">Liman grevi, yoğunluk veya gümrük beklemesi nedeniyle gemi gecikir.</span>
+                    </button>
+                    <button type="button" onclick="triggerAirCargoSimulation()" class="scenario-card">
+                        <i class="fa-solid fa-plane text-sky-400" aria-hidden="true"></i>
+                        <span class="scenario-title">Hava Kargo</span>
+                        <span class="scenario-text">Kargo uçağı rötar yapar, komşu tesisten acil transfer önerilir.</span>
+                    </button>
+                    <button type="button" onclick="triggerWorkforceSimulation()" class="scenario-card">
+                        <i class="fa-solid fa-users text-amber-400" aria-hidden="true"></i>
+                        <span class="scenario-title">Personel</span>
+                        <span class="scenario-text">Bir hatta uzman açığı oluşur, rotasyona uygun personel önerilir.</span>
+                    </button>
+                    <button type="button" onclick="triggerRandomCrisisSimulation()" class="scenario-card">
+                        <i class="fa-solid fa-bolt text-violet-400" aria-hidden="true"></i>
+                        <span class="scenario-title">Rastgele Kriz</span>
+                        <span class="scenario-text">Üç senaryodan biri rastgele başlatılır.</span>
+                    </button>
                 </div>
-                <span class="text-[11px] font-mono text-zinc-500">Canlı Operasyon Kaydı</span>
-            </div>
-            <div id="active-operations-summary" class="space-y-2">
-                <!-- Populated by JS -->
-            </div>
-        </section>
+
+                <div class="surface-card rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                        <h3 class="font-semibold text-sm text-white">Sistemi Sıfırla</h3>
+                        <p class="text-xs text-zinc-400 mt-0.5">Tüm fabrikaları, stokları ve kadroları başlangıç durumuna döndürür. Kullanıcı hesapları korunur.</p>
+                    </div>
+                    <button type="button" onclick="openResetConfirmModal()" class="px-3.5 py-2 rounded-lg bg-rose-500/15 border border-rose-500/35 text-rose-300 hover:bg-rose-500/25 text-[13px] font-semibold flex items-center gap-2 cursor-pointer">
+                        <i class="fa-solid fa-rotate-left" aria-hidden="true"></i> Sıfırla
+                    </button>
+                </div>
+            </section>
+
+            <!-- ============ KULLANICILAR ============ -->
+            <section data-page="kullanicilar" data-needs="admin" class="hidden">
+                <div class="surface-card rounded-xl p-4 max-w-2xl">
+                    <div class="border-b border-white/[0.08] pb-3 mb-3">
+                        <h2 class="font-semibold text-sm text-white">Kullanıcılar ve Roller</h2>
+                        <p class="text-xs text-zinc-400 mt-0.5">İzleyici görüntüler, Operatör onaylar, Yönetici her şeyi yönetir.</p>
+                    </div>
+                    <div id="users-list" class="space-y-1.5"></div>
+                </div>
+            </section>
+        </div>
     </main>
 
-    <!-- MODAL 1: TRANSPORT VEHICLE DETAIL CARD -->
-    <div id="vehicle-detail-modal" class="fixed inset-0 z-[999] hidden items-center justify-center bg-black/80 backdrop-blur-sm p-4">
-        <div class="bg-[#111114] rounded-xl max-w-lg w-full p-5 border border-white/[0.12] shadow-2xl">
+    <!-- MODAL 1: TRANSPORT VEHICLE DETAIL (side panel) -->
+    <div id="vehicle-detail-modal" role="dialog" aria-modal="true" aria-labelledby="veh-modal-title"
+         class="fixed inset-0 z-[999] hidden items-stretch justify-end bg-black/60">
+        <div class="bg-[#111114] w-full max-w-md h-full overflow-y-auto p-5 border-l border-white/[0.12] shadow-2xl">
             <div class="flex items-center justify-between border-b border-white/[0.08] pb-3.5 mb-4">
                 <div class="flex items-center gap-3">
                     <div id="veh-modal-icon-box" class="w-9 h-9 rounded-lg bg-zinc-900 border border-white/[0.1] flex items-center justify-center text-sky-400">
                         <i id="veh-modal-icon" class="fa-solid fa-truck-fast"></i>
                     </div>
                     <div>
-                        <span id="veh-modal-category" class="text-[10px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded bg-zinc-900 text-zinc-300 border border-white/[0.08]">
+                        <span id="veh-modal-category" class="text-[11px] font-mono uppercase tracking-wider px-1.5 py-0.5 rounded bg-zinc-900 text-zinc-300 border border-white/[0.08]">
                             KARA TAŞIMA ARACI
                         </span>
                         <h3 id="veh-modal-title" class="font-semibold text-sm text-white mt-1">--</h3>
                     </div>
                 </div>
-                <button onclick="closeVehicleDetailModal()" class="w-7 h-7 rounded-md hover:bg-zinc-800 text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer">
-                    <i class="fa-solid fa-xmark text-sm"></i>
+                <button aria-label="Kapat" onclick="closeVehicleDetailModal()" class="w-7 h-7 rounded-md hover:bg-zinc-800 text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer">
+                    <i class="fa-solid fa-xmark text-sm" aria-hidden="true"></i>
                 </button>
             </div>
 
-            <div id="veh-modal-body" class="space-y-2.5 text-xs"></div>
+            <div id="veh-modal-body" class="space-y-2.5 text-[13px]"></div>
 
             <div class="flex justify-end gap-2 mt-5 pt-3.5 border-t border-white/[0.08]">
-                <button onclick="closeVehicleDetailModal()" class="px-3.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-white/[0.08] text-zinc-300 text-xs font-medium cursor-pointer">
+                <button onclick="closeVehicleDetailModal()" class="px-3.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-white/[0.08] text-zinc-300 text-[13px] font-medium cursor-pointer">
                     Kapat
                 </button>
-                <button id="veh-modal-focus-btn" class="px-3.5 py-1.5 rounded-lg bg-zinc-100 hover:bg-white text-zinc-950 text-xs font-semibold flex items-center gap-1.5 cursor-pointer">
-                    <i class="fa-solid fa-location-crosshairs"></i> Haritada Odaklan
+                <button id="veh-modal-focus-btn" class="px-3.5 py-1.5 rounded-lg bg-zinc-100 hover:bg-white text-zinc-950 text-[13px] font-semibold flex items-center gap-1.5 cursor-pointer">
+                    <i class="fa-solid fa-location-crosshairs" aria-hidden="true"></i> Haritada Odaklan
                 </button>
             </div>
         </div>
     </div>
 
-    <!-- MODAL 2: DIRECT WORKER DISPATCH MODAL -->
-    <div id="worker-dispatch-modal" class="fixed inset-0 z-[999] hidden items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+    <!-- MODAL 2: DIRECT WORKER DISPATCH -->
+    <div id="worker-dispatch-modal" role="dialog" aria-modal="true" aria-labelledby="dispatch-title"
+         class="fixed inset-0 z-[999] hidden items-center justify-center bg-black/80 backdrop-blur-sm p-4">
         <div class="bg-[#111114] rounded-xl max-w-md w-full p-5 border border-white/[0.12] shadow-2xl">
             <div class="flex items-center justify-between border-b border-white/[0.08] pb-3.5 mb-4">
-                <h3 class="font-semibold text-sm text-white flex items-center gap-2">
-                    <i class="fa-solid fa-user-check text-amber-400"></i> Personel Görevlendirme Emri
+                <h3 id="dispatch-title" class="font-semibold text-sm text-white flex items-center gap-2">
+                    <i class="fa-solid fa-user-check text-amber-400" aria-hidden="true"></i> Personel Görevlendirme Emri
                 </h3>
-                <button onclick="closeDispatchModal()" class="w-7 h-7 rounded-md hover:bg-zinc-800 text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer">
-                    <i class="fa-solid fa-xmark text-sm"></i>
+                <button aria-label="Kapat" onclick="closeDispatchModal()" class="w-7 h-7 rounded-md hover:bg-zinc-800 text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer">
+                    <i class="fa-solid fa-xmark text-sm" aria-hidden="true"></i>
                 </button>
             </div>
 
             <input type="hidden" id="dispatch-worker-id" />
 
-            <div class="space-y-3 text-xs">
+            <div class="space-y-3 text-[13px]">
                 <div class="p-3 rounded-lg bg-zinc-900/90 border border-white/[0.08]">
                     <div id="dispatch-worker-name" class="font-semibold text-sm text-white">--</div>
-                    <div id="dispatch-worker-meta" class="text-[11px] text-zinc-400 mt-0.5">--</div>
+                    <div id="dispatch-worker-meta" class="text-xs text-zinc-400 mt-0.5">--</div>
                 </div>
 
                 <div>
-                    <label class="block text-zinc-400 mb-1.5 font-medium">Hedef Fabrika</label>
-                    <select id="dispatch-target-plant" class="w-full bg-zinc-900 border border-white/[0.1] rounded-lg px-3 py-2 text-zinc-100 focus:outline-none focus:border-sky-500">
-                        <option value="1">Tesis A — Kocaeli Otomotiv Montaj</option>
-                        <option value="2">Tesis B — Bursa Güç Aktarma & Bileşen</option>
-                        <option value="3">Tesis C — İzmir Sensör & Elektronik</option>
-                    </select>
+                    <label for="dispatch-target-plant" class="block text-zinc-400 mb-1.5 font-medium">Hedef Fabrika</label>
+                    <select id="dispatch-target-plant" class="form-control"></select>
                 </div>
 
                 <div>
-                    <label class="block text-zinc-400 mb-1.5 font-medium">Görevlendirme Süresi (Gün)</label>
-                    <input id="dispatch-duration-days" type="number" min="1" max="30" value="7"
-                           class="w-full bg-zinc-900 border border-white/[0.1] rounded-lg px-3 py-2 text-zinc-100 font-mono focus:outline-none focus:border-sky-500" />
+                    <label for="dispatch-duration-days" class="block text-zinc-400 mb-1.5 font-medium">Görevlendirme Süresi (Gün)</label>
+                    <input id="dispatch-duration-days" type="number" min="1" max="30" value="7" class="form-control font-mono" />
                 </div>
 
                 <div>
-                    <label class="block text-zinc-400 mb-1.5 font-medium">Görevlendirme Nedeni</label>
-                    <input id="dispatch-reason" type="text" value="Üretim hattı kapasite dengeleme ve uzman personel takviyesi"
-                           class="w-full bg-zinc-900 border border-white/[0.1] rounded-lg px-3 py-2 text-zinc-100 focus:outline-none focus:border-sky-500" />
+                    <label for="dispatch-reason" class="block text-zinc-400 mb-1.5 font-medium">Görevlendirme Nedeni</label>
+                    <input id="dispatch-reason" type="text" value="Üretim hattı kapasite dengeleme ve uzman personel takviyesi" class="form-control" />
                 </div>
             </div>
 
             <div class="flex justify-end gap-2 mt-5 pt-3.5 border-t border-white/[0.08]">
-                <button onclick="closeDispatchModal()" class="px-3.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-white/[0.08] text-zinc-300 text-xs font-medium cursor-pointer">
+                <button onclick="closeDispatchModal()" class="px-3.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-white/[0.08] text-zinc-300 text-[13px] font-medium cursor-pointer">
                     İptal
                 </button>
-                <button onclick="confirmDirectWorkerDispatch()" class="px-3.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-semibold flex items-center gap-1.5 cursor-pointer">
-                    <i class="fa-solid fa-paper-plane"></i> Onayla & Sevk Et
+                <button onclick="confirmDirectWorkerDispatch()" class="px-3.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-zinc-950 text-[13px] font-semibold flex items-center gap-1.5 cursor-pointer">
+                    <i class="fa-solid fa-paper-plane" aria-hidden="true"></i> Onayla & Sevk Et
                 </button>
             </div>
         </div>
     </div>
 
-    <!-- MODAL 3: SMART WORKFORCE MATCHER MODAL -->
-    <div id="smart-matcher-modal" class="fixed inset-0 z-[999] hidden items-center justify-center bg-black/80 backdrop-blur-sm p-4">
-        <div class="bg-[#111114] rounded-xl max-w-xl w-full p-5 border border-white/[0.12] shadow-2xl">
-            <div class="flex items-center justify-between border-b border-white/[0.08] pb-3.5 mb-4">
-                <div>
-                    <h3 class="font-semibold text-sm text-white flex items-center gap-2">
-                        <i class="fa-solid fa-users-viewfinder text-amber-400"></i>
-                        Akıllı Personel Takviyesi Planlayıcı
-                    </h3>
-                    <p class="text-[11px] text-zinc-400 mt-0.5">
-                        Rotasyona uygun ve en düşük maliyetli uzmanları kadro fazlası olan tesislerden eşleştirir.
-                    </p>
-                </div>
-                <button onclick="closeSmartWorkforceMatcherModal()" class="w-7 h-7 rounded-md hover:bg-zinc-800 text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer">
-                    <i class="fa-solid fa-xmark text-sm"></i>
+    <!-- MODAL 3: RESET CONFIRMATION -->
+    <div id="reset-confirm-modal" role="alertdialog" aria-modal="true" aria-labelledby="reset-confirm-title" aria-describedby="reset-confirm-text"
+         class="fixed inset-0 z-[999] hidden items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+        <div class="bg-[#111114] rounded-xl max-w-sm w-full p-5 border border-white/[0.12] shadow-2xl">
+            <h3 id="reset-confirm-title" class="font-semibold text-sm text-white flex items-center gap-2">
+                <i class="fa-solid fa-triangle-exclamation text-rose-400" aria-hidden="true"></i> Sistem sıfırlansın mı?
+            </h3>
+            <p id="reset-confirm-text" class="text-[13px] text-zinc-400 mt-2 leading-relaxed">
+                Tüm uyarılar, transfer emirleri ve personel görevlendirmeleri silinir; stoklar ve kadrolar başlangıç değerlerine döner. Bu işlem geri alınamaz.
+            </p>
+            <div class="flex justify-end gap-2 mt-5 pt-3.5 border-t border-white/[0.08]">
+                <button id="reset-cancel-btn" onclick="closeResetConfirmModal()" class="px-3.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-white/[0.08] text-zinc-300 text-[13px] font-medium cursor-pointer">
+                    Vazgeç
+                </button>
+                <button onclick="triggerResetSystem()" class="px-3.5 py-1.5 rounded-lg bg-rose-500 hover:bg-rose-400 text-zinc-950 text-[13px] font-semibold cursor-pointer">
+                    Evet, Sıfırla
                 </button>
             </div>
+        </div>
+    </div>
 
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+    <!-- MODAL 5: REJECT A RECOMMENDATION -->
+    <div id="reject-modal" role="dialog" aria-modal="true" aria-labelledby="reject-title"
+         class="fixed inset-0 z-[999] hidden items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+        <div class="bg-[#111114] rounded-xl max-w-md w-full p-5 border border-white/[0.12] shadow-2xl">
+            <h3 id="reject-title" class="font-semibold text-sm text-white">Öneriyi Reddet</h3>
+            <p id="reject-target" class="text-[13px] text-zinc-300 mt-1"></p>
+            <form id="reject-form" class="mt-4">
+                <label for="reject-reason" class="auth-label">Red gerekçesi</label>
+                <textarea id="reject-reason" required minlength="3" maxlength="300" rows="3" class="form-control text-[13px]"
+                          placeholder="Örn. Donör tesisin stoğu başka bir siparişe ayrıldı"></textarea>
+                <p class="text-xs text-zinc-400 mt-2">İlgili uyarı kapatılır, transfer yapılmaz ve gerekçe işlem kaydına yazılır.</p>
+                <div class="flex justify-end gap-2 mt-4 pt-3.5 border-t border-white/[0.08]">
+                    <button type="button" onclick="closeRejectModal()" class="btn btn-secondary">Vazgeç</button>
+                    <button type="submit" class="btn bg-rose-500 hover:bg-rose-400 text-zinc-950">Reddet</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- MODAL 4: ACCOUNT -->
+    <div id="account-modal" role="dialog" aria-modal="true" aria-labelledby="account-title"
+         class="fixed inset-0 z-[999] hidden items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+        <div class="bg-[#111114] rounded-xl max-w-sm w-full p-5 border border-white/[0.12] shadow-2xl">
+            <h3 id="account-title" class="font-semibold text-sm text-white border-b border-white/[0.08] pb-3.5 mb-4">Parola Değiştir</h3>
+            <form id="password-form" class="space-y-3">
                 <div>
-                    <label class="block text-zinc-400 font-medium mb-1.5">Hedef Fabrika</label>
-                    <select id="wf-opt-plant" class="w-full bg-zinc-900 border border-white/[0.1] rounded-lg px-3 py-2 text-zinc-100 focus:outline-none focus:border-sky-500">
-                        <option value="1">Tesis A — Kocaeli Otomotiv Montaj</option>
-                        <option value="2">Tesis B — Bursa Güç Aktarma & Bileşen</option>
-                        <option value="3">Tesis C — İzmir Sensör & Elektronik</option>
-                    </select>
+                    <label for="current-password" class="auth-label">Mevcut parola</label>
+                    <input id="current-password" name="currentPassword" type="password" required autocomplete="current-password" maxlength="128" class="auth-input">
                 </div>
-
                 <div>
-                    <label class="block text-zinc-400 font-medium mb-1.5">Uzmanlık Alanı</label>
-                    <select id="wf-opt-role" class="w-full bg-zinc-900 border border-white/[0.1] rounded-lg px-3 py-2 text-zinc-100 focus:outline-none focus:border-sky-500">
-                        <option value="CNC Operatörü">CNC Operatörü</option>
-                        <option value="Tümü">Tüm Uzmanlık Alanları</option>
-                    </select>
+                    <label for="new-password" class="auth-label">Yeni parola</label>
+                    <input id="new-password" name="newPassword" type="password" required autocomplete="new-password" minlength="8" maxlength="128" class="auth-input">
                 </div>
-
                 <div>
-                    <label class="block text-zinc-400 font-medium mb-1.5">Talep Edilen Kişi Sayısı</label>
-                    <input id="wf-opt-count" type="number" min="1" max="6" value="3"
-                           class="w-full bg-zinc-900 border border-white/[0.1] rounded-lg px-3 py-2 text-zinc-100 font-mono focus:outline-none focus:border-sky-500" />
+                    <label for="confirm-password" class="auth-label">Yeni parola (tekrar)</label>
+                    <input id="confirm-password" name="confirm" type="password" required autocomplete="new-password" maxlength="128" class="auth-input">
                 </div>
-
-                <div>
-                    <label class="block text-zinc-400 font-medium mb-1.5">Görevlendirme Süresi (Gün)</label>
-                    <input id="wf-opt-days" type="number" min="1" max="30" value="7"
-                           class="w-full bg-zinc-900 border border-white/[0.1] rounded-lg px-3 py-2 text-zinc-100 font-mono focus:outline-none focus:border-sky-500" />
+                <div class="flex justify-end gap-2 pt-3.5 border-t border-white/[0.08]">
+                    <button type="button" onclick="setModalOpen('account-modal', false)" class="px-3.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-white/[0.08] text-zinc-300 text-[13px] font-medium cursor-pointer">Vazgeç</button>
+                    <button type="submit" class="px-3.5 py-1.5 rounded-lg bg-zinc-100 hover:bg-white text-zinc-950 text-[13px] font-semibold cursor-pointer">Parolayı Güncelle</button>
                 </div>
-            </div>
-
-            <button onclick="runWorkforceOptimizer()"
-                    class="w-full py-2.5 px-4 rounded-lg bg-zinc-100 hover:bg-white text-zinc-950 font-semibold text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer mt-4">
-                <i class="fa-solid fa-magnifying-glass-chart"></i> Uygun Personelleri Listele
-            </button>
-
-            <div id="wf-opt-results" class="mt-4 pt-3 border-t border-white/[0.08] space-y-2 max-h-[260px] overflow-y-auto">
-                <div class="text-xs text-zinc-500 text-center py-3">
-                    Kriterleri seçip yukarıdaki butona tıklayarak uygun adayları görüntüleyebilirsiniz.
-                </div>
-            </div>
+            </form>
         </div>
     </div>
 
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.0/signalr.min.js"></script>
-    <script src="/js/app.js?v=10"></script>
+    <!-- Classic scripts sharing one global scope; app.js holds state and boots, router.js runs last. -->
+    <script src="/js/session.js?v=16"></script>
+    <script src="/js/core.js?v=16"></script>
+    <script src="/js/map.js?v=16"></script>
+    <script src="/js/plants.js?v=16"></script>
+    <script src="/js/vehicles.js?v=16"></script>
+    <script src="/js/operations.js?v=16"></script>
+    <script src="/js/actions.js?v=16"></script>
+    <script src="/js/workforce.js?v=16"></script>
+    <script src="/js/overview.js?v=16"></script>
+    <script src="/js/audit.js?v=16"></script>
+    <script src="/js/app.js?v=16"></script>
+    <script src="/js/account.js?v=16"></script>
+    <script src="/js/router.js?v=16"></script>
 </body>
 </html>

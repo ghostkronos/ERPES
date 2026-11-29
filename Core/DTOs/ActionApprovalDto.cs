@@ -2,6 +2,18 @@ using System.Text.Json.Serialization;
 
 namespace ERPES.ControlTower.Core.DTOs;
 
+public class ActionRejectionDto
+{
+    [JsonPropertyName("actionType")]
+    public string ActionType { get; set; } = string.Empty;
+
+    [JsonPropertyName("orderId")]
+    public int? OrderId { get; set; }
+
+    [JsonPropertyName("reason")]
+    public string Reason { get; set; } = string.Empty;
+}
+
 public class ActionApprovalDto
 {
     [JsonPropertyName("actionType")]
@@ -12,9 +24,6 @@ public class ActionApprovalDto
 
     [JsonPropertyName("orderId")]
     public int? OrderId { get; set; }
-
-    [JsonPropertyName("approvedBy")]
-    public string ApprovedBy { get; set; } = "Kule Operasyon Lideri";
 
     [JsonPropertyName("notes")]
     public string? Notes { get; set; }

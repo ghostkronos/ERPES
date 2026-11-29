@@ -1,7 +1,11 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Threading.Channels;
 using ERPES.ControlTower.Core.DTOs;
 using ERPES.ControlTower.Core.Entities;
 using ERPES.ControlTower.Infrastructure.Data;
+using ERPES.ControlTower.Infrastructure.Security;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -22,11 +26,21 @@ public class TelemetryController : ControllerBase
         _logger = logger;
     }
 
+    /// <summary>Machine clients send X-Api-Key (Telemetry:ApiKey); signed-in administrators may also post.</summary>
+    [AllowAnonymous]
     [HttpPost("/api/v1/telemetry/ingest")]
     public async Task<IActionResult> IngestData(
         [FromBody] TelemetryDto payload,
-        [FromServices] ChannelWriter<TelemetryDto> channel)
+        [FromServices] ChannelWriter<TelemetryDto> channel,
+        [FromServices] IConfiguration configuration)
     {
+        if (!HasValidApiKey(configuration["Telemetry:ApiKey"]) && !User.IsInRole(UserRoles.Admin))
+        {
+            return User.Identity?.IsAuthenticated == true
+                ? StatusCode(StatusCodes.Status403Forbidden, new { error = "Bu işlem için yetkiniz yok." })
+                : Unauthorized(new { error = "Geçerli bir API anahtarı gerekiyor." });
+        }
+
         _logger.LogInformation("Telemetry payload queued: Source={Source}, Event={Event}",
             payload.SourceType, payload.EventType);
 
@@ -49,4 +63,12 @@ public class TelemetryController : ControllerBase
         var alerts = await query.OrderByDescending(a => a.CreatedAt).Take(20).ToListAsync();
         return Ok(alerts);
     }
+
+    private bool HasValidApiKey(string? expected) =>
+        !string.IsNullOrWhiteSpace(expected) &&
+        // The example file's placeholder is public: it never counts as a key.
+        !expected.StartsWith("YOUR_", StringComparison.Ordinal) &&
+        CryptographicOperations.FixedTimeEquals(
+            Encoding.UTF8.GetBytes(Request.Headers[SecuritySetup.ApiKeyHeader].ToString()),
+            Encoding.UTF8.GetBytes(expected));
 }

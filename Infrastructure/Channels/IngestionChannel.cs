@@ -22,9 +22,26 @@ public class IngestionChannel
     public ChannelReader<TelemetryDto> Reader => _channel.Reader;
 
     /// <summary>
-    /// Synchronizes background telemetry processing with baseline resets.
+    /// Serializes every state mutation: telemetry processing, baseline reset, approval, dispatch and recall.
+    /// In-process only: it does not coordinate several app instances.
     /// </summary>
     public SemaphoreSlim ProcessingLock { get; } = new(1, 1);
+
+    /// <summary>
+    /// Runs a mutation while holding <see cref="ProcessingLock"/>. The lock is not reentrant.
+    /// </summary>
+    public async Task<T> RunExclusiveAsync<T>(Func<Task<T>> mutation)
+    {
+        await ProcessingLock.WaitAsync();
+        try
+        {
+            return await mutation();
+        }
+        finally
+        {
+            ProcessingLock.Release();
+        }
+    }
 
     /// <summary>
     /// Drains any pending items from the channel (used during baseline reset).

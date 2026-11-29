@@ -1,8 +1,11 @@
 using System.Text.Json.Serialization;
+using ERPES.ControlTower.Core.Entities;
 using ERPES.ControlTower.Hubs;
 using ERPES.ControlTower.Infrastructure.Channels;
 using ERPES.ControlTower.Infrastructure.Data;
+using ERPES.ControlTower.Infrastructure.Security;
 using ERPES.ControlTower.Services;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -13,6 +16,18 @@ builder.Services.AddControllers()
     {
         options.JsonSerializerOptions.ReferenceHandler = ReferenceHandler.IgnoreCycles;
         options.JsonSerializerOptions.DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull;
+    })
+    .ConfigureApiBehaviorOptions(options =>
+    {
+        // Same { error } shape the dashboard already understands.
+        options.InvalidModelStateResponseFactory = context =>
+            new Microsoft.AspNetCore.Mvc.BadRequestObjectResult(new
+            {
+                error = string.Join(" ", context.ModelState.Values
+                    .SelectMany(v => v.Errors)
+                    .Select(e => e.ErrorMessage)
+                    .Distinct())
+            });
     });
 
 // 2. EF Core Code-First DbContext (PostgreSQL / Supabase compatible + SQLite zero-config fallback)
@@ -54,17 +69,8 @@ builder.Services.AddHttpClient<LogisticsRadarService>(client =>
 builder.Services.AddScoped<IPrescriptiveDecisionEngine, PrescriptiveDecisionEngine>();
 builder.Services.AddHostedService<BackgroundQueueService>();
 
-// 6. CORS Policy
-builder.Services.AddCors(options =>
-{
-    options.AddPolicy("AllowAll", policy =>
-    {
-        policy.SetIsOriginAllowed(_ => true)
-              .AllowAnyMethod()
-              .AllowAnyHeader()
-              .AllowCredentials();
-    });
-});
+// 6. Cookie authentication, roles, login rate limit (same-origin app: no CORS)
+builder.Services.AddErpesSecurity(builder.Configuration);
 
 var app = builder.Build();
 
@@ -73,16 +79,55 @@ using (var scope = app.Services.CreateScope())
 {
     var dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
     DbInitializer.Initialize(dbContext);
+    // Upgraded databases may still hold KPI values written by older code.
+    await KpiCalculator.SaveWithKpisAsync(dbContext);
+    AdminBootstrapper.EnsureAdmin(
+        dbContext,
+        scope.ServiceProvider.GetRequiredService<IPasswordHasher<AppUser>>(),
+        app.Configuration,
+        app.Logger);
 }
 
-app.UseCors("AllowAll");
+if (SecuritySetup.TrustsProxy(app.Configuration))
+{
+    app.UseForwardedHeaders();
+}
+app.UseAuthentication();
+
+// The dashboard page itself is only served to signed-in users.
+app.Use(async (context, next) =>
+{
+    // Extra leading slashes still resolve to the same static file.
+    var path = context.Request.Path.Value?.TrimStart('/', '\\') ?? string.Empty;
+    bool isDashboard = path.Length == 0 || string.Equals(path, "index.html", StringComparison.OrdinalIgnoreCase);
+    if (isDashboard)
+    {
+        // Never serve a cached dashboard after sign-out or an update.
+        context.Response.Headers.CacheControl = "no-store";
+        if (context.User.Identity?.IsAuthenticated != true)
+        {
+            context.Response.Redirect("/login.html");
+            return;
+        }
+    }
+
+    await next(context);
+});
+
 app.UseDefaultFiles();
 app.UseStaticFiles();
 app.UseRouting();
+app.UseRateLimiter();
+app.UseCsrfHeaderCheck();
 app.UseAuthorization();
 
 app.MapControllers();
 app.MapHub<TelemetryHub>("/hubs/telemetry");
 app.MapHub<TelemetryHub>("/hubs/control-tower");
+
+// Anonymous probe for the hosting platform.
+app.MapGet("/healthz", async (ApplicationDbContext db) =>
+        await db.Database.CanConnectAsync() ? Results.Ok(new { status = "ok" }) : Results.StatusCode(503))
+    .AllowAnonymous();
 
 app.Run();

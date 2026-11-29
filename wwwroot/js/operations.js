@@ -1,0 +1,271 @@
+// Crisis centre, alerts and the operations ledger.
+
+// ==========================================
+// 7. KRİZ ÇÖZÜM MERKEZİ & AKTİF OPERASYON ÖZETİ
+// ==========================================
+function routeText(order) {
+    const from = resolvePlantCity(order.fromPlant, order.fromPlantId);
+    const to = resolvePlantCity(order.toPlant, order.toPlantId);
+    return `${from} ➔ ${to}`;
+}
+
+function metricRow(metrics) {
+    return `<dl class="metric-row">${metrics.map(([label, value, tone]) =>
+        `<div><dt>${label}</dt><dd class="${tone || ''}">${value}</dd></div>`).join('')}</dl>`;
+}
+
+function materialProposalCard(m) {
+    const fromCity = resolvePlantCity(m.fromPlant, m.fromPlantId);
+    const toCity = resolvePlantCity(m.toPlant, m.toPlantId);
+    return `
+        <article class="item-card" data-tone="critical">
+            <div class="flex items-center justify-between gap-2">
+                <span class="badge badge-critical">Acil sevkiyat önerisi</span>
+                <span class="text-xs font-mono text-zinc-400">#${Number(m.id)}</span>
+            </div>
+            <h3 class="text-sm font-semibold text-white mt-2">${escapeHtml(m.materialName)}</h3>
+            <p class="text-[13px] text-zinc-300 mt-1">
+                <i class="fa-solid fa-route text-sky-400 mr-1" aria-hidden="true"></i>
+                ${escapeHtml(routeText(m))} · ${Number(m.quantity).toLocaleString('tr-TR')} ${escapeHtml(m.unit)}
+            </p>
+            ${metricRow([
+                ['Nakliye maliyeti', formatEur(m.estimatedCost), 'text-amber-400'],
+                ['Önlenen ceza', formatEur(m.preventedPenaltyAmount), 'text-emerald-400'],
+                ['Net tasarruf', formatEur(m.preventedPenaltyAmount - m.estimatedCost), 'text-emerald-400']
+            ])}
+            ${decisionButtons(
+                `<button onclick="approveMaterialTransfer(${Number(m.id)}, ${escapeAttrArg(fromCity)}, ${escapeAttrArg(toCity)})" class="btn btn-success flex-1">
+                    <i class="fa-solid fa-truck-fast" aria-hidden="true"></i> Sevkiyatı Onayla
+                </button>`,
+                'MaterialTransfer', m.id, `${m.materialName} · ${routeText(m)}`)}
+        </article>`;
+}
+
+function workerProposalCard(group) {
+    const primary = group[0];
+    const targetCity = resolvePlantCity(primary.toPlant, primary.toPlantId);
+    const total = (key) => group.reduce((sum, w) => sum + Number(w[key] || 0), 0);
+    const people = group.map(w => `
+        <li class="flex flex-wrap items-baseline justify-between gap-x-3">
+            <span class="text-[13px] font-medium text-zinc-100">${escapeHtml(w.worker?.fullName || 'Uzman Operatör')}</span>
+            <span class="text-xs text-zinc-400">${escapeHtml(w.worker?.roleOrSkill || 'Uzman')} · ${escapeHtml(resolvePlantCity(w.fromPlant, w.fromPlantId))} · Yetkinlik ${Number(w.worker?.skillScore || 0)}</span>
+        </li>`).join('');
+
+    return `
+        <article class="item-card" data-tone="warning">
+            <div class="flex items-center justify-between gap-2">
+                <span class="badge badge-warning">Personel takviyesi önerisi</span>
+                <span class="text-xs text-zinc-400">${group.length} kişi</span>
+            </div>
+            <h3 class="text-sm font-semibold text-white mt-2">${escapeHtml(targetCity)} tesisine geçici görevlendirme</h3>
+            <ul class="mt-2 space-y-1.5">${people}</ul>
+            ${metricRow([
+                ['7 günlük maliyet', formatEur(total('estimatedCost')), 'text-amber-400'],
+                ['Önlenen ceza', formatEur(total('preventedPenaltyAmount')), 'text-emerald-400']
+            ])}
+            ${decisionButtons(
+                `<button onclick="approveWorkerTransfer(${Number(primary.id)})" class="btn btn-warning flex-1">
+                    <i class="fa-solid fa-user-check" aria-hidden="true"></i> Görevlendirmeyi Onayla
+                </button>`,
+                'WorkerTransfer', primary.id, `${targetCity} tesisine ${group.length} kişilik görevlendirme`)}
+        </article>`;
+}
+
+function decisionButtons(approveButton, actionType, orderId, label) {
+    return `
+        <div data-needs="operator" class="flex flex-wrap gap-2">
+            ${approveButton}
+            <button onclick="openRejectModal(${escapeAttrArg(actionType)}, ${Number(orderId)}, ${escapeAttrArg(label)})" class="btn btn-secondary">
+                <i class="fa-solid fa-ban" aria-hidden="true"></i> Reddet
+            </button>
+        </div>`;
+}
+
+function inProgressCard(tone, badge, title, detail) {
+    return `
+        <article class="item-card" data-tone="${tone}">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="badge badge-${tone}">${badge}</span>
+                <span class="text-xs text-zinc-400">${escapeHtml(detail)}</span>
+            </div>
+            <p class="text-[13px] font-medium text-white mt-2">${escapeHtml(title)}</p>
+        </article>`;
+}
+
+function renderPrescriptiveDecisionCenter(materialTransfers, workerTransfers, alerts) {
+    const container = document.getElementById('prescriptive-action-container');
+    if (!container) return;
+
+    const proposedMaterials = materialTransfers.filter(m => m.status === 'Proposed');
+    const inTransitMaterials = materialTransfers.filter(m => m.status === 'InTransit');
+    const proposedWorkers = workerTransfers.filter(w => w.status === 'Proposed');
+    const inTransitWorkers = workerTransfers.filter(w => w.status === 'InTransit');
+
+    // Pending decisions first: one card per shipment, one per target plant for staff.
+    const cards = proposedMaterials.map(materialProposalCard);
+
+    const workersByTarget = new Map();
+    proposedWorkers.forEach(w => {
+        if (!workersByTarget.has(w.toPlantId)) workersByTarget.set(w.toPlantId, []);
+        workersByTarget.get(w.toPlantId).push(w);
+    });
+    workersByTarget.forEach(group => cards.push(workerProposalCard(group)));
+
+    inTransitMaterials.forEach(m => cards.push(inProgressCard('success', 'Sevkiyat yolda',
+        `${routeText(m)} · ${Number(m.quantity).toLocaleString('tr-TR')} ${m.unit} ${m.materialName}`,
+        `${formatEur(m.preventedPenaltyAmount)} ceza önlendi`)));
+
+    if (inTransitWorkers.length > 0) {
+        const routes = [...new Set(inTransitWorkers.map(routeText))].join(', ');
+        cards.push(inProgressCard('info', 'Personel görevde', routes, `${inTransitWorkers.length} kişi`));
+    }
+
+    // Listed under any in-transit cards too, so the header warning always has its details.
+    const breaches = getThresholdBreaches(currentState?.plants);
+    if (proposedMaterials.length === 0 && proposedWorkers.length === 0 && breaches.length > 0) {
+        cards.push(`
+            <article class="item-card" data-tone="warning">
+                <h3 class="text-sm font-semibold text-amber-200">Eşik dışı değerler</h3>
+                <ul class="mt-2 space-y-1 text-[13px] text-zinc-300 leading-relaxed list-disc pl-4">
+                    ${breaches.map(b => `<li>${escapeHtml(b)}</li>`).join('')}
+                </ul>
+                <p class="text-xs text-zinc-400 mt-2">Bu değerler için henüz açık bir transfer önerisi yok.</p>
+            </article>`);
+    }
+
+    container.innerHTML = cards.length > 0
+        ? cards.join('')
+        : stateBlock('fa-shield-halved', 'Bekleyen karar yok',
+            'Tüm tesisler ve tedarik hatları dengede.<span data-needs="admin"> Senaryo denemek için <a href="#/simulasyon" class="text-sky-400 hover:text-sky-300">Simülasyon</a> sayfasını açın.</span>',
+            'text-emerald-400');
+
+    renderAlertFeed(alerts);
+}
+
+function renderAlertFeed(alerts) {
+    const list = document.getElementById('recent-alerts-list');
+    if (!list) return;
+
+    if (!alerts || alerts.length === 0) {
+        list.innerHTML = stateBlock('fa-bell-slash', 'Henüz bildirim yok');
+        return;
+    }
+
+    list.innerHTML = alerts.slice(0, 8).map(a => {
+        const tone = a.isResolved ? 'neutral' : a.severity === 'Critical' ? 'critical' : 'warning';
+        return `
+            <article class="item-card" data-tone="${tone}">
+                <div class="flex items-center justify-between gap-2">
+                    <span class="badge badge-${tone}">${a.isResolved ? 'Kapatıldı' : 'Aktif'}</span>
+                    <time class="text-xs font-mono text-zinc-400">${new Date(a.createdAt).toLocaleTimeString('tr-TR')}</time>
+                </div>
+                <h3 class="text-[13px] font-semibold text-zinc-100 mt-2">${escapeHtml(cleanTitle(a.title))}</h3>
+                <p class="text-xs text-zinc-400 mt-1 leading-relaxed">${escapeHtml(a.description)}</p>
+            </article>`;
+    }).join('');
+}
+
+function closedBadge(status) {
+    return status === 'Rejected'
+        ? '<span class="badge badge-critical">Reddedildi</span>'
+        : '<span class="badge badge-neutral">Tamamlandı</span>';
+}
+
+function ledgerRow({ kind, status, tone, icon, title, detail, action }) {
+    return `
+        <div data-ledger-kind="${kind}" data-ledger-status="${escapeHtml(status)}"
+             class="item-card flex flex-wrap items-center justify-between gap-3" data-tone="${tone}">
+            <div class="flex items-start gap-3 min-w-0">
+                <i class="fa-solid ${icon} text-zinc-400 mt-1 w-4 text-center" aria-hidden="true"></i>
+                <div class="min-w-0">
+                    <div class="text-[13px] font-semibold text-white">${escapeHtml(title)}</div>
+                    <div class="text-xs text-zinc-400 mt-0.5">${escapeHtml(detail)}</div>
+                </div>
+            </div>
+            <div class="shrink-0">${action}</div>
+        </div>`;
+}
+
+function renderActiveOperationsSummary(materialTransfers, workerTransfers) {
+    const container = document.getElementById('active-operations-summary');
+    if (!container) return;
+
+    const rows = [];
+
+    (materialTransfers || []).forEach(m => {
+        const fromCity = resolvePlantCity(m.fromPlant, m.fromPlantId);
+        const toCity = resolvePlantCity(m.toPlant, m.toPlantId);
+        const isProposed = m.status === 'Proposed';
+        const isMoving = m.status === 'InTransit';
+
+        rows.push(ledgerRow({
+            kind: 'material',
+            status: m.status === 'Delivered' ? 'Completed' : m.status,
+            tone: isProposed ? 'warning' : isMoving ? 'success' : 'neutral',
+            icon: 'fa-truck-fast',
+            title: `${m.materialName} · ${Number(m.quantity).toLocaleString('tr-TR')} ${m.unit}`,
+            detail: `${routeText(m)} · Maliyet ${formatEur(m.estimatedCost)} · Önlenen ceza ${formatEur(m.preventedPenaltyAmount)}`,
+            action: isProposed
+                ? `<button data-needs="operator" onclick="approveMaterialTransfer(${Number(m.id)}, ${escapeAttrArg(fromCity)}, ${escapeAttrArg(toCity)})" class="btn btn-success">Onayla</button>`
+                : isMoving
+                ? '<span class="badge badge-success">Yolda</span>'
+                : closedBadge(m.status)
+        }));
+    });
+
+    (workerTransfers || []).forEach(o => {
+        if (o.status === 'Cancelled') return;
+        const isProposed = o.status === 'Proposed';
+        const isActive = o.status === 'InTransit';
+
+        rows.push(ledgerRow({
+            kind: 'worker',
+            status: o.status,
+            tone: isProposed ? 'warning' : isActive ? 'info' : 'neutral',
+            icon: 'fa-user-check',
+            title: `${o.worker?.fullName || 'Uzman Operatör'} · ${o.worker?.roleOrSkill || 'Uzman'}`,
+            detail: `${routeText(o)} · ${o.reason}`,
+            action: isProposed
+                ? `<button data-needs="operator" onclick="approveWorkerTransfer(${Number(o.id)})" class="btn btn-warning">Onayla</button>`
+                : isActive
+                ? `<button data-needs="operator" onclick="recallWorker(${Number(o.id)})" class="btn btn-secondary">Geri Döndür</button>`
+                : closedBadge(o.status)
+        }));
+    });
+
+    container.innerHTML = rows.length > 0
+        ? rows.join('')
+        : stateBlock('fa-clipboard-list', 'Henüz kayıt yok', 'Onaylanan sevkiyat ve görevlendirmeler burada listelenir.');
+    applyLedgerFilter();
+}
+
+// Rows are re-rendered on every state update, so the filter is re-applied after each render.
+function applyLedgerFilter() {
+    const kind = document.getElementById('ledger-kind').value;
+    const status = document.getElementById('ledger-status').value;
+    const query = document.getElementById('ledger-search').value.trim().toLocaleLowerCase('tr-TR');
+    const rows = [...document.querySelectorAll('#active-operations-summary [data-ledger-kind]')];
+
+    let visible = 0;
+    rows.forEach(row => {
+        const show = (kind === 'all' || row.dataset.ledgerKind === kind) &&
+            (status === 'all' || row.dataset.ledgerStatus === status) &&
+            (!query || row.textContent.toLocaleLowerCase('tr-TR').includes(query));
+        row.classList.toggle('hidden', !show);
+        if (show) visible++;
+    });
+    document.getElementById('ledger-no-match').classList.toggle('hidden', rows.length === 0 || visible > 0);
+}
+
+async function parseApiError(res, fallback) {
+    try {
+        const data = await res.json();
+        return data?.error || data?.message || fallback;
+    } catch (_) {
+        return `${fallback} (HTTP ${res.status})`;
+    }
+}
+
+function isLiveStreamConnected() {
+    return Boolean(connection && window.signalR && connection.state === signalR.HubConnectionState.Connected);
+}
