@@ -157,6 +157,23 @@ BEGIN
     END IF;
 END $$;
 
+-- 10. HERKESE AÇIK API ERİŞİMİNİ KAPAT
+-- Uygulama tablo sahibi (postgres) olarak bağlanır; anon ve authenticated rollerinin
+-- hiçbir tabloya erişmesi gerekmez. Sonradan açılan tablolar da otomatik açılmaz.
+DO $$
+DECLARE
+    api_role TEXT;
+BEGIN
+    FOREACH api_role IN ARRAY ARRAY['anon', 'authenticated'] LOOP
+        IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = api_role) THEN
+            EXECUTE format('REVOKE ALL ON TABLE public."Plants", public."InventoryItems", public."Workers", public."WorkerTransferOrders", public."MaterialTransferOrders", public."ExternalTelemetryAlerts", public."OperationalKpis", public."AppUsers", public."AuditEntries" FROM %I', api_role);
+            EXECUTE format('REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM %I', api_role);
+            EXECUTE format('ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM %I', api_role);
+            EXECUTE format('ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON SEQUENCES FROM %I', api_role);
+        END IF;
+    END LOOP;
+END $$;
+
 -- İNDEKSLER (LINQ Performans Optimizasyonu)
 CREATE INDEX IF NOT EXISTS "IX_Workers_Mobility_Skill" ON "Workers" ("IsMobilityAccepted", "Status", "RoleOrSkill", "MobilityAllowanceRate", "SkillScore" DESC);
 CREATE INDEX IF NOT EXISTS "IX_Inventory_Material_Plant" ON "InventoryItems" ("MaterialCode", "PlantId");
