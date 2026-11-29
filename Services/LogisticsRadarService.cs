@@ -1,4 +1,3 @@
-using System.Text.Json;
 using ERPES.ControlTower.Core.DTOs;
 using ERPES.ControlTower.Core.Entities;
 using ERPES.ControlTower.Infrastructure.Data;
@@ -8,33 +7,13 @@ namespace ERPES.ControlTower.Services;
 
 public class LogisticsRadarService
 {
-    private readonly HttpClient _httpClient;
+    private readonly LiveCargoFeed _cargoFeed;
     private readonly IServiceScopeFactory _scopeFactory;
-    private readonly ILogger<LogisticsRadarService> _logger;
 
-    private static readonly SemaphoreSlim _cacheLock = new(1, 1);
-    private static List<AircraftPositionDto> _cachedAircraft = new();
-    private static DateTime _lastOpenSkyFetch = DateTime.MinValue;
-    private static string _flightSourceStatus = "Canlı Hava Kargo Radarı Aktif";
-
-    private readonly bool _liveAircraftEnabled;
-    private readonly string _openSkyUrl;
-    private readonly string _adsbUrl;
-
-    public LogisticsRadarService(
-        HttpClient httpClient,
-        IServiceScopeFactory scopeFactory,
-        ILogger<LogisticsRadarService> logger,
-        IConfiguration configuration)
+    public LogisticsRadarService(LiveCargoFeed cargoFeed, IServiceScopeFactory scopeFactory)
     {
-        // Set Radar:LiveAircraft=false to run without calling public flight feeds.
-        _liveAircraftEnabled = configuration.GetValue("Radar:LiveAircraft", true);
-        _openSkyUrl = configuration["Radar:OpenSkyUrl"]
-            ?? "https://opensky-network.org/api/states/all?lamin=38.0&lomin=26.0&lamax=41.5&lomax=30.8";
-        _adsbUrl = configuration["Radar:AdsbUrl"] ?? "https://api.adsb.lol/v2/point/39.75/28.25/200";
-        _httpClient = httpClient;
+        _cargoFeed = cargoFeed;
         _scopeFactory = scopeFactory;
-        _logger = logger;
     }
 
     public async Task<LogisticsRadarDto> GetLiveRadarSnapshotAsync()
@@ -97,45 +76,7 @@ public class LogisticsRadarService
         ExternalTelemetryAlert? dhlCargoAlert,
         ExternalTelemetryAlert? mngCargoAlert)
     {
-        List<AircraftPositionDto> cachedSnapshot;
-        string sourceStatus;
-
-        await _cacheLock.WaitAsync();
-        try
-        {
-            if (_liveAircraftEnabled &&
-                ((DateTime.UtcNow - _lastOpenSkyFetch).TotalSeconds > 15 || _cachedAircraft.Count == 0))
-            {
-                var liveList = await TryFetchOpenSkyAsync();
-                if (liveList.Count == 0)
-                {
-                    liveList = await TryFetchAdsbLolAsync();
-                }
-
-                if (liveList.Count > 0)
-                {
-                    _cachedAircraft = liveList;
-                    _lastOpenSkyFetch = DateTime.UtcNow;
-                    _flightSourceStatus = $"Canlı hava trafiği ({liveList.Count} uçak)";
-                }
-                else
-                {
-                    // Avoid hammering rate-limited endpoints on every poll
-                    _lastOpenSkyFetch = DateTime.UtcNow;
-                    if (_cachedAircraft.Count == 0)
-                    {
-                        _flightSourceStatus = "Hava Kargo Radarı (Simülasyon Modu)";
-                    }
-                }
-            }
-
-            cachedSnapshot = new List<AircraftPositionDto>(_cachedAircraft);
-            sourceStatus = _flightSourceStatus;
-        }
-        finally
-        {
-            _cacheLock.Release();
-        }
+        var (liveFlights, sourceStatus) = await _cargoFeed.GetAsync();
 
         bool hasTkCargoCrisis = tkCargoAlert != null;
         bool hasDhlCargoCrisis = dhlCargoAlert != null;
@@ -219,142 +160,8 @@ public class LogisticsRadarService
             IsCompanyFleet = true
         });
 
-        result.AddRange(cachedSnapshot);
+        result.AddRange(liveFlights);
         return (result, sourceStatus);
-    }
-
-    private static AircraftPositionDto CreateLiveAircraftDto(
-        string icao,
-        string callsign,
-        string country,
-        double lat,
-        double lon,
-        double altMeters,
-        double velocityKnots,
-        double heading)
-    {
-        // Public ADS-B data carries no cargo, plant or crew information: never invent it.
-        return new AircraftPositionDto
-        {
-            Icao24 = icao,
-            Callsign = callsign,
-            OriginCountry = country,
-            Latitude = lat,
-            Longitude = lon,
-            AltitudeMeters = Math.Round(altMeters, 0),
-            VelocityKnots = Math.Round(velocityKnots, 0),
-            Heading = Math.Round(heading, 0),
-            CargoType = string.Empty,
-            Route = string.Empty,
-            OriginAirport = string.Empty,
-            DestinationAirport = string.Empty,
-            TargetPlantCode = string.Empty,
-            TargetPlantName = string.Empty,
-            PilotOrOperator = string.Empty,
-            Eta = "Uçuşta",
-            Status = "OnTime",
-            IsLiveAdsb = true,
-            IsCompanyFleet = false
-        };
-    }
-
-    private async Task<List<AircraftPositionDto>> TryFetchOpenSkyAsync()
-    {
-        var liveList = new List<AircraftPositionDto>();
-        try
-        {
-            var response = await _httpClient.GetAsync(_openSkyUrl);
-            if (!response.IsSuccessStatusCode)
-            {
-                _logger.LogWarning("OpenSky returned HTTP {Status}; falling back to ADSB.lol.", (int)response.StatusCode);
-                return liveList;
-            }
-
-            var json = await response.Content.ReadAsStringAsync();
-            using var doc = JsonDocument.Parse(json);
-            if (!doc.RootElement.TryGetProperty("states", out var statesElement) || statesElement.ValueKind != JsonValueKind.Array)
-                return liveList;
-
-            foreach (var state in statesElement.EnumerateArray())
-            {
-                if (liveList.Count >= 12) break;
-
-                string icao = state[0].GetString() ?? "N/A";
-                string callsign = (state[1].GetString() ?? "").Trim();
-                string country = state[2].GetString() ?? string.Empty;
-                double? lon = state[5].ValueKind == JsonValueKind.Number ? state[5].GetDouble() : null;
-                double? lat = state[6].ValueKind == JsonValueKind.Number ? state[6].GetDouble() : null;
-                double alt = state[7].ValueKind == JsonValueKind.Number ? state[7].GetDouble() : 3500;
-                double velMs = state[9].ValueKind == JsonValueKind.Number ? state[9].GetDouble() : 180;
-                double heading = state[10].ValueKind == JsonValueKind.Number ? state[10].GetDouble() : 90;
-
-                if (lat.HasValue && lon.HasValue && !string.IsNullOrWhiteSpace(callsign))
-                {
-                    liveList.Add(CreateLiveAircraftDto(icao, callsign, country, lat.Value, lon.Value, alt, velMs * 1.94384, heading));
-                }
-            }
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning("OpenSky fetch failed ({Msg}); falling back to ADSB.lol.", ex.Message);
-        }
-        return liveList;
-    }
-
-    private async Task<List<AircraftPositionDto>> TryFetchAdsbLolAsync()
-    {
-        var liveList = new List<AircraftPositionDto>();
-        try
-        {
-            var response = await _httpClient.GetAsync(_adsbUrl);
-            if (!response.IsSuccessStatusCode)
-            {
-                _logger.LogWarning("ADSB.lol returned HTTP {Status}.", (int)response.StatusCode);
-                return liveList;
-            }
-
-            var json = await response.Content.ReadAsStringAsync();
-            using var doc = JsonDocument.Parse(json);
-            if (!doc.RootElement.TryGetProperty("ac", out var acElement) || acElement.ValueKind != JsonValueKind.Array)
-                return liveList;
-
-            foreach (var ac in acElement.EnumerateArray())
-            {
-                if (liveList.Count >= 12) break;
-
-                string icao = ac.TryGetProperty("hex", out var hexEl) ? (hexEl.GetString() ?? "N/A") : "N/A";
-                string callsign = ac.TryGetProperty("flight", out var flEl) ? (flEl.GetString() ?? "").Trim() : "";
-                if (string.IsNullOrWhiteSpace(callsign)) continue;
-
-                if (!ac.TryGetProperty("lat", out var latEl) || latEl.ValueKind != JsonValueKind.Number) continue;
-                if (!ac.TryGetProperty("lon", out var lonEl) || lonEl.ValueKind != JsonValueKind.Number) continue;
-
-                double lat = latEl.GetDouble();
-                double lon = lonEl.GetDouble();
-                if (lat < 38.0 || lat > 41.5 || lon < 26.0 || lon > 30.8) continue;
-
-                double altMeters = 3500;
-                if (ac.TryGetProperty("alt_baro", out var altEl) && altEl.ValueKind == JsonValueKind.Number)
-                {
-                    altMeters = altEl.GetDouble() * 0.3048;
-                }
-
-                double speedKnots = ac.TryGetProperty("gs", out var gsEl) && gsEl.ValueKind == JsonValueKind.Number
-                    ? gsEl.GetDouble()
-                    : 320;
-                double heading = ac.TryGetProperty("track", out var trkEl) && trkEl.ValueKind == JsonValueKind.Number
-                    ? trkEl.GetDouble()
-                    : 90;
-
-                // ADSB.lol reports no country of registration.
-                liveList.Add(CreateLiveAircraftDto(icao, callsign, string.Empty, lat, lon, altMeters, speedKnots, heading));
-            }
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning("ADSB.lol fetch failed: {Msg}", ex.Message);
-        }
-        return liveList;
     }
 
     private List<VesselPositionDto> GetMaritimeVessels(

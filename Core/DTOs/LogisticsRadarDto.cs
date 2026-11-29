@@ -33,6 +33,11 @@ public class AircraftPositionDto
 
     /// <summary>Cargo flight booked for a plant. False means surrounding traffic with no cargo data.</summary>
     public bool IsCompanyFleet { get; set; }
+
+    /// <summary>Freight airline recognised from a live callsign; empty for simulated flights.</summary>
+    public string OperatorName { get; set; } = string.Empty;
+    public string AircraftType { get; set; } = string.Empty;
+    public string Registration { get; set; } = string.Empty;
 }
 
 public class VesselPositionDto

@@ -61,11 +61,13 @@ builder.Services.AddSignalR()
     });
 
 // 5. Domain Services & Background Queue Consumer
-builder.Services.AddHttpClient<LogisticsRadarService>(client =>
+builder.Services.AddHttpClient(LiveCargoFeed.ClientName, client =>
 {
     client.Timeout = TimeSpan.FromSeconds(5);
     client.DefaultRequestHeaders.UserAgent.ParseAdd("ERPES-ControlTower/1.0");
 });
+builder.Services.AddSingleton<LiveCargoFeed>();
+builder.Services.AddScoped<LogisticsRadarService>();
 builder.Services.AddScoped<IPrescriptiveDecisionEngine, PrescriptiveDecisionEngine>();
 builder.Services.AddHostedService<BackgroundQueueService>();
 
