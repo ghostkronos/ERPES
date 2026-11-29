@@ -1,0 +1,50 @@
+// Audit log on the records page (operators and administrators).
+// Uses apiFetch (session.js), escapeHtml and stateBlock (core.js), currentPage (router.js).
+
+const AUDIT_LABELS = {
+    MaterialApproved: ['Sevkiyat onaylandı', 'success'],
+    MaterialRejected: ['Sevkiyat reddedildi', 'critical'],
+    WorkerApproved: ['Görevlendirme onaylandı', 'success'],
+    WorkerRejected: ['Görevlendirme reddedildi', 'critical'],
+    WorkerCancelled: ['Görevlendirme iptal edildi', 'warning'],
+    WorkerDispatched: ['Doğrudan görevlendirme', 'info'],
+    WorkerRecalled: ['Geri döndürme', 'info'],
+    SystemReset: ['Sistem sıfırlandı', 'warning'],
+    RoleChanged: ['Rol değişikliği', 'warning']
+};
+
+function auditRow(entry) {
+    const [label, tone] = AUDIT_LABELS[entry.action] || [entry.action, 'neutral'];
+    return `
+        <article class="item-card" data-tone="${tone}">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="badge badge-${tone}">${escapeHtml(label)}</span>
+                <span class="text-xs text-zinc-400">
+                    ${escapeHtml(entry.userName)} · <time class="font-mono">${new Date(entry.createdAt).toLocaleString('tr-TR')}</time>
+                </span>
+            </div>
+            <p class="text-[13px] text-zinc-100 mt-2">${escapeHtml(entry.summary)}</p>
+            ${entry.reason ? `<p class="text-xs text-zinc-400 mt-1">Gerekçe: ${escapeHtml(entry.reason)}</p>` : ''}
+        </article>`;
+}
+
+// Only fetched while the records page is open and the role may read it.
+async function refreshAuditLog() {
+    const role = document.body.dataset.role;
+    if (currentPage !== 'kayitlar' || !role || role === 'Viewer') return;
+
+    const list = document.getElementById('audit-list');
+    try {
+        const res = await apiFetch('/api/v1/audit');
+        if (!res.ok) {
+            list.innerHTML = stateBlock('fa-triangle-exclamation', 'İşlem kaydı alınamadı', '', 'text-rose-400');
+            return;
+        }
+        const entries = await res.json();
+        list.innerHTML = entries.length > 0
+            ? entries.map(auditRow).join('')
+            : stateBlock('fa-clock-rotate-left', 'Henüz işlem yok', 'Onay, red ve görevlendirmeler burada görünür.');
+    } catch (_) {
+        list.innerHTML = stateBlock('fa-triangle-exclamation', 'Sunucuya ulaşılamadı', '', 'text-rose-400');
+    }
+}

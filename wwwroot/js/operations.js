@@ -33,10 +33,11 @@ function materialProposalCard(m) {
                 ['Önlenen ceza', formatEur(m.preventedPenaltyAmount), 'text-emerald-400'],
                 ['Net tasarruf', formatEur(m.preventedPenaltyAmount - m.estimatedCost), 'text-emerald-400']
             ])}
-            <button data-needs="operator" onclick="approveMaterialTransfer(${Number(m.id)}, ${escapeAttrArg(fromCity)}, ${escapeAttrArg(toCity)})"
-                    class="btn btn-success btn-block">
-                <i class="fa-solid fa-truck-fast" aria-hidden="true"></i> Sevkiyatı Onayla
-            </button>
+            ${decisionButtons(
+                `<button onclick="approveMaterialTransfer(${Number(m.id)}, ${escapeAttrArg(fromCity)}, ${escapeAttrArg(toCity)})" class="btn btn-success flex-1">
+                    <i class="fa-solid fa-truck-fast" aria-hidden="true"></i> Sevkiyatı Onayla
+                </button>`,
+                'MaterialTransfer', m.id, `${m.materialName} · ${routeText(m)}`)}
         </article>`;
 }
 
@@ -62,10 +63,22 @@ function workerProposalCard(group) {
                 ['7 günlük maliyet', formatEur(total('estimatedCost')), 'text-amber-400'],
                 ['Önlenen ceza', formatEur(total('preventedPenaltyAmount')), 'text-emerald-400']
             ])}
-            <button data-needs="operator" onclick="approveWorkerTransfer(${Number(primary.id)})" class="btn btn-warning btn-block">
-                <i class="fa-solid fa-user-check" aria-hidden="true"></i> Görevlendirmeyi Onayla
-            </button>
+            ${decisionButtons(
+                `<button onclick="approveWorkerTransfer(${Number(primary.id)})" class="btn btn-warning flex-1">
+                    <i class="fa-solid fa-user-check" aria-hidden="true"></i> Görevlendirmeyi Onayla
+                </button>`,
+                'WorkerTransfer', primary.id, `${targetCity} tesisine ${group.length} kişilik görevlendirme`)}
         </article>`;
+}
+
+function decisionButtons(approveButton, actionType, orderId, label) {
+    return `
+        <div data-needs="operator" class="flex flex-wrap gap-2">
+            ${approveButton}
+            <button onclick="openRejectModal(${escapeAttrArg(actionType)}, ${Number(orderId)}, ${escapeAttrArg(label)})" class="btn btn-secondary">
+                <i class="fa-solid fa-ban" aria-hidden="true"></i> Reddet
+            </button>
+        </div>`;
 }
 
 function inProgressCard(tone, badge, title, detail) {
@@ -139,17 +152,23 @@ function renderAlertFeed(alerts) {
     }
 
     list.innerHTML = alerts.slice(0, 8).map(a => {
-        const tone = a.isResolved ? 'success' : a.severity === 'Critical' ? 'critical' : 'warning';
+        const tone = a.isResolved ? 'neutral' : a.severity === 'Critical' ? 'critical' : 'warning';
         return `
             <article class="item-card" data-tone="${tone}">
                 <div class="flex items-center justify-between gap-2">
-                    <span class="badge badge-${tone}">${a.isResolved ? 'Çözüldü' : 'Aktif'}</span>
+                    <span class="badge badge-${tone}">${a.isResolved ? 'Kapatıldı' : 'Aktif'}</span>
                     <time class="text-xs font-mono text-zinc-400">${new Date(a.createdAt).toLocaleTimeString('tr-TR')}</time>
                 </div>
                 <h3 class="text-[13px] font-semibold text-zinc-100 mt-2">${escapeHtml(cleanTitle(a.title))}</h3>
                 <p class="text-xs text-zinc-400 mt-1 leading-relaxed">${escapeHtml(a.description)}</p>
             </article>`;
     }).join('');
+}
+
+function closedBadge(status) {
+    return status === 'Rejected'
+        ? '<span class="badge badge-critical">Reddedildi</span>'
+        : '<span class="badge badge-neutral">Tamamlandı</span>';
 }
 
 function ledgerRow({ kind, status, tone, icon, title, detail, action }) {
@@ -190,7 +209,7 @@ function renderActiveOperationsSummary(materialTransfers, workerTransfers) {
                 ? `<button data-needs="operator" onclick="approveMaterialTransfer(${Number(m.id)}, ${escapeAttrArg(fromCity)}, ${escapeAttrArg(toCity)})" class="btn btn-success">Onayla</button>`
                 : isMoving
                 ? '<span class="badge badge-success">Yolda</span>'
-                : '<span class="badge badge-neutral">Tamamlandı</span>'
+                : closedBadge(m.status)
         }));
     });
 
@@ -210,7 +229,7 @@ function renderActiveOperationsSummary(materialTransfers, workerTransfers) {
                 ? `<button data-needs="operator" onclick="approveWorkerTransfer(${Number(o.id)})" class="btn btn-warning">Onayla</button>`
                 : isActive
                 ? `<button data-needs="operator" onclick="recallWorker(${Number(o.id)})" class="btn btn-secondary">Geri Döndür</button>`
-                : '<span class="badge badge-neutral">Tamamlandı</span>'
+                : closedBadge(o.status)
         }));
     });
 

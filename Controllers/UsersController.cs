@@ -58,6 +58,11 @@ public class UsersController : ControllerBase
         if (user == null)
             return NotFound(new { error = "Kullanıcı bulunamadı." });
 
+        if (user.Role != dto.Role)
+        {
+            _dbContext.AuditEntries.Add(AuditEntry.By(User.GetActor(), AuditActions.RoleChanged,
+                $"{user.FullName}: {user.Role} → {dto.Role}"));
+        }
         user.Role = dto.Role;
         await _dbContext.SaveChangesAsync();
         _logger.LogInformation("Role changed: UserId={UserId}, Role={Role}, ChangedBy={AdminId}",

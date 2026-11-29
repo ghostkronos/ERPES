@@ -108,6 +108,9 @@ public static class SecuritySetup
             ? id
             : null;
 
+    public static Actor GetActor(this ClaimsPrincipal principal) =>
+        new(principal.GetUserId(), principal.Identity?.Name ?? string.Empty);
+
     /// <summary>
     /// Rejects state-changing /api requests without the CSRF header.
     /// Machine clients that authenticate with an API key carry no cookie and are exempt.

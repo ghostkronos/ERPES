@@ -79,6 +79,8 @@ using (var scope = app.Services.CreateScope())
 {
     var dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
     DbInitializer.Initialize(dbContext);
+    // Upgraded databases may still hold KPI values written by older code.
+    await KpiCalculator.SaveWithKpisAsync(dbContext);
     AdminBootstrapper.EnsureAdmin(
         dbContext,
         scope.ServiceProvider.GetRequiredService<IPasswordHasher<AppUser>>(),

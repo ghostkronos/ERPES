@@ -5,6 +5,8 @@ namespace ERPES.ControlTower.Core.DTOs;
 public class DashboardStateDto
 {
     public OperationalKpi Kpis { get; set; } = new();
+    public int DisruptionCount { get; set; }
+    public int CoveredDisruptionCount { get; set; }
     public List<Plant> Plants { get; set; } = new();
     public List<ExternalTelemetryAlert> ActiveAlerts { get; set; } = new();
     public List<MaterialTransferOrder> MaterialTransfers { get; set; } = new();

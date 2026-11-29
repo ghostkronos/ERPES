@@ -52,7 +52,7 @@ function updateUI(state) {
     const savEl = document.getElementById('kpi-savings');
     const costEl = document.getElementById('kpi-cost');
 
-    if (otifEl) otifEl.innerText = `%${Number(kpis.otifPercent ?? 98.4).toFixed(1)}`;
+    if (otifEl) otifEl.innerText = `%${Number(kpis.otifPercent ?? 100).toFixed(1)}`;
     if (ttsEl) ttsEl.innerText = `${Number(kpis.averageTimeToSurviveDays ?? 2.0).toFixed(1)} Gün`;
     if (varEl) varEl.innerText = `%${Number(kpis.multiPlantWorkloadVariance ?? 44.5).toFixed(1)}`;
     if (savEl) savEl.innerText = `€${Number(kpis.totalAvoidedPenaltyEur ?? 0).toLocaleString('tr-TR')}`;
@@ -60,7 +60,11 @@ function updateUI(state) {
 
     const otifStatusEl = document.getElementById('kpi-otif-status');
     if (otifStatusEl) {
-        const otifVal = Number(kpis.otifPercent ?? 98.4);
+        const otifVal = Number(kpis.otifPercent ?? 100);
+        const total = Number(state.disruptionCount ?? 0);
+        document.getElementById('kpi-otif-detail').innerText = total === 0
+            ? 'Kayıtlı aksama yok'
+            : `Karşılanan aksama: ${Number(state.coveredDisruptionCount ?? 0)} / ${total}`;
         otifStatusEl.innerHTML = otifVal >= 95
             ? '<i class="fa-solid fa-arrow-trend-up mr-1"></i>Optimal'
             : '<i class="fa-solid fa-triangle-exclamation mr-1"></i>Hedef Altı';
@@ -118,6 +122,8 @@ function updateUI(state) {
 
     // 5. Aktif Operasyon Özeti
     renderActiveOperationsSummary(state.materialTransfers || [], state.workerTransfers || []);
+
+    refreshAuditLog();
 
     // 6. Genel bakış ve personel sayfası
     renderOverview(state);
@@ -229,6 +235,11 @@ function setupLiveStream() {
         showToast('Karar onaylandı', cleanTitle(payload.message), 'success');
     });
 
+    connection.on('ReceiveActionRejected', (payload) => {
+        if (!payload?.message) return;
+        showToast('Karar kaydedildi', payload.message, 'info');
+    });
+
     connection.onreconnecting(() => {
         setLiveStreamStatus('reconnecting', 'Yeniden Bağlanıyor...');
     });
@@ -283,6 +294,7 @@ document.addEventListener('DOMContentLoaded', () => {
     setInterval(updateClock, 1000);
 
     // Page controls
+    document.getElementById('reject-form').addEventListener('submit', submitRejection);
     document.getElementById('matcher-form').addEventListener('submit', (e) => {
         e.preventDefault();
         runWorkforceOptimizer();
@@ -298,6 +310,7 @@ document.addEventListener('DOMContentLoaded', () => {
             closeVehicleDetailModal();
             closeDispatchModal();
             closeResetConfirmModal();
+            closeRejectModal();
         }
     });
 });

@@ -47,7 +47,7 @@ public class OperationsController : ControllerBase
     public async Task<IActionResult> ApproveAction([FromBody] ActionApprovalDto dto)
     {
         // The approver comes from the session; a client-supplied name is never trusted.
-        var approver = User.Identity?.Name ?? string.Empty;
+        var approver = User.GetActor();
         _logger.LogInformation("Prescriptive action approved: Type={Type}, OrderId={OrderId}, UserId={UserId}",
             dto.ActionType, dto.OrderId, User.GetUserId());
 
@@ -56,6 +56,8 @@ public class OperationsController : ControllerBase
             var result = await _decisionEngine.ApproveMaterialTransferAsync(dto.OrderId.Value, approver);
             if (result == null)
                 return NotFound(new { error = "Malzeme transfer emri bulunamadı." });
+            if (result.Status == "Proposed")
+                return Conflict(new { error = "Donör tesiste bu malzemeden stok kalmadı. Öneriyi reddedebilirsiniz." });
             return Ok(new { success = true, order = result });
         }
         else if (dto.ActionType == "WorkerTransfer" && dto.OrderId.HasValue)
@@ -67,6 +69,36 @@ public class OperationsController : ControllerBase
         }
 
         return BadRequest(new { error = "Geçersiz işlem tipi veya eksik emir numarası." });
+    }
+
+    [HttpPost("reject-action")]
+    [Authorize(Policy = Policies.Operate)]
+    public async Task<IActionResult> RejectAction([FromBody] ActionRejectionDto dto)
+    {
+        var reason = dto.Reason?.Trim() ?? string.Empty;
+        if (reason.Length is < 3 or > 300 || reason.Any(c => char.IsControl(c) && c is not ('\n' or '\r' or '\t')))
+            return BadRequest(new { error = "Red gerekçesi 3-300 karakter olmalı ve özel karakter içermemelidir." });
+
+        string? status = null;
+        if (dto.ActionType == "MaterialTransfer" && dto.OrderId.HasValue)
+        {
+            status = (await _decisionEngine.RejectMaterialTransferAsync(dto.OrderId.Value, reason, User.GetActor()))?.Status;
+        }
+        else if (dto.ActionType == "WorkerTransfer" && dto.OrderId.HasValue)
+        {
+            status = (await _decisionEngine.RejectWorkerTransferAsync(dto.OrderId.Value, reason, User.GetActor()))?.Status;
+        }
+        else
+        {
+            return BadRequest(new { error = "Geçersiz işlem tipi veya eksik emir numarası." });
+        }
+
+        return status switch
+        {
+            null => NotFound(new { error = "Transfer emri bulunamadı." }),
+            "Rejected" => Ok(new { success = true }),
+            _ => Conflict(new { error = "Bu emir artık onay beklemiyor." })
+        };
     }
 
     [HttpPost("simulate/rotterdam-crisis")]
@@ -228,7 +260,7 @@ public class OperationsController : ControllerBase
     [Authorize(Policy = Policies.Administer)]
     public async Task<IActionResult> ResetSystem()
     {
-        await _decisionEngine.ResetStateAsync();
+        await _decisionEngine.ResetStateAsync(User.GetActor());
         return Ok(new { message = "Tüm fabrikalar, stoklar ve personel kadroları başlangıç durumuna sıfırlandı." });
     }
 }

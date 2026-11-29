@@ -1,0 +1,106 @@
+using ERPES.ControlTower.Core.Entities;
+using ERPES.ControlTower.Infrastructure.Data;
+using Microsoft.EntityFrameworkCore;
+
+namespace ERPES.ControlTower.Services;
+
+/// <summary>Supply disruptions recorded so far and how many an approved transfer covered.</summary>
+public record DisruptionCoverage(int Total, int Covered)
+{
+    /// <summary>The delivery KPI: share of disruptions covered; 100 when none are recorded.</summary>
+    public double Percent => Total == 0 ? 100 : Math.Round(100.0 * Covered / Total, 1);
+}
+
+/// <summary>Every KPI is derived from stored records; nothing is incremented or hard-coded.</summary>
+public static class KpiCalculator
+{
+    private static bool IsExecuted(string status) => status is "InTransit" or "Delivered" or "Completed";
+
+    /// <summary>
+    /// Saves pending changes and the KPIs derived from them in one transaction, so readers never
+    /// see one without the other.
+    /// </summary>
+    public static async Task SaveWithKpisAsync(ApplicationDbContext db, CancellationToken cancellationToken = default)
+    {
+        // Joins the caller's transaction when one is open; the caller then commits.
+        await using var transaction = db.Database.CurrentTransaction == null
+            ? await db.Database.BeginTransactionAsync(cancellationToken)
+            : null;
+        await db.SaveChangesAsync(cancellationToken);
+        await RefreshAsync(db, cancellationToken);
+        await db.SaveChangesAsync(cancellationToken);
+        if (transaction != null) await transaction.CommitAsync(cancellationToken);
+    }
+
+    /// <summary>Recomputes the KPI row from saved records; the caller saves the result.</summary>
+    private static async Task RefreshAsync(ApplicationDbContext db, CancellationToken cancellationToken = default)
+    {
+        var kpi = await db.OperationalKpis.FirstOrDefaultAsync(cancellationToken);
+        if (kpi == null) return;
+
+        var plants = await db.Plants.ToListAsync(cancellationToken);
+        if (plants.Count > 0)
+        {
+            kpi.MultiPlantWorkloadVariance = Math.Round(
+                plants.Max(p => p.ActiveCapacityPercent) - plants.Min(p => p.ActiveCapacityPercent), 1);
+        }
+
+        var inventory = await db.InventoryItems.ToListAsync(cancellationToken);
+        if (inventory.Count > 0)
+        {
+            kpi.AverageTimeToSurviveDays = Math.Round(inventory.Min(i => i.TimeToSurviveDays), 1);
+        }
+
+        // Summed in memory: SQLite cannot aggregate decimal columns.
+        var materials = await db.MaterialTransferOrders.ToListAsync(cancellationToken);
+        var workers = await db.WorkerTransferOrders.ToListAsync(cancellationToken);
+        var executedMaterials = materials.Where(o => IsExecuted(o.Status)).ToList();
+        var executedWorkers = workers.Where(o => IsExecuted(o.Status)).ToList();
+
+        kpi.TotalAvoidedPenaltyEur = executedMaterials.Sum(o => o.PreventedPenaltyAmount)
+            + executedWorkers.Sum(o => o.PreventedPenaltyAmount);
+        kpi.TotalEmergencyLogisticsCostEur = executedMaterials.Sum(o => o.EstimatedCost)
+            + executedWorkers.Sum(o => o.EstimatedCost);
+        kpi.MobileWorkersDeployed = workers.Count(o => o.Status == "InTransit");
+        kpi.ActiveCrisisCount = await db.ExternalTelemetryAlerts.CountAsync(a => !a.IsResolved, cancellationToken);
+        kpi.OtifPercent = (await CoverageAsync(db, cancellationToken)).Percent;
+        kpi.UpdatedAt = DateTime.UtcNow;
+    }
+
+    /// <summary>
+    /// A disruption is an alert that came with a recommendation. It is covered once closed with a
+    /// transfer carried out in full; rejected, partial or abandoned recommendations do not count.
+    /// </summary>
+    public static async Task<DisruptionCoverage> CoverageAsync(
+        ApplicationDbContext db, CancellationToken cancellationToken = default)
+    {
+        var alerts = await db.ExternalTelemetryAlerts
+            .Where(a => a.AssociatedMaterialTransferOrderId != null || a.AssociatedWorkerTransferOrderId != null)
+            .ToListAsync(cancellationToken);
+        if (alerts.Count == 0) return new DisruptionCoverage(0, 0);
+
+        var materials = await db.MaterialTransferOrders.ToDictionaryAsync(o => o.Id, cancellationToken);
+        var workers = await db.WorkerTransferOrders.ToListAsync(cancellationToken);
+
+        bool IsCovered(ExternalTelemetryAlert alert)
+        {
+            if (!alert.IsResolved) return false;
+            // Covered in full: what was carried out saves the whole amount at risk. A partial shipment,
+            // a rejected or cancelled proposal or a shorter assignment all fall short.
+            if (alert.AssociatedMaterialTransferOrderId is int materialId)
+                return materials.TryGetValue(materialId, out var order) && IsExecuted(order.Status) &&
+                    order.PreventedPenaltyAmount >= alert.RiskPenaltyAmount;
+
+            var first = workers.FirstOrDefault(o => o.Id == alert.AssociatedWorkerTransferOrderId);
+            if (first == null) return false;
+            // Orders proposed together answer the same shortage; their savings add up.
+            var saved = workers
+                .Where(o => o.ToPlantId == first.ToPlantId && IsExecuted(o.Status) &&
+                    (o.CreatedAt - first.CreatedAt).Duration() < TimeSpan.FromSeconds(5))
+                .Sum(o => o.PreventedPenaltyAmount);
+            return saved >= alert.RiskPenaltyAmount;
+        }
+
+        return new DisruptionCoverage(alerts.Count, alerts.Count(IsCovered));
+    }
+}

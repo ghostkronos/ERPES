@@ -75,6 +75,7 @@ function applyRoute() {
     placeMap(key);
     if (key === 'kullanicilar') renderUsers();
     if (key === 'personel') populateMatcherOptions();
+    if (key === 'kayitlar') refreshAuditLog();
 }
 
 function navigateTo(key) {

@@ -91,26 +91,6 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
         }
     }
 
-    private async Task RecalculateOperationalKpisAsync(OperationalKpi kpi, CancellationToken cancellationToken = default)
-    {
-        var allPlants = await _dbContext.Plants.ToListAsync(cancellationToken);
-        if (allPlants.Count > 0)
-        {
-            double maxCap = allPlants.Max(p => p.ActiveCapacityPercent);
-            double minCap = allPlants.Min(p => p.ActiveCapacityPercent);
-            kpi.MultiPlantWorkloadVariance = Math.Round(maxCap - minCap, 1);
-        }
-
-        var allInventory = await _dbContext.InventoryItems.ToListAsync(cancellationToken);
-        if (allInventory.Count > 0)
-        {
-            kpi.AverageTimeToSurviveDays = Math.Round(allInventory.Min(i => i.TimeToSurviveDays), 1);
-        }
-
-        kpi.ActiveCrisisCount = await _dbContext.ExternalTelemetryAlerts.CountAsync(a => !a.IsResolved, cancellationToken);
-        kpi.UpdatedAt = DateTime.UtcNow;
-    }
-
     private async Task HandleLogisticsDelayAsync(TelemetryDto telemetry, CancellationToken cancellationToken)
     {
         var targetPlant = await ResolveTargetPlantAsync(telemetry.TargetPlantId, cancellationToken);
@@ -124,7 +104,7 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
         if (targetInventory == null) return;
 
         double ttsDays = targetInventory.TimeToSurviveDays;
-        decimal slaPenalty = Random.Shared.Next(65, 98) * 1000m;
+        int delayHours = telemetry.DelayHours > 0 ? telemetry.DelayHours : 120;
         int deficitUnits = materialCode == "STEEL-COIL-S2" ? 1200 : 800;
 
         var donorInventory = await _dbContext.InventoryItems
@@ -135,8 +115,11 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
 
         int fromPlantId = donorInventory?.PlantId ?? (targetPlant.Id == 2 ? 3 : 2);
         var donorPlant = await _dbContext.Plants.FindAsync(new object[] { fromPlantId }, cancellationToken);
-        string fromPlantName = donorPlant?.Name ?? "Tesis B — Bursa Güç Aktarma";
-        decimal estimatedFreightCost = Random.Shared.Next(32, 54) * 100m;
+        if (donorPlant == null) return;
+        string fromPlantName = donorPlant.Name;
+        decimal estimatedFreightCost = CostModel.FreightCost(donorPlant, targetPlant, "ExpressTruck");
+        decimal slaPenalty = CostModel.MaterialDelayPenalty(
+            targetInventory.MaterialCode, deficitUnits, targetInventory.DailyConsumptionRate, delayHours);
 
         var transferOrder = new MaterialTransferOrder
         {
@@ -153,6 +136,7 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
             CreatedAt = DateTime.UtcNow
         };
 
+        await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
         _dbContext.MaterialTransferOrders.Add(transferOrder);
         await _dbContext.SaveChangesAsync(cancellationToken);
 
@@ -165,7 +149,7 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
             Destination = targetPlant.Name,
             TargetPlantId = targetPlant.Id,
             MaterialCode = targetInventory.MaterialCode,
-            DelayHours = telemetry.DelayHours > 0 ? telemetry.DelayHours : 120,
+            DelayHours = delayHours,
             Severity = "Critical",
             Title = $"Deniz lojistik aksaması: {telemetry.TransportCode} (+{telemetry.DelayHours} saat gecikme)",
             Description = telemetry.Description ?? $"{targetPlant.Name} tesisine gelen deniz sevkiyatı gecikti. Stok yetme süresi {ttsDays:F1} güne düştü.",
@@ -178,16 +162,8 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
 
         targetPlant.Status = "Critical";
         _dbContext.ExternalTelemetryAlerts.Add(alert);
-
-        var kpi = await _dbContext.OperationalKpis.FirstOrDefaultAsync(cancellationToken);
-        if (kpi != null)
-        {
-            kpi.ActiveCrisisCount = await _dbContext.ExternalTelemetryAlerts.CountAsync(a => !a.IsResolved, cancellationToken) + 1;
-            kpi.OtifPercent = 91.5;
-            kpi.UpdatedAt = DateTime.UtcNow;
-        }
-
-        await _dbContext.SaveChangesAsync(cancellationToken);
+        await KpiCalculator.SaveWithKpisAsync(_dbContext, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
 
         await _hubContext.Clients.All.SendAsync("ReceiveTelemetryAlert", alert, cancellationToken);
     }
@@ -215,9 +191,14 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
         if (donorPlant == null) return;
 
         string materialName = donorInventory?.MaterialName ?? "ADAS Ön LiDAR & Radar Kiti";
-        decimal slaPenalty = Random.Shared.Next(48, 72) * 1000m;
-        decimal expressCost = Random.Shared.Next(24, 38) * 100m;
+        int delayHours = telemetry.DelayHours > 0 ? telemetry.DelayHours : 36;
         int transferQty = materialCode == "SENSOR-LIDAR-F2" ? 250 : 350;
+        double dailyConsumption =
+            targetPlant.InventoryItems.FirstOrDefault(i => i.MaterialCode == materialCode)?.DailyConsumptionRate
+            ?? donorInventory?.DailyConsumptionRate
+            ?? transferQty;
+        decimal slaPenalty = CostModel.MaterialDelayPenalty(materialCode, transferQty, dailyConsumption, delayHours);
+        decimal expressCost = CostModel.FreightCost(donorPlant, targetPlant, "ExpressVan");
 
         var transferOrder = new MaterialTransferOrder
         {
@@ -234,6 +215,7 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
             CreatedAt = DateTime.UtcNow
         };
 
+        await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
         _dbContext.MaterialTransferOrders.Add(transferOrder);
         await _dbContext.SaveChangesAsync(cancellationToken);
 
@@ -246,7 +228,7 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
             Destination = targetPlant.Name,
             TargetPlantId = targetPlant.Id,
             MaterialCode = materialCode,
-            DelayHours = telemetry.DelayHours > 0 ? telemetry.DelayHours : 36,
+            DelayHours = delayHours,
             Severity = "High",
             Title = $"Hava kargo rötarı: {telemetry.TransportCode} (+{telemetry.DelayHours} saat)",
             Description = telemetry.Description ?? $"Hava kargo sevkiyatında +{telemetry.DelayHours} saat rötar oluştu.",
@@ -259,15 +241,8 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
 
         targetPlant.Status = "Warning";
         _dbContext.ExternalTelemetryAlerts.Add(alert);
-
-        var kpi = await _dbContext.OperationalKpis.FirstOrDefaultAsync(cancellationToken);
-        if (kpi != null)
-        {
-            kpi.ActiveCrisisCount = await _dbContext.ExternalTelemetryAlerts.CountAsync(a => !a.IsResolved, cancellationToken) + 1;
-            kpi.UpdatedAt = DateTime.UtcNow;
-        }
-
-        await _dbContext.SaveChangesAsync(cancellationToken);
+        await KpiCalculator.SaveWithKpisAsync(_dbContext, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
         await _hubContext.Clients.All.SendAsync("ReceiveTelemetryAlert", alert, cancellationToken);
     }
 
@@ -282,7 +257,6 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
             : "CNC Operatörü";
 
         int neededCount = telemetry.Value.HasValue ? Math.Max(1, (int)telemetry.Value.Value) : 2;
-        decimal slaRisk = Random.Shared.Next(38, 64) * 1000m;
 
         // Exclude workers already proposed in an open WorkerTransferOrder
         var pendingProposedWorkerIds = await _dbContext.WorkerTransferOrders
@@ -338,7 +312,9 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
         }
 
         decimal totalTransferCost = candidateWorkers.Sum(w => (w.MobilityAllowanceRate * 7) + 200m);
+        decimal slaRisk = CostModel.WorkerShortagePenalty(candidateWorkers.Count, 7);
 
+        await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
         var transferOrders = new List<WorkerTransferOrder>();
         foreach (var worker in candidateWorkers)
         {
@@ -380,14 +356,8 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
         targetPlant.Status = "Warning";
         targetPlant.ActiveCapacityPercent = Math.Round(Math.Min(124.0, targetPlant.ActiveCapacityPercent + 11.5), 1);
         _dbContext.ExternalTelemetryAlerts.Add(alert);
-        await _dbContext.SaveChangesAsync(cancellationToken);
-
-        var kpi = await _dbContext.OperationalKpis.FirstOrDefaultAsync(cancellationToken);
-        if (kpi != null)
-        {
-            await RecalculateOperationalKpisAsync(kpi, cancellationToken);
-            await _dbContext.SaveChangesAsync(cancellationToken);
-        }
+        await KpiCalculator.SaveWithKpisAsync(_dbContext, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
 
         await _hubContext.Clients.All.SendAsync("ReceiveTelemetryAlert", alert, cancellationToken);
     }
@@ -436,20 +406,18 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
         return selected;
     }
 
-    public Task<MaterialTransferOrder?> ApproveMaterialTransferAsync(int orderId, string approvedBy) =>
-        _ingestionChannel.RunExclusiveAsync(() => ApplyMaterialApprovalAsync(orderId, approvedBy));
+    public Task<MaterialTransferOrder?> ApproveMaterialTransferAsync(int orderId, Actor actor) =>
+        _ingestionChannel.RunExclusiveAsync(() => ApplyMaterialApprovalAsync(orderId, actor));
 
-    private async Task<MaterialTransferOrder?> ApplyMaterialApprovalAsync(int orderId, string approvedBy)
+    private async Task<MaterialTransferOrder?> ApplyMaterialApprovalAsync(int orderId, Actor actor)
     {
         var order = await _dbContext.MaterialTransferOrders
             .Include(o => o.FromPlant)
             .Include(o => o.ToPlant)
             .FirstOrDefaultAsync(o => o.Id == orderId);
 
-        if (order == null || order.Status == "InTransit" || order.Status == "Delivered")
+        if (order == null || order.Status != "Proposed")
             return order;
-
-        order.Status = "InTransit";
 
         var donorStock = await _dbContext.InventoryItems
             .FirstOrDefaultAsync(i => i.PlantId == order.FromPlantId && i.MaterialCode == order.MaterialCode);
@@ -461,7 +429,17 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
         double actualQty = donorStock != null
             ? Math.Min(donorStock.Quantity, order.Quantity)
             : order.Quantity;
+        // Nothing left to move: the order stays proposed so it can be rejected or retried.
+        if (actualQty <= 0) return order;
+
+        await using var transaction = await _dbContext.Database.BeginTransactionAsync();
+        if (actualQty < order.Quantity)
+        {
+            order.PreventedPenaltyAmount = CostModel.PartialDeliverySaving(
+                order.MaterialCode, order.PreventedPenaltyAmount, actualQty);
+        }
         order.Quantity = actualQty;
+        order.Status = "InTransit";
 
         if (donorStock != null)
         {
@@ -474,8 +452,7 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
         }
 
         var alerts = await _dbContext.ExternalTelemetryAlerts
-            .Where(a => a.AssociatedMaterialTransferOrderId == order.Id ||
-                        (!a.IsResolved && a.MaterialCode == order.MaterialCode && a.TargetPlantId == order.ToPlantId))
+            .Where(a => a.AssociatedMaterialTransferOrderId == order.Id)
             .ToListAsync();
 
         foreach (var a in alerts)
@@ -492,16 +469,9 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
             await RecomputePlantStatusAsync(targetPlant);
         }
 
-        var kpi = await _dbContext.OperationalKpis.FirstOrDefaultAsync();
-        if (kpi != null)
-        {
-            kpi.TotalAvoidedPenaltyEur += order.PreventedPenaltyAmount;
-            kpi.TotalEmergencyLogisticsCostEur += order.EstimatedCost;
-            await RecalculateOperationalKpisAsync(kpi);
-            kpi.OtifPercent = kpi.ActiveCrisisCount == 0 ? 99.1 : 95.4;
-        }
-
-        await _dbContext.SaveChangesAsync();
+        AddOrderAudit(actor, AuditActions.MaterialApproved, "Material", order.Id, DescribeMaterial(order));
+        await KpiCalculator.SaveWithKpisAsync(_dbContext);
+        await transaction.CommitAsync();
 
         await _hubContext.Clients.All.SendAsync("ReceiveActionApproved", new
         {
@@ -511,19 +481,17 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
             ToPlantId = order.ToPlantId,
             Status = "InTransit",
             Message = $"Sevkiyat onaylandı: {order.FromPlant?.City} ➔ {order.ToPlant?.City} arası {order.Quantity:N0} {order.Unit} {order.MaterialName} yola çıktı!",
-            ApprovedBy = approvedBy
+            ApprovedBy = actor.Name
         });
 
-        var state = await GetDashboardStateAsync();
-        await _hubContext.Clients.All.SendAsync("ReceiveStateUpdate", state);
-
+        await BroadcastStateAsync();
         return order;
     }
 
-    public Task<WorkerTransferOrder?> ApproveWorkerTransferAsync(int orderId, string approvedBy) =>
-        _ingestionChannel.RunExclusiveAsync(() => ApplyWorkerApprovalAsync(orderId, approvedBy));
+    public Task<WorkerTransferOrder?> ApproveWorkerTransferAsync(int orderId, Actor actor) =>
+        _ingestionChannel.RunExclusiveAsync(() => ApplyWorkerApprovalAsync(orderId, actor));
 
-    private async Task<WorkerTransferOrder?> ApplyWorkerApprovalAsync(int orderId, string approvedBy)
+    private async Task<WorkerTransferOrder?> ApplyWorkerApprovalAsync(int orderId, Actor actor)
     {
         var clickedOrder = await _dbContext.WorkerTransferOrders
             .Include(o => o.Worker)
@@ -542,9 +510,8 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
             .ToListAsync();
 
         var primaryOrder = proposedOrders.FirstOrDefault(o => o.Id == orderId) ?? clickedOrder;
+        await using var transaction = await _dbContext.Database.BeginTransactionAsync();
 
-        decimal batchPenaltyAvoided = 0;
-        decimal batchCost = 0;
         int transferredCount = 0;
         var workerNames = new List<string>();
         var activatedOrders = new List<WorkerTransferOrder>();
@@ -569,8 +536,6 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
             }
 
             order.Status = "InTransit";
-            batchPenaltyAvoided += order.PreventedPenaltyAmount;
-            batchCost += order.EstimatedCost;
             transferredCount++;
             activatedOrders.Add(order);
 
@@ -599,19 +564,19 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
         var resolvedTargetPlant = await _dbContext.Plants.FindAsync(clickedOrder.ToPlantId);
         await RecomputePlantStatusAsync(resolvedTargetPlant);
 
-        var kpi = await _dbContext.OperationalKpis.FirstOrDefaultAsync();
-        if (kpi != null)
+        if (transferredCount > 0)
         {
-            if (transferredCount > 0)
-            {
-                kpi.TotalAvoidedPenaltyEur += batchPenaltyAvoided;
-                kpi.TotalEmergencyLogisticsCostEur += batchCost;
-                kpi.MobileWorkersDeployed += transferredCount;
-            }
-            await RecalculateOperationalKpisAsync(kpi);
+            AddOrderAudit(actor, AuditActions.WorkerApproved, "Worker", primaryOrder.Id,
+                $"{string.Join(", ", workerNames)} → {primaryOrder.ToPlant?.City}");
         }
-
-        await _dbContext.SaveChangesAsync();
+        else
+        {
+            AddOrderAudit(actor, AuditActions.WorkerCancelled, "Worker", primaryOrder.Id,
+                $"{string.Join(", ", proposedOrders.Select(o => o.Worker?.FullName))} → {primaryOrder.ToPlant?.City}",
+                "Personel veya donör tesisin kadro fazlası artık uygun değil");
+        }
+        await KpiCalculator.SaveWithKpisAsync(_dbContext);
+        await transaction.CommitAsync();
 
         if (transferredCount > 0)
         {
@@ -624,14 +589,101 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
                 OrderId = primaryOrder.Id,
                 Status = "InTransit",
                 Message = $"Personel görevlendirmesi onaylandı: {string.Join(", ", workerNames)} ({sourceCities} ➔ {targetCity}) hattında sevk edildi!",
-                ApprovedBy = approvedBy
+                ApprovedBy = actor.Name
             });
         }
 
+        await BroadcastStateAsync();
+        return primaryOrder;
+    }
+
+    public Task<MaterialTransferOrder?> RejectMaterialTransferAsync(int orderId, string reason, Actor actor) =>
+        _ingestionChannel.RunExclusiveAsync(() => ApplyMaterialRejectionAsync(orderId, reason, actor));
+
+    private async Task<MaterialTransferOrder?> ApplyMaterialRejectionAsync(int orderId, string reason, Actor actor)
+    {
+        var order = await _dbContext.MaterialTransferOrders
+            .Include(o => o.FromPlant)
+            .Include(o => o.ToPlant)
+            .FirstOrDefaultAsync(o => o.Id == orderId);
+
+        // Anything already decided is returned unchanged; the caller reports it.
+        if (order == null || order.Status != "Proposed") return order;
+
+        await using var transaction = await _dbContext.Database.BeginTransactionAsync();
+        order.Status = "Rejected";
+        var alerts = await _dbContext.ExternalTelemetryAlerts
+            .Where(a => !a.IsResolved && a.AssociatedMaterialTransferOrderId == order.Id)
+            .ToListAsync();
+        alerts.ForEach(a => a.IsResolved = true);
+        await _dbContext.SaveChangesAsync();
+
+        await RecomputePlantStatusAsync(await _dbContext.Plants.FindAsync(order.ToPlantId));
+        AddOrderAudit(actor, AuditActions.MaterialRejected, "Material", order.Id, DescribeMaterial(order), reason);
+        await KpiCalculator.SaveWithKpisAsync(_dbContext);
+        await transaction.CommitAsync();
+
+        await BroadcastRejectionAsync($"Sevkiyat önerisi reddedildi: {DescribeMaterial(order)}");
+        return order;
+    }
+
+    public Task<WorkerTransferOrder?> RejectWorkerTransferAsync(int orderId, string reason, Actor actor) =>
+        _ingestionChannel.RunExclusiveAsync(() => ApplyWorkerRejectionAsync(orderId, reason, actor));
+
+    private async Task<WorkerTransferOrder?> ApplyWorkerRejectionAsync(int orderId, string reason, Actor actor)
+    {
+        var clickedOrder = await _dbContext.WorkerTransferOrders
+            .Include(o => o.ToPlant)
+            .FirstOrDefaultAsync(o => o.Id == orderId);
+
+        if (clickedOrder == null || clickedOrder.Status != "Proposed") return clickedOrder;
+
+        // Mirrors approval: the decision covers every open proposal for the same plant.
+        var proposed = await _dbContext.WorkerTransferOrders
+            .Include(o => o.Worker)
+            .Where(o => o.Status == "Proposed" && o.ToPlantId == clickedOrder.ToPlantId)
+            .ToListAsync();
+        await using var transaction = await _dbContext.Database.BeginTransactionAsync();
+        proposed.ForEach(o => o.Status = "Rejected");
+
+        var alerts = await _dbContext.ExternalTelemetryAlerts
+            .Where(a => !a.IsResolved && a.SourceType == "Workforce" && a.TargetPlantId == clickedOrder.ToPlantId)
+            .ToListAsync();
+        alerts.ForEach(a => a.IsResolved = true);
+        await _dbContext.SaveChangesAsync();
+
+        await RecomputePlantStatusAsync(await _dbContext.Plants.FindAsync(clickedOrder.ToPlantId));
+        var summary = $"{string.Join(", ", proposed.Select(o => o.Worker?.FullName))} → {clickedOrder.ToPlant?.City}";
+        AddOrderAudit(actor, AuditActions.WorkerRejected, "Worker", clickedOrder.Id, summary, reason);
+        await KpiCalculator.SaveWithKpisAsync(_dbContext);
+        await transaction.CommitAsync();
+
+        await BroadcastRejectionAsync($"Personel önerisi reddedildi: {summary}");
+        return clickedOrder;
+    }
+
+    private static string DescribeMaterial(MaterialTransferOrder order) =>
+        $"{order.Quantity:0.##} {order.Unit} {order.MaterialName}, {order.FromPlant?.City} → {order.ToPlant?.City}";
+
+    private void AddOrderAudit(Actor actor, string action, string orderType, int orderId, string summary, string? reason = null)
+    {
+        var entry = AuditEntry.By(actor, action, summary);
+        entry.OrderType = orderType;
+        entry.OrderId = orderId;
+        entry.Reason = reason;
+        _dbContext.AuditEntries.Add(entry);
+    }
+
+    private async Task BroadcastRejectionAsync(string message)
+    {
+        await _hubContext.Clients.All.SendAsync("ReceiveActionRejected", new { Message = message });
+        await BroadcastStateAsync();
+    }
+
+    private async Task BroadcastStateAsync()
+    {
         var state = await GetDashboardStateAsync();
         await _hubContext.Clients.All.SendAsync("ReceiveStateUpdate", state);
-
-        return primaryOrder;
     }
 
     public async Task<DashboardStateDto> GetDashboardStateAsync()
@@ -647,20 +699,17 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
             .Take(15)
             .ToListAsync();
 
-        var materialTransfers = await _dbContext.MaterialTransferOrders
+        // Every order still awaiting a decision, plus the most recent decided ones.
+        var materialTransfers = await LatestWithOpenAsync(_dbContext.MaterialTransferOrders
             .Include(m => m.FromPlant)
             .Include(m => m.ToPlant)
-            .OrderByDescending(m => m.CreatedAt)
-            .Take(10)
-            .ToListAsync();
+            .OrderByDescending(m => m.CreatedAt), m => m.Status == "Proposed", 10);
 
-        var workerTransfers = await _dbContext.WorkerTransferOrders
+        var workerTransfers = await LatestWithOpenAsync(_dbContext.WorkerTransferOrders
             .Include(w => w.Worker)
             .Include(w => w.FromPlant)
             .Include(w => w.ToPlant)
-            .OrderByDescending(w => w.CreatedAt)
-            .Take(15)
-            .ToListAsync();
+            .OrderByDescending(w => w.CreatedAt), w => w.Status == "Proposed", 15);
 
         var allWorkers = await _dbContext.Workers
             .Include(w => w.CurrentPlant)
@@ -669,9 +718,13 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
             .ThenByDescending(w => w.SkillScore)
             .ToListAsync();
 
+        var coverage = await KpiCalculator.CoverageAsync(_dbContext);
+
         return new DashboardStateDto
         {
             Kpis = kpis,
+            DisruptionCount = coverage.Total,
+            CoveredDisruptionCount = coverage.Covered,
             Plants = plants,
             ActiveAlerts = alerts,
             MaterialTransfers = materialTransfers,
@@ -680,13 +733,23 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
         };
     }
 
-    public async Task ResetStateAsync()
+    private static async Task<List<T>> LatestWithOpenAsync<T>(
+        IQueryable<T> newestFirst, System.Linq.Expressions.Expression<Func<T, bool>> isOpen, int recent)
+        where T : class
+    {
+        var open = await newestFirst.Where(isOpen).ToListAsync();
+        var latest = await newestFirst.Take(recent).ToListAsync();
+        return latest.Concat(open.Where(o => !latest.Contains(o))).ToList();
+    }
+
+    public async Task ResetStateAsync(Actor actor)
     {
         await _ingestionChannel.ProcessingLock.WaitAsync();
         try
         {
             _ingestionChannel.DrainPending();
-            DbInitializer.ResetToBaseline(_dbContext);
+            DbInitializer.ResetToBaseline(_dbContext, AuditEntry.By(actor, AuditActions.SystemReset,
+                "Tesisler, stoklar, kadrolar ve emirler başlangıç durumuna döndürüldü."));
         }
         finally
         {

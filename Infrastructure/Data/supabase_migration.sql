@@ -134,6 +134,29 @@ BEGIN
     END IF;
 END $$;
 
+-- 9. AUDIT ENTRIES (İŞLEM KAYDI: kim, neyi, ne zaman, neden)
+CREATE TABLE IF NOT EXISTS "AuditEntries" (
+    "Id" SERIAL PRIMARY KEY,
+    "CreatedAt" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    "UserId" INTEGER NULL,
+    "UserName" VARCHAR(120) NOT NULL,
+    "Action" VARCHAR(40) NOT NULL,
+    "OrderType" VARCHAR(16) NULL,
+    "OrderId" INTEGER NULL,
+    "Summary" TEXT NOT NULL,
+    "Reason" VARCHAR(300) NULL
+);
+
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+        REVOKE ALL ON TABLE public."AuditEntries" FROM anon;
+    END IF;
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+        REVOKE ALL ON TABLE public."AuditEntries" FROM authenticated;
+    END IF;
+END $$;
+
 -- İNDEKSLER (LINQ Performans Optimizasyonu)
 CREATE INDEX IF NOT EXISTS "IX_Workers_Mobility_Skill" ON "Workers" ("IsMobilityAccepted", "Status", "RoleOrSkill", "MobilityAllowanceRate", "SkillScore" DESC);
 CREATE INDEX IF NOT EXISTS "IX_Inventory_Material_Plant" ON "InventoryItems" ("MaterialCode", "PlantId");

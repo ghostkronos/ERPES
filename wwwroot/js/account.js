@@ -17,9 +17,12 @@ async function loadSession() {
     }
 
     // Role-gated controls are hidden by CSS; the server enforces the same rules.
+    const roleChanged = document.body.dataset.role !== currentUser.role;
     document.body.dataset.role = currentUser.role;
     // Leaves a page the (possibly changed) role may not open.
     applyRoute();
+    // The records page may have opened before the role was known.
+    if (roleChanged) refreshAuditLog();
     const initials = currentUser.fullName.split(/\s+/).filter(Boolean).slice(0, 2)
         .map(part => part[0].toLocaleUpperCase('tr-TR')).join('');
     document.getElementById('user-initials').textContent = initials;

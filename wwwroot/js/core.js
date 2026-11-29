@@ -57,7 +57,7 @@ function setModalOpen(id, open) {
     modal.classList.toggle('flex', open);
     if (open) {
         dialogReturnFocus = document.activeElement;
-        modal.querySelector('input:not([type="hidden"]), select, button')?.focus();
+        modal.querySelector('input:not([type="hidden"]), select, textarea, button')?.focus();
     } else if (dialogReturnFocus) {
         const target = dialogReturnFocus.isConnected
             ? dialogReturnFocus

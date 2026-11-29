@@ -37,6 +37,19 @@ public static class DbInitializer
                 """);
             context.Database.ExecuteSqlRaw(
                 """CREATE UNIQUE INDEX IF NOT EXISTS "IX_AppUsers_Email" ON "AppUsers" ("Email");""");
+            context.Database.ExecuteSqlRaw("""
+                CREATE TABLE IF NOT EXISTS "AuditEntries" (
+                    "Id" INTEGER NOT NULL CONSTRAINT "PK_AuditEntries" PRIMARY KEY AUTOINCREMENT,
+                    "CreatedAt" TEXT NOT NULL,
+                    "UserId" INTEGER NULL,
+                    "UserName" TEXT NOT NULL,
+                    "Action" TEXT NOT NULL,
+                    "OrderType" TEXT NULL,
+                    "OrderId" INTEGER NULL,
+                    "Summary" TEXT NOT NULL,
+                    "Reason" TEXT NULL
+                );
+                """);
         }
         else if (context.Database.IsNpgsql())
         {
@@ -45,14 +58,14 @@ public static class DbInitializer
             context.Database.ExecuteSqlRaw("""
                 DO $$
                 BEGIN
-                    IF to_regclass('public."AppUsers"') IS NULL THEN
-                        RAISE EXCEPTION 'Table "AppUsers" is missing. Run Infrastructure/Data/supabase_migration.sql.';
+                    IF to_regclass('public."AppUsers"') IS NULL OR to_regclass('public."AuditEntries"') IS NULL THEN
+                        RAISE EXCEPTION 'Table "AppUsers" or "AuditEntries" is missing. Run Infrastructure/Data/supabase_migration.sql.';
                     END IF;
                     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
-                        REVOKE ALL ON TABLE public."AppUsers" FROM anon;
+                        REVOKE ALL ON TABLE public."AppUsers", public."AuditEntries" FROM anon;
                     END IF;
                     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
-                        REVOKE ALL ON TABLE public."AppUsers" FROM authenticated;
+                        REVOKE ALL ON TABLE public."AppUsers", public."AuditEntries" FROM authenticated;
                     END IF;
                 END $$;
                 """);
@@ -248,7 +261,7 @@ public static class DbInitializer
 
         var kpi = new OperationalKpi
         {
-            OtifPercent = 98.4,
+            OtifPercent = 100,
             AverageTimeToSurviveDays = 2.0,
             MultiPlantWorkloadVariance = 44.5,
             TotalAvoidedPenaltyEur = 0,
@@ -269,7 +282,7 @@ public static class DbInitializer
         }
     }
 
-    public static void ResetToBaseline(ApplicationDbContext context)
+    public static void ResetToBaseline(ApplicationDbContext context, AuditEntry auditEntry)
     {
         using var transaction = context.Database.BeginTransaction();
 
@@ -284,6 +297,8 @@ public static class DbInitializer
         context.ChangeTracker.Clear();
 
         SeedBaselineData(context);
+        context.AuditEntries.Add(auditEntry);
+        context.SaveChanges();
         transaction.Commit();
     }
 }

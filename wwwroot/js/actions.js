@@ -106,6 +106,12 @@ async function approveMaterialTransfer(orderId, fromCity = '', toCity = '') {
             })
         });
         if (res.ok) {
+            const result = await res.json();
+            if (result.order?.status === 'Rejected') {
+                showToast('Onaylanamadı', 'Bu öneri daha önce reddedilmiş.', 'warning');
+                await fetchState();
+                return;
+            }
             playAlertTone('success');
             const isIzmirRoute =
                 fromCity.toLocaleLowerCase('tr-TR').includes('izmir') ||
@@ -143,6 +149,11 @@ async function approveWorkerTransfer(orderId) {
         if (res.ok) {
             // Approval re-checks eligibility: a stale proposal is cancelled and the server sends no confirmation.
             const result = await res.json();
+            if (result.order?.status === 'Rejected') {
+                showToast('Onaylanamadı', 'Bu öneri daha önce reddedilmiş.', 'warning');
+                await fetchState();
+                return;
+            }
             if (result.order?.status === 'Cancelled') {
                 playAlertTone('critical');
                 showToast('Görevlendirme iptal edildi', 'Seçilen personel veya donör tesisin kadro fazlası artık uygun değil.', 'warning');
@@ -163,6 +174,59 @@ async function approveWorkerTransfer(orderId) {
     } catch (e) {
         console.error(e);
         showToast('Bağlantı Hatası', 'Sunucuya ulaşılamadı.', 'critical');
+    }
+}
+
+// ------------------------------------------------------------------
+// Rejecting a recommendation
+// ------------------------------------------------------------------
+let pendingRejection = null;
+
+function openRejectModal(actionType, orderId, label) {
+    pendingRejection = { actionType, orderId };
+    document.getElementById('reject-form').reset();
+    document.getElementById('reject-target').textContent = label;
+    setModalOpen('reject-modal', true);
+}
+
+function closeRejectModal() {
+    setModalOpen('reject-modal', false);
+    pendingRejection = null;
+}
+
+async function submitRejection(event) {
+    event.preventDefault();
+    if (!pendingRejection) return;
+    const reason = document.getElementById('reject-reason').value.trim();
+    if (reason.length < 3) {
+        showToast('Gerekçe gerekli', 'Red gerekçesi en az 3 karakter olmalıdır.', 'warning');
+        return;
+    }
+
+    const submit = event.target.querySelector('button[type="submit"]');
+    submit.disabled = true;
+    try {
+        const res = await apiFetch('/api/v1/operations/reject-action', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ...pendingRejection, reason })
+        });
+        if (res.ok) {
+            closeRejectModal();
+            // The server broadcasts the confirmation over the live stream.
+            if (!isLiveStreamConnected()) {
+                showToast('Öneri reddedildi', reason, 'info');
+                await fetchState();
+                await fetchRadar();
+            }
+        } else {
+            showToast('Reddedilemedi', await parseApiError(res, 'Öneri reddedilemedi.'), 'critical');
+        }
+    } catch (e) {
+        console.error(e);
+        showToast('Bağlantı Hatası', 'Sunucuya ulaşılamadı.', 'critical');
+    } finally {
+        submit.disabled = false;
     }
 }
 
