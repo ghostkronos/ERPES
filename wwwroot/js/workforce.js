@@ -53,7 +53,7 @@ function renderWorkerDirectory() {
     document.getElementById('worker-directory-count').textContent = `${matches.length} / ${workers.length} personel`;
 
     if (matches.length === 0) {
-        list.innerHTML = '<div class="text-xs text-zinc-500 text-center py-4">Aramaya uyan personel yok.</div>';
+        list.innerHTML = '<div class="text-[13px] text-zinc-400 text-center py-4">Aramaya uyan personel yok.</div>';
         return;
     }
 
@@ -61,20 +61,20 @@ function renderWorkerDirectory() {
         const isAway = w.currentPlantId !== w.homePlantId;
         const canDispatch = w.isMobilityAccepted && !isAway && w.status !== 'InTransit';
         const status = isAway || w.status === 'InTransit'
-            ? '<span class="text-[11px] font-medium text-sky-400">Görevde</span>'
+            ? '<span class="text-xs font-medium text-sky-400">Görevde</span>'
             : w.isMobilityAccepted
-            ? `<span class="text-[11px] text-emerald-400">Rotasyona uygun (€${Number(w.mobilityAllowanceRate)}/gün)</span>`
-            : '<span class="text-[11px] text-zinc-500">Sabit kadro</span>';
+            ? `<span class="text-xs text-emerald-400">Rotasyona uygun (€${Number(w.mobilityAllowanceRate)}/gün)</span>`
+            : '<span class="text-xs text-zinc-400">Sabit kadro</span>';
         return `
             <div class="p-2.5 rounded-lg bg-zinc-900/70 border border-white/[0.06] flex items-center justify-between gap-3">
                 <div class="min-w-0">
-                    <div class="text-xs font-medium text-zinc-100">${escapeHtml(w.fullName)} <span class="font-mono text-[11px] text-zinc-500">${escapeHtml(w.employeeCode)} · ${Number(w.skillScore)}/100</span></div>
-                    <div class="text-[11px] text-zinc-400 mt-0.5">${escapeHtml(w.roleOrSkill)} · ${escapeHtml(cityOf(w))}</div>
+                    <div class="text-[13px] font-medium text-zinc-100">${escapeHtml(w.fullName)} <span class="font-mono text-xs text-zinc-400">${escapeHtml(w.employeeCode)} · ${Number(w.skillScore)}/100</span></div>
+                    <div class="text-xs text-zinc-400 mt-0.5">${escapeHtml(w.roleOrSkill)} · ${escapeHtml(cityOf(w))}</div>
                     <div class="mt-0.5">${status}</div>
                 </div>
                 ${canDispatch ? `
                     <button data-needs="operator" onclick="openDispatchModal(${Number(w.id)})"
-                            class="px-2.5 py-1.5 rounded-md bg-zinc-100 hover:bg-white text-zinc-950 font-semibold text-[11px] shrink-0 cursor-pointer">
+                            class="px-2.5 py-1.5 rounded-md bg-zinc-100 hover:bg-white text-zinc-950 font-semibold text-xs shrink-0 cursor-pointer">
                         Görevlendir
                     </button>` : ''}
             </div>`;
@@ -106,26 +106,26 @@ async function runWorkforceOptimizer() {
             if (!box) return;
 
             if (!data.candidates || data.candidates.length === 0) {
-                box.innerHTML = `<div class="p-3 rounded-xl bg-rose-950/60 border border-rose-500/50 text-xs text-rose-200">
+                box.innerHTML = `<div class="p-3 rounded-xl bg-rose-950/60 border border-rose-500/50 text-[13px] text-rose-200">
                     Seçilen kriterlerde diğer fabrikalarda kadro fazlası ve rotasyon onayı bulunan personel bulunamadı.
                 </div>`;
                 return;
             }
 
             box.innerHTML = `
-                <div class="flex items-center justify-between text-xs mb-2">
-                    <span class="font-bold text-emerald-400"><i class="fa-solid fa-circle-check mr-1"></i> ${Number(data.matchedCount)} Uygun Uzman Bulundu</span>
+                <div class="flex items-center justify-between text-[13px] mb-2">
+                    <span class="font-semibold text-emerald-400"><i class="fa-solid fa-circle-check mr-1"></i> ${Number(data.matchedCount)} Uygun Uzman Bulundu</span>
                     <span class="font-mono text-amber-300">Toplam Maliyet: €${Number(data.totalCost).toLocaleString('tr-TR')}</span>
                 </div>
                 <div class="space-y-2">
                     ${data.candidates.map((c, idx) => `
-                        <div class="p-2.5 rounded-xl bg-slate-950 border border-slate-800 flex items-center justify-between gap-2 text-xs">
+                        <div class="p-2.5 rounded-xl bg-zinc-950 border border-zinc-800 flex items-center justify-between gap-2 text-[13px]">
                             <div>
-                                <div class="font-bold text-white">#${idx + 1} ${escapeHtml(c.worker.fullName)} <span class="text-cyan-400 font-mono">(Yetkinlik: ${Number(c.worker.skillScore)}/100)</span></div>
-                                <div class="text-[10px] text-slate-400">${escapeHtml(c.worker.currentPlant?.city || 'Bursa')} • ${escapeHtml(c.worker.roleOrSkill)} • Günlük Harcırah: €${Number(c.dailyAllowance)}</div>
+                                <div class="font-semibold text-white">#${idx + 1} ${escapeHtml(c.worker.fullName)} <span class="text-sky-400 font-mono">(Yetkinlik: ${Number(c.worker.skillScore)}/100)</span></div>
+                                <div class="text-[11px] text-zinc-400">${escapeHtml(c.worker.currentPlant?.city || 'Bursa')} • ${escapeHtml(c.worker.roleOrSkill)} • Günlük Harcırah: €${Number(c.dailyAllowance)}</div>
                             </div>
                             <button data-needs="operator" onclick="quickDispatchWorkerFromMatcher(${Number(c.worker.id)}, ${targetPlantId}, ${durationDays})"
-                                    class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] shrink-0 cursor-pointer">
+                                    class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs shrink-0 cursor-pointer">
                                 <i class="fa-solid fa-paper-plane mr-1"></i> Görevlendir (€${Number(c.totalEstimatedCost)})
                             </button>
                         </div>
@@ -166,19 +166,11 @@ function openDispatchModal(workerId) {
         targetSelect.innerHTML = otherPlants.map(p => `<option value="${Number(p.id)}">${escapeHtml(p.name)}</option>`).join('');
     }
 
-    const modal = document.getElementById('worker-dispatch-modal');
-    if (modal) {
-        modal.classList.remove('hidden');
-        modal.classList.add('flex');
-    }
+    setModalOpen('worker-dispatch-modal', true);
 }
 
 function closeDispatchModal() {
-    const modal = document.getElementById('worker-dispatch-modal');
-    if (modal) {
-        modal.classList.add('hidden');
-        modal.classList.remove('flex');
-    }
+    setModalOpen('worker-dispatch-modal', false);
 }
 
 async function confirmDirectWorkerDispatch() {
@@ -223,8 +215,8 @@ async function quickDispatchWorker(workerId, toPlantId, durationDays = 7, reason
             }
             const workerName = data.order?.worker?.fullName || 'Uzman Personel';
             const targetCity = targetPlantObj?.city || 'Hedef Fabrika';
-            showToast('Personel Transfer Ediliyor', `${workerName} ➔ ${targetCity} tesisine atandı ve fabrika kadrosuna eklendi!`, 'success');
             if (!isLiveStreamConnected()) {
+                showToast('Personel görevlendirildi', `${workerName} ➔ ${targetCity}`, 'success');
                 await fetchState();
                 await fetchWorkforceOverview();
                 await fetchRadar();

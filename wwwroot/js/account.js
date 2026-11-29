@@ -36,12 +36,6 @@ function toggleUserMenu(force) {
     document.getElementById('user-menu-button').setAttribute('aria-expanded', String(open));
 }
 
-function setModalOpen(id, open) {
-    const modal = document.getElementById(id);
-    modal.classList.toggle('hidden', !open);
-    modal.classList.toggle('flex', open);
-}
-
 async function logout() {
     try {
         await apiFetch('/api/v1/auth/logout', { method: 'POST' });
@@ -53,6 +47,8 @@ async function logout() {
 
 function openAccountModal() {
     toggleUserMenu(false);
+    // The menu item is hidden now; the dialog returns focus to the menu button instead.
+    document.getElementById('user-menu-button').focus();
     document.getElementById('password-form').reset();
     setModalOpen('account-modal', true);
     document.getElementById('current-password').focus();
@@ -84,11 +80,11 @@ async function submitPasswordChange(event) {
 
 async function renderUsers() {
     const list = document.getElementById('users-list');
-    list.innerHTML = '<div class="text-xs text-zinc-500 text-center py-4">Yükleniyor...</div>';
+    list.innerHTML = '<div class="text-[13px] text-zinc-400 text-center py-4">Yükleniyor...</div>';
     try {
         const res = await apiFetch('/api/v1/users');
         if (!res.ok) {
-            list.innerHTML = `<div class="text-xs text-rose-300 text-center py-4">${escapeHtml(await readApiError(res, 'Kullanıcılar alınamadı.'))}</div>`;
+            list.innerHTML = `<div class="text-[13px] text-rose-300 text-center py-4">${escapeHtml(await readApiError(res, 'Kullanıcılar alınamadı.'))}</div>`;
             return;
         }
         const users = await res.json();
@@ -99,17 +95,17 @@ async function renderUsers() {
             return `
                 <div class="flex items-center justify-between gap-3 p-2.5 rounded-lg bg-zinc-900/70 border border-white/[0.06]">
                     <div class="min-w-0">
-                        <div class="text-xs font-medium text-zinc-100 truncate">${escapeHtml(user.fullName)}${isSelf ? ' (siz)' : ''}</div>
-                        <div class="text-[11px] text-zinc-400 truncate">${escapeHtml(user.email)}</div>
+                        <div class="text-[13px] font-medium text-zinc-100 truncate">${escapeHtml(user.fullName)}${isSelf ? ' (siz)' : ''}</div>
+                        <div class="text-xs text-zinc-400 truncate">${escapeHtml(user.email)}</div>
                     </div>
                     <select aria-label="${escapeHtml(user.fullName)} rolü" data-user-id="${Number(user.id)}" ${isSelf ? 'disabled' : ''}
-                            class="bg-zinc-900 border border-white/[0.1] rounded-lg px-2 py-1.5 text-xs text-zinc-100 disabled:opacity-50">
+                            class="bg-zinc-900 border border-white/[0.1] rounded-lg px-2 py-1.5 text-[13px] text-zinc-100 disabled:opacity-50">
                         ${options}
                     </select>
                 </div>`;
         }).join('');
     } catch (_) {
-        list.innerHTML = '<div class="text-xs text-rose-300 text-center py-4">Sunucuya ulaşılamadı.</div>';
+        list.innerHTML = '<div class="text-[13px] text-rose-300 text-center py-4">Sunucuya ulaşılamadı.</div>';
     }
 }
 

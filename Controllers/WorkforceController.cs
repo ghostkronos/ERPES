@@ -283,7 +283,7 @@ public class WorkforceController : ControllerBase
             ActionType = "WorkerTransfer",
             OrderId = order.Id,
             Status = "InTransit",
-            Message = $"✅ Personel Görevlendirme Tamamlandı: {worker.FullName} ({worker.RoleOrSkill}) {fromPlant.City} ➔ {toPlant.City} tesisine sevk edildi!"
+            Message = $"Personel görevlendirildi: {worker.FullName} ({worker.RoleOrSkill}) {fromPlant.City} ➔ {toPlant.City} tesisine sevk edildi!"
         });
 
         var state = await _decisionEngine.GetDashboardStateAsync();

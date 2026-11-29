@@ -22,8 +22,8 @@ function renderOverview(state) {
     ];
     document.getElementById('overview-status').innerHTML = stats.map(s => `
         <a href="#/kriz" class="rounded-lg bg-zinc-900/80 border border-white/[0.06] hover:border-white/[0.18] p-2.5 text-center">
-            <span class="block text-xl font-bold font-mono tabular-nums ${s.value > 0 ? s.tone : 'text-zinc-500'}">${s.value}</span>
-            <span class="block text-[11px] text-zinc-400 mt-0.5">${s.label}</span>
+            <span class="block text-xl font-semibold font-mono tabular-nums ${s.value > 0 ? s.tone : 'text-zinc-400'}">${s.value}</span>
+            <span class="block text-xs text-zinc-400 mt-0.5">${s.label}</span>
         </a>`).join('');
 
     const statusStyles = {
@@ -38,10 +38,10 @@ function renderOverview(state) {
         return `
             <a href="#/tesisler" class="block rounded-lg bg-zinc-900/80 border border-white/[0.06] hover:border-white/[0.18] p-2.5">
                 <span class="flex items-center justify-between gap-2">
-                    <span class="text-xs font-medium text-zinc-100 truncate">${escapeHtml(plant.city)}</span>
-                    <span class="px-2 py-0.5 rounded-md text-[10px] font-semibold border whitespace-nowrap ${style}">${label}</span>
+                    <span class="text-[13px] font-medium text-zinc-100 truncate">${escapeHtml(plant.city)}</span>
+                    <span class="px-2 py-0.5 rounded-md text-[11px] font-semibold border whitespace-nowrap ${style}">${label}</span>
                 </span>
-                <span class="flex justify-between text-[11px] text-zinc-400 mt-1.5">
+                <span class="flex justify-between text-xs text-zinc-400 mt-1.5">
                     <span>Hat yükü %${load.toFixed(1)}</span>
                     <span>Kadro ${Number(plant.currentWorkerCount)}/${Number(plant.requiredWorkerCount)}</span>
                 </span>

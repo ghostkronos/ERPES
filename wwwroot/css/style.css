@@ -50,6 +50,152 @@ body {
     border: 1px solid var(--border-hairline);
 }
 
+/* ------------------------------------------------------------------
+   Shared components: buttons, badges, item cards, states
+   ------------------------------------------------------------------ */
+.btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 36px;
+    padding: 8px 14px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 0.15s ease;
+}
+
+.btn-block { width: 100%; }
+.btn-primary { background: #f4f4f5; color: #09090b; }
+.btn-primary:hover { background: #ffffff; }
+.btn-success { background: #10b981; color: #022c22; }
+.btn-success:hover { background: #34d399; }
+.btn-warning { background: #f59e0b; color: #1c1300; }
+.btn-warning:hover { background: #fbbf24; }
+.btn-secondary { background: #18181b; border-color: rgba(255, 255, 255, 0.14); color: #e4e4e7; }
+.btn-secondary:hover { background: #27272a; }
+
+.badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 8px;
+    border: 1px solid;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.badge-critical { background: rgba(244, 63, 94, 0.14); border-color: rgba(244, 63, 94, 0.35); color: #fda4af; }
+.badge-warning { background: rgba(245, 158, 11, 0.14); border-color: rgba(245, 158, 11, 0.35); color: #fcd34d; }
+.badge-success { background: rgba(16, 185, 129, 0.12); border-color: rgba(16, 185, 129, 0.3); color: #6ee7b7; }
+.badge-info { background: rgba(56, 189, 248, 0.12); border-color: rgba(56, 189, 248, 0.3); color: #7dd3fc; }
+.badge-neutral { background: #18181b; border-color: rgba(255, 255, 255, 0.1); color: #a1a1aa; }
+
+.item-card {
+    background: rgba(24, 24, 27, 0.7);
+    border: 1px solid var(--border-hairline);
+    border-left: 3px solid #3f3f46;
+    border-radius: 10px;
+    padding: 14px;
+}
+
+.item-card[data-tone="critical"] { border-left-color: #f43f5e; }
+.item-card[data-tone="warning"] { border-left-color: #f59e0b; }
+.item-card[data-tone="success"] { border-left-color: #10b981; }
+.item-card[data-tone="info"] { border-left-color: #38bdf8; }
+
+.metric-row {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+    gap: 8px;
+    margin: 12px 0;
+    padding: 10px 12px;
+    background: #09090b;
+    border: 1px solid var(--border-hairline);
+    border-radius: 8px;
+}
+
+.metric-row dt { font-size: 12px; color: #a1a1aa; }
+.metric-row dd { margin: 2px 0 0; font-size: 14px; font-weight: 600; color: #f4f4f5; font-variant-numeric: tabular-nums; }
+
+.state-block {
+    padding: 24px 16px;
+    border: 1px dashed rgba(255, 255, 255, 0.1);
+    border-radius: 10px;
+    text-align: center;
+    font-size: 13px;
+    line-height: 1.6;
+    color: #a1a1aa;
+}
+
+.state-block i { display: block; margin-bottom: 8px; font-size: 18px; }
+.state-block strong { display: block; color: #f4f4f5; font-weight: 600; }
+
+.skeleton {
+    height: 72px;
+    border-radius: 10px;
+    background: linear-gradient(90deg, #111114 25%, #1c1c20 50%, #111114 75%);
+    background-size: 200% 100%;
+    animation: skeleton-sweep 1.4s ease-in-out infinite;
+}
+
+@keyframes skeleton-sweep {
+    from { background-position: 200% 0; }
+    to { background-position: -200% 0; }
+}
+
+:focus-visible {
+    outline: 2px solid #38bdf8;
+    outline-offset: 2px;
+}
+
+.skip-link {
+    position: fixed;
+    top: -48px;
+    left: 12px;
+    z-index: 10000;
+    padding: 10px 14px;
+    border-radius: 8px;
+    background: #f4f4f5;
+    color: #09090b;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+.skip-link:focus { top: 10px; }
+
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        animation: none !important;
+        transition: none !important;
+        scroll-behavior: auto !important;
+    }
+}
+
+.toggle-chip {
+    padding: 4px 10px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 500;
+    color: #a1a1aa;
+    cursor: pointer;
+}
+
+.toggle-chip[aria-pressed="true"] {
+    background: #27272a;
+    color: #f4f4f5;
+}
+
+.toggle-chip[aria-pressed="false"] {
+    text-decoration: line-through;
+}
+
 /* Subtle Command Grid */
 .bg-grid-pattern {
     background-size: 40px 40px;
@@ -102,7 +248,7 @@ body {
     color: #e4e4e7 !important;
     border: 1px solid rgba(255, 255, 255, 0.14) !important;
     border-radius: 6px !important;
-    font-size: 11px !important;
+    font-size: 12px !important;
     font-weight: 500 !important;
     padding: 4px 8px !important;
     box-shadow: 0 8px 20px rgba(0, 0, 0, 0.65) !important;
@@ -114,7 +260,7 @@ body {
     color: #e4e4e7 !important;
     border: 1px solid rgba(255, 255, 255, 0.1) !important;
     border-radius: 8px !important;
-    font-size: 11px !important;
+    font-size: 12px !important;
     box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55) !important;
 }
 

@@ -167,7 +167,7 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
             MaterialCode = targetInventory.MaterialCode,
             DelayHours = telemetry.DelayHours > 0 ? telemetry.DelayHours : 120,
             Severity = "Critical",
-            Title = $"🚢 DENİZ LOJİSTİK AKSAMASI: {telemetry.TransportCode} (+{telemetry.DelayHours} Saat Gecikme)",
+            Title = $"Deniz lojistik aksaması: {telemetry.TransportCode} (+{telemetry.DelayHours} saat gecikme)",
             Description = telemetry.Description ?? $"{targetPlant.Name} tesisine gelen deniz sevkiyatı gecikti. Stok yetme süresi {ttsDays:F1} güne düştü.",
             ActionSuggestion = $"{fromPlantName} emniyet stoğundan {deficitUnits:N0} {targetInventory.Unit} {targetInventory.MaterialName} ekspres tır ile sevk edilmesi önerildi. Maliyet: €{estimatedFreightCost:N0} | Önlenen Ceza: €{slaPenalty:N0}.",
             RiskPenaltyAmount = slaPenalty,
@@ -248,7 +248,7 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
             MaterialCode = materialCode,
             DelayHours = telemetry.DelayHours > 0 ? telemetry.DelayHours : 36,
             Severity = "High",
-            Title = $"✈️ HAVA KARGO RÖTARI: {telemetry.TransportCode} (+{telemetry.DelayHours} Saat)",
+            Title = $"Hava kargo rötarı: {telemetry.TransportCode} (+{telemetry.DelayHours} saat)",
             Description = telemetry.Description ?? $"Hava kargo sevkiyatında +{telemetry.DelayHours} saat rötar oluştu.",
             ActionSuggestion = $"{donorPlant.Name} ({donorPlant.City}) emniyet stoğundan {transferQty} adet {materialName} ürününün ekspres araçla {targetPlant.City} tesisine sevk edilmesi önerildi (Maliyet: €{expressCost:N0}, Önlenen Ceza: €{slaPenalty:N0}).",
             RiskPenaltyAmount = slaPenalty,
@@ -321,7 +321,21 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
             candidateWorkers = SelectRespectingDonorSurplus(fallbackPool, neededCount);
         }
 
-        if (!candidateWorkers.Any()) return;
+        if (!candidateWorkers.Any())
+        {
+            // Nothing to approve, so nothing is stored; the dashboard is still told why.
+            await _hubContext.Clients.All.SendAsync("ReceiveTelemetryAlert", new ExternalTelemetryAlert
+            {
+                SourceType = "Workforce",
+                EventType = telemetry.EventType,
+                TargetPlantId = targetPlant.Id,
+                Severity = "High",
+                Title = $"Personel darboğazı: {targetPlant.City} — uygun aday yok",
+                Description = "Kadro fazlası olan tesislerde rotasyona uygun personel kalmadı veya hepsi açık bir öneride bekliyor.",
+                CreatedAt = DateTime.UtcNow
+            }, cancellationToken);
+            return;
+        }
 
         decimal totalTransferCost = candidateWorkers.Sum(w => (w.MobilityAllowanceRate * 7) + 200m);
 
@@ -354,7 +368,7 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
             EventType = telemetry.EventType,
             TargetPlantId = targetPlant.Id,
             Severity = "High",
-            Title = $"👷 PERSONEL DARBOĞAZI: {targetPlant.City} — {candidateWorkers.Count} {requiredSkill} Talebi",
+            Title = $"Personel darboğazı: {targetPlant.City} — {candidateWorkers.Count} {requiredSkill} talebi",
             Description = telemetry.Description ?? $"{targetPlant.Name} üretim hattında iş yükü artışı nedeniyle uzman personel ihtiyacı doğdu.",
             ActionSuggestion = $"Rotasyona uygun ({workerNames}) personellerinin {targetPlant.City} tesisine geçici görevlendirilmesi önerildi. Maliyet: €{totalTransferCost:N0} | Önlenen Ceza: €{slaRisk:N0}.",
             RiskPenaltyAmount = slaRisk,
@@ -386,7 +400,7 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
             EventType = telemetry.EventType,
             TargetPlantId = telemetry.TargetPlantId,
             Severity = telemetry.Severity,
-            Title = $"📡 Operasyon Bildirimi: {telemetry.EventType}",
+            Title = $"Operasyon bildirimi: {telemetry.EventType}",
             Description = telemetry.Description ?? "Saha verisi işlendi.",
             ActionSuggestion = "Operasyon parametreleri dengede.",
             IsResolved = true,
@@ -496,7 +510,7 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
             FromPlantId = order.FromPlantId,
             ToPlantId = order.ToPlantId,
             Status = "InTransit",
-            Message = $"✅ Sevkiyat Emri Onaylandı: {order.FromPlant?.City} ➔ {order.ToPlant?.City} arası {order.Quantity:N0} {order.Unit} {order.MaterialName} yola çıktı!",
+            Message = $"Sevkiyat onaylandı: {order.FromPlant?.City} ➔ {order.ToPlant?.City} arası {order.Quantity:N0} {order.Unit} {order.MaterialName} yola çıktı!",
             ApprovedBy = approvedBy
         });
 
@@ -609,7 +623,7 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
                 ActionType = "WorkerTransfer",
                 OrderId = primaryOrder.Id,
                 Status = "InTransit",
-                Message = $"✅ Personel Görevlendirme Onaylandı: {string.Join(", ", workerNames)} ({sourceCities} ➔ {targetCity}) hattında sevk edildi!",
+                Message = $"Personel görevlendirmesi onaylandı: {string.Join(", ", workerNames)} ({sourceCities} ➔ {targetCity}) hattında sevk edildi!",
                 ApprovedBy = approvedBy
             });
         }

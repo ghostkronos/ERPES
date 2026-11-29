@@ -9,8 +9,8 @@ async function triggerRotterdamSimulation() {
         if (res.ok) {
             const data = await res.json();
             playAlertTone('critical');
-            showToast('Deniz Lojistik Krizi Başlatıldı', data.scenarioTitle || 'Deniz sevkiyat gecikmesi tespit edildi. Alternatif stok aranıyor...', 'critical');
             if (!isLiveStreamConnected()) {
+                showToast('Deniz Lojistik Krizi Başlatıldı', data.scenarioTitle || 'Deniz sevkiyat gecikmesi tespit edildi. Alternatif stok aranıyor...', 'critical');
                 setTimeout(() => {
                     fetchState();
                     fetchRadar();
@@ -32,8 +32,8 @@ async function triggerAirCargoSimulation() {
         if (res.ok) {
             const data = await res.json();
             playAlertTone('critical');
-            showToast('Hava Kargo Rötarı Başlatıldı', data.scenarioTitle || 'Hava kargo sevkiyatı gecikti. En yakın fabrika emniyet stoğu analiz ediliyor...', 'warning');
             if (!isLiveStreamConnected()) {
+                showToast('Hava Kargo Rötarı Başlatıldı', data.scenarioTitle || 'Hava kargo sevkiyatı gecikti. En yakın fabrika emniyet stoğu analiz ediliyor...', 'warning');
                 setTimeout(() => {
                     fetchState();
                     fetchRadar();
@@ -55,8 +55,8 @@ async function triggerWorkforceSimulation() {
         if (res.ok) {
             const data = await res.json();
             playAlertTone('critical');
-            showToast('Personel Darboğazı Başlatıldı', data.scenarioTitle || 'Üretim hattı için rotasyona uygun uzman personel taranıyor...', 'warning');
             if (!isLiveStreamConnected()) {
+                showToast('Personel Darboğazı Başlatıldı', data.scenarioTitle || 'Üretim hattı için rotasyona uygun uzman personel taranıyor...', 'warning');
                 setTimeout(() => {
                     fetchState();
                     fetchWorkforceOverview();
@@ -77,8 +77,8 @@ async function triggerRandomCrisisSimulation() {
         if (res.ok) {
             const data = await res.json();
             playAlertTone('critical');
-            showToast('Rastgele Kriz Senaryosu Başlatıldı', data.scenarioTitle || 'Yeni operasyonel kriz tespit edildi, çözüm önerisi hazırlandı.', 'critical');
             if (!isLiveStreamConnected()) {
+                showToast('Rastgele Kriz Senaryosu Başlatıldı', data.scenarioTitle || 'Yeni operasyonel kriz tespit edildi, çözüm önerisi hazırlandı.', 'critical');
                 setTimeout(() => {
                     fetchState();
                     fetchWorkforceOverview();
@@ -110,12 +110,8 @@ async function approveMaterialTransfer(orderId, fromCity = '', toCity = '') {
             const isIzmirRoute =
                 fromCity.toLocaleLowerCase('tr-TR').includes('izmir') ||
                 toCity.toLocaleLowerCase('tr-TR').includes('izmir');
-            showToast(
-                'Sevkiyat Emri Onaylandı',
-                `${fromCity || 'Donör Fabrika'} ➔ ${toCity || 'Kocaeli'} güzergahında ekspres taşıma aracı yola çıktı!`,
-                'success'
-            );
             if (!isLiveStreamConnected()) {
+                showToast('Sevkiyat onaylandı', `${fromCity} ➔ ${toCity}`, 'success');
                 await fetchState();
                 await fetchRadar();
             }
@@ -145,9 +141,16 @@ async function approveWorkerTransfer(orderId) {
             })
         });
         if (res.ok) {
-            playAlertTone('success');
-            showToast('Personel Görevlendirme Onaylandı', 'Uzman operatör ekibi hedef fabrikaya sevk edildi.', 'success');
+            // Approval re-checks eligibility: a stale proposal is cancelled and the server sends no confirmation.
+            const result = await res.json();
+            if (result.order?.status === 'Cancelled') {
+                playAlertTone('critical');
+                showToast('Görevlendirme iptal edildi', 'Seçilen personel veya donör tesisin kadro fazlası artık uygun değil.', 'warning');
+            } else {
+                playAlertTone('success');
+            }
             if (!isLiveStreamConnected()) {
+                if (result.order?.status !== 'Cancelled') showToast('Görevlendirme onaylandı', 'Ekip hedef fabrikaya sevk edildi.', 'success');
                 await fetchState();
                 await fetchWorkforceOverview();
                 await fetchRadar();
@@ -163,20 +166,13 @@ async function approveWorkerTransfer(orderId) {
     }
 }
 
+// The cancel button is the first control, so it receives focus and Enter never resets by accident.
 function openResetConfirmModal() {
-    const modal = document.getElementById('reset-confirm-modal');
-    if (!modal) return;
-    modal.classList.remove('hidden');
-    modal.classList.add('flex');
-    // Focus the safe choice so Enter never resets by accident.
-    document.getElementById('reset-cancel-btn')?.focus();
+    setModalOpen('reset-confirm-modal', true);
 }
 
 function closeResetConfirmModal() {
-    const modal = document.getElementById('reset-confirm-modal');
-    if (!modal) return;
-    modal.classList.add('hidden');
-    modal.classList.remove('flex');
+    setModalOpen('reset-confirm-modal', false);
 }
 
 async function triggerResetSystem() {

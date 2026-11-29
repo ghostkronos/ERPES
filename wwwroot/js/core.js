@@ -19,6 +19,83 @@ function escapeAttrArg(value) {
     return escapeHtml(JSON.stringify(value == null ? '' : String(value)));
 }
 
+function formatEur(value) {
+    return `€${Number(value || 0).toLocaleString('tr-TR')}`;
+}
+
+// Older records carry emoji prefixes in titles.
+function cleanTitle(title) {
+    return String(title || '').replace(/^[^\p{L}\p{N}]+/u, '');
+}
+
+// Empty, loading-failed and "all good" blocks share one look. `detailHtml` must already be escaped.
+function stateBlock(icon, title, detailHtml = '', tone = 'text-zinc-400') {
+    return `
+        <div class="state-block">
+            <i class="fa-solid ${icon} ${tone}" aria-hidden="true"></i>
+            <strong>${escapeHtml(title)}</strong>
+            ${detailHtml ? `<span>${detailHtml}</span>` : ''}
+        </div>`;
+}
+
+// Live updates rebuild lists: this finds the new copy of a previously focused inline-handler element.
+function findByHandler(handler, root = document) {
+    return handler
+        ? [...root.querySelectorAll('[onclick]')].find(el => el.getAttribute('onclick') === handler)
+        : null;
+}
+
+// Dialogs move focus inside, keep Tab inside and give focus back when closed.
+let dialogReturnFocus = null;
+
+function setModalOpen(id, open) {
+    const modal = document.getElementById(id);
+    if (!modal) return;
+    const wasOpen = !modal.classList.contains('hidden');
+    if (open === wasOpen) return;
+    modal.classList.toggle('hidden', !open);
+    modal.classList.toggle('flex', open);
+    if (open) {
+        dialogReturnFocus = document.activeElement;
+        modal.querySelector('input:not([type="hidden"]), select, button')?.focus();
+    } else if (dialogReturnFocus) {
+        const target = dialogReturnFocus.isConnected
+            ? dialogReturnFocus
+            : findByHandler(dialogReturnFocus.getAttribute('onclick'));
+        target?.focus();
+        dialogReturnFocus = null;
+    }
+}
+
+function trapDialogFocus(event) {
+    if (event.key !== 'Tab') return;
+    const modal = document.querySelector('[aria-modal="true"]:not(.hidden)');
+    if (!modal) return;
+    const focusable = [...modal.querySelectorAll('a[href], button, input:not([type="hidden"]), select, textarea')]
+        .filter(el => !el.disabled && el.offsetParent !== null);
+    if (focusable.length === 0) return;
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (event.shiftKey && (document.activeElement === first || !modal.contains(document.activeElement))) {
+        event.preventDefault();
+        last.focus();
+    } else if (!event.shiftKey && (document.activeElement === last || !modal.contains(document.activeElement))) {
+        event.preventDefault();
+        first.focus();
+    }
+}
+
+// Clickable non-button elements marked role="button" also react to Enter and Space.
+function activateRoleButtons(event) {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    if (!event.target.matches?.('[role="button"]:not(button)')) return;
+    event.preventDefault();
+    event.target.click();
+}
+
+document.addEventListener('keydown', trapDialogFocus);
+document.addEventListener('keydown', activateRoleButtons);
+
 function getAudioContext() {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return null;
@@ -94,11 +171,11 @@ function showToast(title, message, type = 'info') {
     toast.innerHTML = `
         <i class="fa-solid ${icons[type] || icons.info} text-sm mt-0.5"></i>
         <div class="flex-1 min-w-0">
-            <div class="font-semibold text-xs text-white">${escapeHtml(title)}</div>
-            <div class="text-[11px] text-zinc-300 mt-0.5 leading-snug">${escapeHtml(message)}</div>
+            <div class="font-semibold text-[13px] text-white">${escapeHtml(title)}</div>
+            <div class="text-xs text-zinc-300 mt-0.5 leading-snug">${escapeHtml(message)}</div>
         </div>
-        <button onclick="this.parentElement.remove()" class="text-zinc-500 hover:text-white text-xs cursor-pointer">
-            <i class="fa-solid fa-xmark"></i>
+        <button type="button" aria-label="Bildirimi kapat" onclick="this.parentElement.remove()" class="text-zinc-400 hover:text-white text-[13px] cursor-pointer">
+            <i class="fa-solid fa-xmark" aria-hidden="true"></i>
         </button>
     `;
 

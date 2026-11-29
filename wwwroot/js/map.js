@@ -46,6 +46,7 @@ function initMap() {
     landLayerGroup = L.layerGroup().addTo(map);
     vesselLayerGroup = L.layerGroup().addTo(map);
     aircraftLayerGroup = L.layerGroup().addTo(map);
+    trafficLayerGroup = L.layerGroup().addTo(map);
 
     // Ensure full map tile canvas renders without any dark bottom strip on flex/grid resize
     [100, 350, 800, 1500].forEach(delay => {
@@ -63,10 +64,11 @@ function setMapFilter(filter) {
     ['all', 'plants', 'land', 'vessels', 'aircraft'].forEach(f => {
         const btn = document.getElementById(`filter-btn-${f}`);
         if (btn) {
+            btn.setAttribute('aria-pressed', String(f === filter));
             if (f === filter) {
-                btn.className = 'px-2.5 py-1 rounded-md text-[11px] font-semibold bg-zinc-800 text-white transition-colors cursor-pointer';
+                btn.className = 'px-2.5 py-1 rounded-md text-xs font-semibold bg-zinc-800 text-white transition-colors cursor-pointer';
             } else {
-                btn.className = 'px-2.5 py-1 rounded-md text-[11px] font-medium text-zinc-400 hover:text-zinc-200 transition-colors cursor-pointer';
+                btn.className = 'px-2.5 py-1 rounded-md text-xs font-medium text-zinc-400 hover:text-zinc-200 transition-colors cursor-pointer';
             }
         }
     });
@@ -84,6 +86,20 @@ function setMapFilter(filter) {
     if ((filter === 'all' || filter === 'land') && landLayerGroup) landLayerGroup.addTo(map);
     if ((filter === 'all' || filter === 'vessels') && vesselLayerGroup) vesselLayerGroup.addTo(map);
     if ((filter === 'all' || filter === 'aircraft') && aircraftLayerGroup) aircraftLayerGroup.addTo(map);
+    applyTrafficVisibility();
+}
+
+function applyTrafficVisibility() {
+    if (!map || !trafficLayerGroup) return;
+    const visible = showAirTraffic && (activeRadarFilter === 'all' || activeRadarFilter === 'aircraft');
+    if (visible) trafficLayerGroup.addTo(map);
+    else map.removeLayer(trafficLayerGroup);
+}
+
+function toggleAirTraffic() {
+    showAirTraffic = !showAirTraffic;
+    document.getElementById('traffic-toggle').setAttribute('aria-pressed', String(showAirTraffic));
+    applyTrafficVisibility();
 }
 
 // Focus requested while the map was on a hidden page; applied when it becomes visible.
@@ -221,9 +237,9 @@ function renderPlantMarkers(plants) {
         const html = `
             <div class="relative flex flex-col items-center">
                 <div class="w-8 h-8 rounded-lg border-2 flex items-center justify-center shadow-xl ${ringColor}">
-                    <i class="fa-solid fa-industry text-xs"></i>
+                    <i class="fa-solid fa-industry text-[13px]"></i>
                 </div>
-                <div class="mt-1 px-2 py-0.5 rounded-md bg-zinc-950/95 border border-white/15 text-[10px] font-semibold font-mono text-zinc-100 whitespace-nowrap shadow-md">
+                <div class="mt-1 px-2 py-0.5 rounded-md bg-zinc-950/95 border border-white/15 text-[11px] font-semibold font-mono text-zinc-100 whitespace-nowrap shadow-md">
                     ${escapeHtml(shortCity)} · %${plant.activeCapacityPercent.toFixed(0)}
                 </div>
             </div>
@@ -239,7 +255,7 @@ function renderPlantMarkers(plants) {
         const marker = L.marker([plant.latitude, plant.longitude], { icon }).addTo(plantLayerGroup);
 
         const invList = (plant.inventoryItems || []).map(i =>
-            `<div class="flex justify-between gap-3 py-1 border-b border-white/[0.06] text-[11px]">
+            `<div class="flex justify-between gap-3 py-1 border-b border-white/[0.06] text-xs">
                 <span class="text-zinc-300">${escapeHtml(i.materialName)}</span>
                 <span class="font-mono font-semibold ${i.timeToSurviveDays < CRITICAL_STOCK_DAYS ? 'text-rose-400' : 'text-emerald-400'}">${i.quantity} ${escapeHtml(i.unit)} (${i.timeToSurviveDays}g)</span>
              </div>`
@@ -248,19 +264,19 @@ function renderPlantMarkers(plants) {
         marker.bindPopup(`
             <div class="p-1 min-w-[235px]">
                 <div class="flex items-center justify-between border-b border-white/[0.08] pb-1.5 mb-2">
-                    <span class="font-semibold text-white text-xs">${escapeHtml(plant.name)}</span>
+                    <span class="font-semibold text-white text-[13px]">${escapeHtml(plant.name)}</span>
                 </div>
-                <div class="grid grid-cols-2 gap-2 mb-2 text-[11px]">
+                <div class="grid grid-cols-2 gap-2 mb-2 text-xs">
                     <div class="bg-zinc-900 p-1.5 rounded-md border border-white/[0.06]">
-                        <div class="text-zinc-400 text-[10px]">Üretim Yükü</div>
+                        <div class="text-zinc-400 text-[11px]">Üretim Yükü</div>
                         <div class="font-semibold font-mono text-white">%${plant.activeCapacityPercent.toFixed(1)}</div>
                     </div>
                     <div class="bg-zinc-900 p-1.5 rounded-md border border-white/[0.06]">
-                        <div class="text-zinc-400 text-[10px]">Personel Kadrosu</div>
+                        <div class="text-zinc-400 text-[11px]">Personel Kadrosu</div>
                         <div class="font-semibold font-mono text-white">${plant.currentWorkerCount}/${plant.requiredWorkerCount} Kişi</div>
                     </div>
                 </div>
-                <div class="text-[10px] uppercase font-semibold text-zinc-400 mb-1">Emniyet Stok Durumu</div>
+                <div class="text-[11px] uppercase font-semibold text-zinc-400 mb-1">Emniyet Stok Durumu</div>
                 ${invList}
             </div>
         `);
@@ -290,7 +306,7 @@ function renderRadarOnMap(radar) {
         const icon = L.divIcon({
             className: '',
             html: `<div class="w-6 h-6 rounded-full border flex items-center justify-center shadow-lg ${pinStyle}">
-                    <i class="fa-solid ${iconClass} text-[10px]"></i>
+                    <i class="fa-solid ${iconClass} text-[11px]"></i>
                    </div>`,
             iconSize: [24, 24],
             iconAnchor: [12, 12]
@@ -312,9 +328,9 @@ function renderRadarOnMap(radar) {
         const html = `
             <div class="relative flex flex-col items-center">
                 <div class="w-6 h-6 rounded-full border flex items-center justify-center shadow-lg ${pinStyle}">
-                    <i class="fa-solid fa-ship text-[10px]"></i>
+                    <i class="fa-solid fa-ship text-[11px]"></i>
                 </div>
-                ${isStrike ? `<div class="mt-0.5 px-1.5 py-0.2 rounded bg-rose-950/95 border border-rose-500/70 text-rose-200 text-[9px] font-mono font-semibold whitespace-nowrap">${escapeHtml(v.vesselName)}</div>` : ''}
+                ${isStrike ? `<div class="mt-0.5 px-1.5 py-0.2 rounded bg-rose-950/95 border border-rose-500/70 text-rose-200 text-[11px] font-mono font-semibold whitespace-nowrap">${escapeHtml(v.vesselName)}</div>` : ''}
             </div>
         `;
 
@@ -332,10 +348,11 @@ function renderRadarOnMap(radar) {
 
     // 3. Hava Kargo Uçakları
     aircraftLayerGroup.clearLayers();
+    trafficLayerGroup.clearLayers();
     (radar.aircraft || []).forEach(a => {
         const callsign = a.callsign || '';
         const isCrit = a.status === 'Critical';
-        const isCargo = callsign.includes('CARGO') || callsign.includes('DHL') || callsign.includes('MNG');
+        const isCargo = Boolean(a.isCompanyFleet);
 
         const planeColor = isCrit
             ? 'text-rose-400 drop-shadow-[0_0_6px_rgba(244,63,94,0.85)]'
@@ -346,10 +363,10 @@ function renderRadarOnMap(radar) {
         const html = `
             <div class="relative flex flex-col items-center">
                 <div style="transform: rotate(${Number(a.heading) || 0}deg);" class="transition-transform duration-500">
-                    <i class="fa-solid fa-plane-up ${isCargo || isCrit ? 'text-sm' : 'text-[11px]'} ${planeColor}"></i>
+                    <i class="fa-solid fa-plane-up ${isCargo || isCrit ? 'text-sm' : 'text-xs'} ${planeColor}"></i>
                 </div>
                 ${isCrit ? `
-                <div class="mt-0.5 px-1 rounded bg-rose-950/95 border border-rose-500/70 text-rose-200 text-[9px] font-mono font-semibold whitespace-nowrap">
+                <div class="mt-0.5 px-1 rounded bg-rose-950/95 border border-rose-500/70 text-rose-200 text-[11px] font-mono font-semibold whitespace-nowrap">
                     ${escapeHtml(callsign)}
                 </div>` : ''}
             </div>
@@ -362,7 +379,7 @@ function renderRadarOnMap(radar) {
             iconAnchor: [11, 11]
         });
 
-        const m = L.marker([a.latitude, a.longitude], { icon }).addTo(aircraftLayerGroup);
+        const m = L.marker([a.latitude, a.longitude], { icon }).addTo(isCargo ? aircraftLayerGroup : trafficLayerGroup);
         m.bindTooltip(`${escapeHtml(callsign)} · ${escapeHtml(a.eta)}`, { direction: 'top', offset: [0, -6] });
         m.on('click', () => openVehicleDetailModal('air', callsign));
     });
@@ -451,12 +468,12 @@ function renderActiveRoutes(materialTransfers, workerTransfers) {
 function animateVehicleOnPath(waypoints, iconClass, colorName, tooltipText, vehicleCode = null) {
     const badgeClass = colorName === 'emerald'
         ? 'bg-emerald-950 border-emerald-400 text-emerald-300 shadow-emerald-500/50'
-        : 'bg-cyan-950 border-cyan-400 text-cyan-300 shadow-cyan-500/50';
+        : 'bg-sky-950 border-sky-400 text-sky-300 shadow-sky-500/50';
 
     const icon = L.divIcon({
         className: '',
         html: `<div class="w-8 h-8 rounded-full border-2 ${badgeClass} shadow-lg flex items-center justify-center">
-                <i class="fa-solid ${iconClass} text-xs"></i>
+                <i class="fa-solid ${iconClass} text-[13px]"></i>
                </div>`,
         iconSize: [32, 32],
         iconAnchor: [16, 16]

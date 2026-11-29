@@ -5,6 +5,8 @@ let plantLayerGroup;
 let landLayerGroup;
 let vesselLayerGroup;
 let aircraftLayerGroup;
+let trafficLayerGroup;
+let showAirTraffic = true; // surrounding (non-company) flights
 let routeLayerGroup;
 
 let plantMarkers = {};
@@ -33,6 +35,7 @@ let plantSubTabs = {
 function updateUI(state) {
     if (!state) return;
     currentState = state;
+    setDataError(false);
 
     // Keep worker cache synchronized with latest state so plant cards never render stale IDs
     if (Array.isArray(state.mobileWorkers)) {
@@ -53,7 +56,7 @@ function updateUI(state) {
     if (ttsEl) ttsEl.innerText = `${Number(kpis.averageTimeToSurviveDays ?? 2.0).toFixed(1)} Gün`;
     if (varEl) varEl.innerText = `%${Number(kpis.multiPlantWorkloadVariance ?? 44.5).toFixed(1)}`;
     if (savEl) savEl.innerText = `€${Number(kpis.totalAvoidedPenaltyEur ?? 0).toLocaleString('tr-TR')}`;
-    if (costEl) costEl.innerText = `Acil Sevkiyat ve Görevlendirme Maliyeti: €${Number(kpis.totalEmergencyLogisticsCostEur ?? 0).toLocaleString('tr-TR')}`;
+    if (costEl) costEl.innerText = `Acil operasyon maliyeti: ${formatEur(kpis.totalEmergencyLogisticsCostEur)}`;
 
     const otifStatusEl = document.getElementById('kpi-otif-status');
     if (otifStatusEl) {
@@ -87,7 +90,7 @@ function updateUI(state) {
     if (crisisEl) {
         const count = Number(kpis.activeCrisisCount ?? 0);
         const breachCount = getThresholdBreaches(state.plants).length;
-        const baseClass = 'px-2.5 py-1 text-[11px] font-semibold rounded-md border';
+        const baseClass = 'px-2.5 py-1 text-xs font-semibold rounded-md border';
         if (count > 0) {
             crisisEl.innerHTML = `<i class="fa-solid fa-triangle-exclamation mr-1"></i>${count} AKTİF RİSK`;
             crisisEl.className = `${baseClass} bg-rose-500/15 border-rose-500/35 text-rose-300 animate-pulse`;
@@ -131,10 +134,18 @@ async function fetchState() {
         if (res.ok) {
             const state = await res.json();
             updateUI(state);
+            setDataError(false);
+        } else {
+            setDataError(true);
         }
     } catch (e) {
         console.error("State fetch error:", e);
+        setDataError(true);
     }
+}
+
+function setDataError(visible) {
+    document.getElementById('data-error').classList.toggle('hidden', !visible);
 }
 
 async function fetchRadar() {
@@ -151,11 +162,13 @@ async function fetchRadar() {
             const sourceBadgeEl = document.getElementById('radar-source-badge');
 
             if (landCountEl) landCountEl.innerText = (radar.landVehicles || []).length;
-            if (flightCountEl) flightCountEl.innerText = (radar.aircraft || []).length;
+            const companyFlights = (radar.aircraft || []).filter(a => a.isCompanyFleet);
+            if (flightCountEl) flightCountEl.innerText = companyFlights.length;
+            document.getElementById('live-traffic-count').innerText = (radar.aircraft || []).length - companyFlights.length;
             if (vesselCountEl) vesselCountEl.innerText = (radar.vessels || []).length;
             if (sourceBadgeEl) {
-                const totalVehicles = (radar.landVehicles || []).length + (radar.aircraft || []).length + (radar.vessels || []).length;
-                sourceBadgeEl.innerText = `Canlı Filo Takibi (${totalVehicles} Aktif Araç)`;
+                const totalVehicles = (radar.landVehicles || []).length + companyFlights.length + (radar.vessels || []).length;
+                sourceBadgeEl.innerText = `Şirket filosu: ${totalVehicles} araç`;
             }
 
             if (currentState && currentState.plants) {
@@ -173,10 +186,10 @@ function setLiveStreamStatus(status, label) {
     if (statusEl) {
         statusEl.innerText = label;
         statusEl.className = status === 'connected'
-            ? 'text-emerald-400 text-xs font-bold'
+            ? 'text-emerald-400 text-[13px] font-semibold'
             : status === 'reconnecting'
-            ? 'text-amber-300 text-xs font-bold'
-            : 'text-rose-400 text-xs font-bold';
+            ? 'text-amber-300 text-[13px] font-semibold'
+            : 'text-rose-400 text-[13px] font-semibold';
     }
     if (dotEl) {
         dotEl.className = status === 'connected'
@@ -207,13 +220,13 @@ function setupLiveStream() {
         if (!alert) return;
         const tone = alert.severity === 'Critical' ? 'critical' : 'warning';
         playAlertTone(tone);
-        showToast(alert.title || 'Yeni Operasyon Uyarısı', alert.description || '', tone);
+        showToast(cleanTitle(alert.title) || 'Yeni operasyon uyarısı', alert.description || '', tone);
     });
 
     connection.on('ReceiveActionApproved', (payload) => {
         if (!payload?.message) return;
         playAlertTone('success');
-        showToast('Operasyon Kararı Onaylandı', payload.message, 'success');
+        showToast('Karar onaylandı', cleanTitle(payload.message), 'success');
     });
 
     connection.onreconnecting(() => {
