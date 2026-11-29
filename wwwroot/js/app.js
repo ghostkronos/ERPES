@@ -1,4 +1,4 @@
-// ERPES Operasyon Kulesi — Kurumsal Kaynak, Filo ve Tedarik Zinciri Yönetim Motoru
+// ERPES Operasyon Kulesi — dashboard state and boot.
 
 let map;
 let plantLayerGroup;
@@ -81,6 +81,13 @@ function updateUI(state) {
         if (ttsMatEl) ttsMatEl.innerText = `${lowest.plant.city} — ${lowest.item.materialName}`;
         if (ttsConsEl) ttsConsEl.innerText = `${lowest.item.dailyConsumptionRate} ${lowest.item.unit}/Gün`;
     }
+
+    // Plant counts follow the data, never a fixed number
+    const plantCount = (state.plants || []).length;
+    const plantCountEl = document.getElementById('plant-count');
+    const varCountEl = document.getElementById('kpi-variance-count');
+    if (plantCountEl) plantCountEl.innerText = plantCount;
+    if (varCountEl) varCountEl.innerText = `${plantCount} Tesis`;
 
     // Update dynamic plant load breakdown
     const varBreakEl = document.getElementById('kpi-variance-breakdown');
