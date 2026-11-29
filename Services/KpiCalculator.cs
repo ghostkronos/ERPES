@@ -38,14 +38,15 @@ public static class KpiCalculator
         var kpi = await db.OperationalKpis.FirstOrDefaultAsync(cancellationToken);
         if (kpi == null) return;
 
-        var plants = await db.Plants.ToListAsync(cancellationToken);
+        // One round trip for plants and stock: the database may be far from the app.
+        var plants = await db.Plants.Include(p => p.InventoryItems).ToListAsync(cancellationToken);
         if (plants.Count > 0)
         {
             kpi.MultiPlantWorkloadVariance = Math.Round(
                 plants.Max(p => p.ActiveCapacityPercent) - plants.Min(p => p.ActiveCapacityPercent), 1);
         }
 
-        var inventory = await db.InventoryItems.ToListAsync(cancellationToken);
+        var inventory = plants.SelectMany(p => p.InventoryItems).ToList();
         if (inventory.Count > 0)
         {
             kpi.AverageTimeToSurviveDays = Math.Round(inventory.Min(i => i.TimeToSurviveDays), 1);
@@ -62,8 +63,12 @@ public static class KpiCalculator
         kpi.TotalEmergencyLogisticsCostEur = executedMaterials.Sum(o => o.EstimatedCost)
             + executedWorkers.Sum(o => o.EstimatedCost);
         kpi.MobileWorkersDeployed = workers.Count(o => o.Status == "InTransit");
-        kpi.ActiveCrisisCount = await db.ExternalTelemetryAlerts.CountAsync(a => !a.IsResolved, cancellationToken);
-        kpi.OtifPercent = (await CoverageAsync(db, cancellationToken)).Percent;
+        var alerts = await db.ExternalTelemetryAlerts
+            .Where(a => !a.IsResolved ||
+                a.AssociatedMaterialTransferOrderId != null || a.AssociatedWorkerTransferOrderId != null)
+            .ToListAsync(cancellationToken);
+        kpi.ActiveCrisisCount = alerts.Count(a => !a.IsResolved);
+        kpi.OtifPercent = Coverage(alerts, materials, workers).Percent;
         kpi.UpdatedAt = DateTime.UtcNow;
     }
 
@@ -71,16 +76,15 @@ public static class KpiCalculator
     /// A disruption is an alert that came with a recommendation. It is covered once closed with a
     /// transfer carried out in full; rejected, partial or abandoned recommendations do not count.
     /// </summary>
-    public static async Task<DisruptionCoverage> CoverageAsync(
-        ApplicationDbContext db, CancellationToken cancellationToken = default)
+    public static DisruptionCoverage Coverage(
+        IEnumerable<ExternalTelemetryAlert> alerts,
+        IEnumerable<MaterialTransferOrder> materialOrders,
+        IReadOnlyCollection<WorkerTransferOrder> workers)
     {
-        var alerts = await db.ExternalTelemetryAlerts
+        var disruptions = alerts
             .Where(a => a.AssociatedMaterialTransferOrderId != null || a.AssociatedWorkerTransferOrderId != null)
-            .ToListAsync(cancellationToken);
-        if (alerts.Count == 0) return new DisruptionCoverage(0, 0);
-
-        var materials = await db.MaterialTransferOrders.ToDictionaryAsync(o => o.Id, cancellationToken);
-        var workers = await db.WorkerTransferOrders.ToListAsync(cancellationToken);
+            .ToList();
+        var materials = materialOrders.ToDictionary(o => o.Id);
 
         bool IsCovered(ExternalTelemetryAlert alert)
         {
@@ -101,6 +105,6 @@ public static class KpiCalculator
             return saved >= alert.RiskPenaltyAmount;
         }
 
-        return new DisruptionCoverage(alerts.Count, alerts.Count(IsCovered));
+        return new DisruptionCoverage(disruptions.Count, disruptions.Count(IsCovered));
     }
 }

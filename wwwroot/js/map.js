@@ -4,26 +4,24 @@
 // 2. HARİTA VE FİLO KATMANLARI
 // ==========================================
 function initMap() {
-    map = L.map('map', {
-        zoomControl: true,
-        attributionControl: false
-    }).setView([39.75, 28.25], 7);
+    map = L.map('map', { zoomControl: false }).setView([39.75, 28.25], 7);
+    // Tile providers must be credited; the library credit is not needed.
+    map.attributionControl.setPrefix(false);
+    L.control.zoom({ position: 'bottomleft' }).addTo(map);
 
-    const esriDark = L.layerGroup([
-        L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
-            maxZoom: 16
-        }),
-        L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}', {
-            maxZoom: 16
+    const esri = (name) => L.layerGroup(['Base', 'Reference'].map(kind => L.tileLayer(
+        `https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/${name}_${kind}/MapServer/tile/{z}/{y}/{x}`,
+        { maxZoom: 16, attribution: 'Harita © Esri' })));
+    mapBases = {
+        light: esri('World_Light_Gray'),
+        dark: esri('World_Dark_Gray'),
+        road: L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            maxZoom: 19,
+            className: 'road-tiles',
+            attribution: '© OpenStreetMap katkıcıları'
         })
-    ]);
-
-    const osmDark = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        maxZoom: 19,
-        className: 'osm-dark-tiles'
-    });
-
-    esriDark.addTo(map);
+    };
+    applyMapBase();
 
     // The wheel scrolls the page; zooming needs Ctrl/Cmd (trackpad pinch also sends ctrlKey).
     // Capture on the parent so the handler is toggled before Leaflet sees the event.
@@ -35,11 +33,6 @@ function initMap() {
             map.scrollWheelZoom.disable();
         }
     }, { capture: true, passive: true });
-
-    L.control.layers({
-        "Koyu Operasyon Haritası (Önerilen)": esriDark,
-        "Detaylı Karayolu Haritası": osmDark
-    }, null, { position: 'bottomright' }).addTo(map);
 
     routeLayerGroup = L.layerGroup().addTo(map);
     plantLayerGroup = L.layerGroup().addTo(map);
@@ -59,19 +52,44 @@ function initMap() {
     });
 }
 
+// "Sade" follows the page theme, "Karayolu" shows the detailed road map.
+let mapBases = null;
+let activeMapBase = 'plain';
+
+function applyMapBase() {
+    if (!map || !mapBases) return;
+    const dark = document.documentElement.dataset.theme === 'dark';
+    const wanted = activeMapBase === 'road' ? 'road' : dark ? 'dark' : 'light';
+    Object.entries(mapBases).forEach(([name, layer]) => {
+        if (name === wanted) layer.addTo(map);
+        else map.removeLayer(layer);
+    });
+}
+
+function setMapBase(name) {
+    activeMapBase = name;
+    document.querySelectorAll('[data-base]').forEach(button => {
+        button.setAttribute('aria-pressed', String(button.dataset.base === name));
+    });
+    applyMapBase();
+}
+
+// The highlight slides under the selected filter.
+function moveMapSegment() {
+    const segment = document.getElementById('map-seg');
+    const active = segment?.querySelector('[aria-pressed="true"]');
+    if (!active || active.offsetWidth === 0) return;
+    const pill = segment.querySelector('.seg-pill');
+    pill.style.left = `${active.offsetLeft}px`;
+    pill.style.width = `${active.offsetWidth}px`;
+}
+
 function setMapFilter(filter) {
     activeRadarFilter = filter;
     ['all', 'plants', 'land', 'vessels', 'aircraft'].forEach(f => {
-        const btn = document.getElementById(`filter-btn-${f}`);
-        if (btn) {
-            btn.setAttribute('aria-pressed', String(f === filter));
-            if (f === filter) {
-                btn.className = 'px-2.5 py-1 rounded-md text-xs font-semibold bg-zinc-800 text-white transition-colors cursor-pointer';
-            } else {
-                btn.className = 'px-2.5 py-1 rounded-md text-xs font-medium text-zinc-400 hover:text-zinc-200 transition-colors cursor-pointer';
-            }
-        }
+        document.getElementById(`filter-btn-${f}`)?.setAttribute('aria-pressed', String(f === filter));
     });
+    moveMapSegment();
 
     if (!map) return;
 
@@ -218,6 +236,15 @@ function getPlantRouteWaypoints(fromPlant, toPlant, fromPlantId, toPlantId) {
 // ==========================================
 // 4. HARİTA ÜZERİNDE TESİS, ARAÇ VE ROTA ÇİZİMİ
 // ==========================================
+// Round vehicle marker. `label` is trusted markup: callers escape the text inside it.
+function unitIcon(iconClass, colour, state = '', label = '') {
+    return L.divIcon({
+        className: '',
+        html: `<div class="unit ${state}" style="--c:${colour}"><i class="fa-solid ${iconClass}"></i></div>${label}`,
+        iconSize: [24, 24],
+        iconAnchor: [12, 12]
+    });
+}
 function renderPlantMarkers(plants) {
     if (!plantLayerGroup) return;
     plantLayerGroup.clearLayers();
@@ -225,34 +252,18 @@ function renderPlantMarkers(plants) {
 
     plants.forEach(plant => {
         const isCrit = plant.status === 'Critical';
-        const isWarn = plant.status === 'Warning';
-
-        const ringColor = isCrit
-            ? 'border-rose-500 bg-zinc-950 text-rose-400 radar-ping'
-            : isWarn
-            ? 'border-amber-400 bg-zinc-950 text-amber-400'
-            : 'border-sky-400 bg-zinc-950 text-sky-400';
-
+        const colour = isCrit ? 'var(--bad)' : plant.status === 'Warning' ? 'var(--warn)' : 'var(--accent)';
         const shortCity = (plant.city || '').split(' ')[0];
-        const html = `
-            <div class="relative flex flex-col items-center">
-                <div class="w-8 h-8 rounded-lg border-2 flex items-center justify-center shadow-xl ${ringColor}">
-                    <i class="fa-solid fa-industry text-[13px]"></i>
-                </div>
-                <div class="mt-1 px-2 py-0.5 rounded-md bg-zinc-950/95 border border-white/15 text-[11px] font-semibold font-mono text-zinc-100 whitespace-nowrap shadow-md">
-                    ${escapeHtml(shortCity)} · %${plant.activeCapacityPercent.toFixed(0)}
-                </div>
-            </div>
-        `;
 
         const icon = L.divIcon({
             className: '',
-            html: html,
-            iconSize: [72, 52],
-            iconAnchor: [36, 20]
+            html: `<div class="pin ${isCrit ? 'alert' : ''}" style="--c:${colour}"><b></b>
+                    <span>${escapeHtml(shortCity)} · %${plant.activeCapacityPercent.toFixed(0)}</span></div>`,
+            iconSize: [12, 12],
+            iconAnchor: [6, 6]
         });
 
-        const marker = L.marker([plant.latitude, plant.longitude], { icon }).addTo(plantLayerGroup);
+        const marker = L.marker([plant.latitude, plant.longitude], { icon, zIndexOffset: 500 }).addTo(plantLayerGroup);
 
         const invList = (plant.inventoryItems || []).map(i =>
             `<div class="flex justify-between gap-3 py-1 border-b border-white/[0.06] text-xs">
@@ -299,18 +310,7 @@ function renderRadarOnMap(radar) {
 
         const isEmerg = lv.status === 'EmergencyActive' || lv.status === 'WorkerShuttle';
         const iconClass = lv.status === 'WorkerShuttle' ? 'fa-van-shuttle' : 'fa-truck-fast';
-        const pinStyle = isEmerg
-            ? 'bg-emerald-950 border-emerald-400 text-emerald-300'
-            : 'bg-zinc-900/95 border-emerald-500/70 text-emerald-400';
-
-        const icon = L.divIcon({
-            className: '',
-            html: `<div class="w-6 h-6 rounded-full border flex items-center justify-center shadow-lg ${pinStyle}">
-                    <i class="fa-solid ${iconClass} text-[11px]"></i>
-                   </div>`,
-            iconSize: [24, 24],
-            iconAnchor: [12, 12]
-        });
+        const icon = unitIcon(iconClass, 'var(--ok)', isEmerg ? 'moving' : '');
 
         const m = L.marker([lv.latitude, lv.longitude], { icon }).addTo(landLayerGroup);
         m.bindTooltip(`${escapeHtml(lv.plateNumber)} · ${escapeHtml(lv.eta)}`, { direction: 'top', offset: [0, -8] });
@@ -321,25 +321,8 @@ function renderRadarOnMap(radar) {
     vesselLayerGroup.clearLayers();
     (radar.vessels || []).forEach(v => {
         const isStrike = v.status === 'StrikeAlert';
-        const pinStyle = isStrike
-            ? 'bg-rose-950 border-rose-500 text-rose-400 radar-ping'
-            : 'bg-zinc-900/95 border-blue-400/70 text-blue-400';
-
-        const html = `
-            <div class="relative flex flex-col items-center">
-                <div class="w-6 h-6 rounded-full border flex items-center justify-center shadow-lg ${pinStyle}">
-                    <i class="fa-solid fa-ship text-[11px]"></i>
-                </div>
-                ${isStrike ? `<div class="mt-0.5 px-1.5 py-0.2 rounded bg-rose-950/95 border border-rose-500/70 text-rose-200 text-[11px] font-mono font-semibold whitespace-nowrap">${escapeHtml(v.vesselName)}</div>` : ''}
-            </div>
-        `;
-
-        const icon = L.divIcon({
-            className: '',
-            html,
-            iconSize: [26, 26],
-            iconAnchor: [13, 13]
-        });
+        const label = isStrike ? `<span class="map-tag">${escapeHtml(v.vesselName)}</span>` : '';
+        const icon = unitIcon('fa-ship', 'var(--sea)', isStrike ? 'alert' : '', label);
 
         const m = L.marker([v.latitude, v.longitude], { icon }).addTo(vesselLayerGroup);
         m.bindTooltip(`${escapeHtml(v.vesselName)} · ${escapeHtml(v.eta)}`, { direction: 'top', offset: [0, -8] });
@@ -354,27 +337,13 @@ function renderRadarOnMap(radar) {
         const isCrit = a.status === 'Critical';
         const isCargo = Boolean(a.isCompanyFleet);
 
-        const planeColor = isCrit
-            ? 'text-rose-400 drop-shadow-[0_0_6px_rgba(244,63,94,0.85)]'
-            : isCargo
-            ? 'text-amber-400 drop-shadow-[0_0_6px_rgba(245,158,11,0.7)]'
-            : 'text-zinc-400 opacity-75';
-
-        const html = `
-            <div class="relative flex flex-col items-center">
-                <div style="transform: rotate(${Number(a.heading) || 0}deg);" class="transition-transform duration-500">
-                    <i class="fa-solid fa-plane-up ${isCargo || isCrit ? 'text-sm' : 'text-xs'} ${planeColor}"></i>
-                </div>
-                ${isCrit ? `
-                <div class="mt-0.5 px-1 rounded bg-rose-950/95 border border-rose-500/70 text-rose-200 text-[11px] font-mono font-semibold whitespace-nowrap">
-                    ${escapeHtml(callsign)}
-                </div>` : ''}
-            </div>
-        `;
+        const colour = isCrit ? 'var(--bad)' : isCargo ? 'var(--air)' : 'var(--ink)';
+        const label = isCrit ? `<span class="map-tag">${escapeHtml(callsign)}</span>` : '';
 
         const icon = L.divIcon({
             className: '',
-            html,
+            html: `<div class="plane" style="--c:${colour};transform:rotate(${Number(a.heading) || 0}deg)">
+                    <i class="fa-solid fa-plane-up"></i></div>${label}`,
             iconSize: [22, 22],
             iconAnchor: [11, 11]
         });
@@ -401,10 +370,10 @@ function renderActiveRoutes(materialTransfers, workerTransfers) {
         const toCity = resolvePlantCity(m.toPlant, m.toPlantId);
 
         const poly = L.polyline(waypoints, {
-            color: isApproved ? '#10b981' : '#f59e0b',
-            weight: isApproved ? 4 : 3,
-            opacity: 0.92,
-            dashArray: isApproved ? null : '8, 8'
+            className: isApproved ? 'route-moving flow' : 'route-proposed',
+            weight: isApproved ? 3 : 2,
+            opacity: 0.9,
+            dashArray: isApproved ? null : '2, 8'
         }).addTo(routeLayerGroup);
 
         poly.bindTooltip(escapeHtml(`${fromCity} ➔ ${toCity}: ${m.quantity} ${m.unit} ${m.materialName}`), { sticky: true });
@@ -445,10 +414,10 @@ function renderActiveRoutes(materialTransfers, workerTransfers) {
         const toCity = resolvePlantCity(w.toPlant, w.toPlantId);
 
         const poly = L.polyline(workerWaypoints, {
-            color: isApproved ? '#06b6d4' : '#a855f7',
-            weight: isApproved ? 4 : 3,
+            className: isApproved ? 'route-staff flow' : 'route-staff',
+            weight: isApproved ? 3 : 2,
             opacity: 0.9,
-            dashArray: isApproved ? null : '6, 6'
+            dashArray: isApproved ? null : '2, 8'
         }).addTo(routeLayerGroup);
 
         poly.bindTooltip(escapeHtml(`${fromCity} ➔ ${toCity} Personel Transferi: ${group.workers.join(', ')}`), { sticky: true });
@@ -466,18 +435,7 @@ function renderActiveRoutes(materialTransfers, workerTransfers) {
 }
 
 function animateVehicleOnPath(waypoints, iconClass, colorName, tooltipText, vehicleCode = null) {
-    const badgeClass = colorName === 'emerald'
-        ? 'bg-emerald-950 border-emerald-400 text-emerald-300 shadow-emerald-500/50'
-        : 'bg-sky-950 border-sky-400 text-sky-300 shadow-sky-500/50';
-
-    const icon = L.divIcon({
-        className: '',
-        html: `<div class="w-8 h-8 rounded-full border-2 ${badgeClass} shadow-lg flex items-center justify-center">
-                <i class="fa-solid ${iconClass} text-[13px]"></i>
-               </div>`,
-        iconSize: [32, 32],
-        iconAnchor: [16, 16]
-    });
+    const icon = unitIcon(iconClass, colorName === 'emerald' ? 'var(--accent)' : 'var(--staff)', 'moving');
 
     const marker = L.marker(waypoints[0], { icon }).addTo(routeLayerGroup);
     marker.bindTooltip(tooltipText, { permanent: false, direction: 'top' });

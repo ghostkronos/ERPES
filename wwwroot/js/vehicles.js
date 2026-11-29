@@ -128,13 +128,15 @@ function openVehicleDetailModal(type, code) {
             </div>
         `;
 
-        // Surrounding traffic has flight data only: no operator, cargo or destination.
+        // A live cargo flight has flight data only: no load, plant or destination.
         if (!a.isCompanyFleet) {
-            catEl.innerText = 'ÇEVRE HAVA TRAFİĞİ';
-            titleEl.innerText = a.callsign;
+            catEl.innerText = 'CANLI KARGO UÇUŞU';
+            titleEl.innerText = `${a.callsign} — ${a.operatorName}`;
             const facts = [
                 ['Uçuş kodu', `${a.callsign} (${a.icao24})`],
-                ['Kayıt ülkesi', a.originCountry || '—'],
+                ['Kargo operatörü', a.operatorName || '—'],
+                ['Uçak tipi', a.aircraftType || '—'],
+                ['Kuyruk tescili', a.registration || '—'],
                 ['İrtifa', `${Number(a.altitudeMeters)} m`],
                 ['Hız / yön', `${Number(a.velocityKnots)} kn (${Number(a.heading)}°)`]
             ];
@@ -142,7 +144,7 @@ function openVehicleDetailModal(type, code) {
                 <dl class="grid grid-cols-2 gap-3 bg-zinc-950 p-3 rounded-xl border border-zinc-800">
                     ${facts.map(([label, value]) => `<div><dt class="text-xs text-zinc-400">${label}</dt><dd class="font-semibold text-white font-mono">${escapeHtml(value)}</dd></div>`).join('')}
                 </dl>
-                <p class="text-xs text-zinc-400 leading-relaxed">Açık ADS-B verisi. Bu uçuş şirket filosuna ait değildir; yük bilgisi yoktur.</p>`;
+                <p class="text-xs text-zinc-400 leading-relaxed">Açık ADS-B verisi; uçuş, çağrı kodundan kargo seferi olarak tanınır. Şirket filosuna ait değildir; yük ve rota bilgisi yoktur.</p>`;
         }
 
         focusBtn.onclick = () => {

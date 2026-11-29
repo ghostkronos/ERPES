@@ -27,12 +27,25 @@ function canOpenPage(key) {
     return needs === 'admin' ? role === 'Admin' : role !== 'Viewer';
 }
 
-function setSidebarOpen(open) {
-    document.body.classList.toggle('sidebar-open', open);
-    document.getElementById('sidebar-backdrop').classList.toggle('hidden', !open);
-    const toggle = document.getElementById('sidebar-toggle');
-    toggle.setAttribute('aria-expanded', String(open));
-    toggle.setAttribute('aria-label', open ? 'Menüyü kapat' : 'Menüyü aç');
+let revealedNavEntry = null;
+
+// The underline slides to the current menu entry.
+function moveNavIndicator() {
+    const nav = document.getElementById('app-nav');
+    const indicator = document.getElementById('nav-indicator');
+    const active = nav.querySelector('[aria-current="page"]');
+    if (!active || active.offsetWidth === 0) {
+        indicator.style.width = '0';
+        return;
+    }
+    indicator.style.left = `${active.offsetLeft + 12}px`;
+    indicator.style.width = `${active.offsetWidth - 24}px`;
+    // Narrow screens scroll the menu: bring a newly selected entry into view, once, so a later
+    // realignment never undoes the user's own scrolling.
+    if (active !== revealedNavEntry && nav.scrollWidth > nav.clientWidth) {
+        nav.scrollLeft = active.offsetLeft - (nav.clientWidth - active.offsetWidth) / 2;
+    }
+    revealedNavEntry = active;
 }
 
 // There is a single map; move it into the visible page that has a slot for it.
@@ -67,12 +80,15 @@ function applyRoute() {
     });
     document.getElementById('page-title').textContent = PAGES[key].title;
     document.title = `${PAGES[key].title} — ERPES Operasyon Kulesi`;
+    // Role-gated entries appear after the session loads, which moves the others.
+    moveNavIndicator();
 
     if (!changed) return;
 
-    setSidebarOpen(false);
     window.scrollTo(0, 0);
     placeMap(key);
+    window.requestAnimationFrame(moveMapSegment);
+    if (key === 'tesisler') animatePlantCards();
     if (key === 'kullanicilar') renderUsers();
     if (key === 'personel') populateMatcherOptions();
     if (key === 'kayitlar') refreshAuditLog();
@@ -84,17 +100,12 @@ function navigateTo(key) {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
-    document.getElementById('sidebar-toggle').addEventListener('click', () => {
-        setSidebarOpen(!document.body.classList.contains('sidebar-open'));
-    });
-    document.getElementById('sidebar-backdrop').addEventListener('click', () => setSidebarOpen(false));
-    // Also closes the drawer when the current page's link is clicked again.
-    document.getElementById('sidebar').addEventListener('click', (e) => {
-        if (e.target.closest('a')) setSidebarOpen(false);
-    });
-    document.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape') setSidebarOpen(false);
-    });
     window.addEventListener('hashchange', applyRoute);
+    const realign = () => {
+        moveNavIndicator();
+        moveMapSegment();
+    };
+    window.addEventListener('resize', realign);
+    document.fonts?.ready.then(realign);
     applyRoute();
 });

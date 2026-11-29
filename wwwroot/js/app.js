@@ -6,7 +6,7 @@ let landLayerGroup;
 let vesselLayerGroup;
 let aircraftLayerGroup;
 let trafficLayerGroup;
-let showAirTraffic = true; // surrounding (non-company) flights
+let showAirTraffic = true; // live cargo flights outside the company fleet
 let routeLayerGroup;
 
 let plantMarkers = {};
@@ -39,80 +39,57 @@ function updateUI(state) {
 
     // Keep worker cache synchronized with latest state so plant cards never render stale IDs
     if (Array.isArray(state.mobileWorkers)) {
-        workforceData = workforceData
-            ? { ...workforceData, workers: state.mobileWorkers, plants: state.plants || workforceData.plants }
-            : { workers: state.mobileWorkers, plants: state.plants || [] };
+        workforceData = { workers: state.mobileWorkers, plants: state.plants || [] };
     }
 
     // 1. Üst KPI Kartları
     const kpis = state.kpis || {};
-    const otifEl = document.getElementById('kpi-otif');
-    const ttsEl = document.getElementById('kpi-tts');
-    const varEl = document.getElementById('kpi-variance');
-    const savEl = document.getElementById('kpi-savings');
-    const costEl = document.getElementById('kpi-cost');
+    const oneDecimal = (n) => n.toLocaleString('tr-TR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+    animateNumber(document.getElementById('kpi-otif'), kpis.otifPercent ?? 100, n => `%${oneDecimal(n)}`);
+    animateNumber(document.getElementById('kpi-tts'), kpis.averageTimeToSurviveDays ?? 0, n => `${oneDecimal(n)} gün`);
+    animateNumber(document.getElementById('kpi-variance'), kpis.multiPlantWorkloadVariance ?? 0, n => `%${oneDecimal(n)}`);
+    animateNumber(document.getElementById('kpi-savings'), kpis.totalAvoidedPenaltyEur ?? 0, n => formatEur(Math.round(n)));
+    document.getElementById('kpi-cost').textContent = `Acil operasyon maliyeti: ${formatEur(kpis.totalEmergencyLogisticsCostEur)}`;
 
-    if (otifEl) otifEl.innerText = `%${Number(kpis.otifPercent ?? 100).toFixed(1)}`;
-    if (ttsEl) ttsEl.innerText = `${Number(kpis.averageTimeToSurviveDays ?? 2.0).toFixed(1)} Gün`;
-    if (varEl) varEl.innerText = `%${Number(kpis.multiPlantWorkloadVariance ?? 44.5).toFixed(1)}`;
-    if (savEl) savEl.innerText = `€${Number(kpis.totalAvoidedPenaltyEur ?? 0).toLocaleString('tr-TR')}`;
-    if (costEl) costEl.innerText = `Acil operasyon maliyeti: ${formatEur(kpis.totalEmergencyLogisticsCostEur)}`;
-
+    const otifValue = Number(kpis.otifPercent ?? 100);
+    const total = Number(state.disruptionCount ?? 0);
+    document.getElementById('kpi-otif-detail').textContent = total === 0
+        ? 'Kayıtlı aksama yok'
+        : `Karşılanan aksama: ${Number(state.coveredDisruptionCount ?? 0)} / ${total}`;
     const otifStatusEl = document.getElementById('kpi-otif-status');
-    if (otifStatusEl) {
-        const otifVal = Number(kpis.otifPercent ?? 100);
-        const total = Number(state.disruptionCount ?? 0);
-        document.getElementById('kpi-otif-detail').innerText = total === 0
-            ? 'Kayıtlı aksama yok'
-            : `Karşılanan aksama: ${Number(state.coveredDisruptionCount ?? 0)} / ${total}`;
-        otifStatusEl.innerHTML = otifVal >= 95
-            ? '<i class="fa-solid fa-arrow-trend-up mr-1"></i>Optimal'
-            : '<i class="fa-solid fa-triangle-exclamation mr-1"></i>Hedef Altı';
-        otifStatusEl.className = otifVal >= 95 ? 'text-emerald-400 font-medium whitespace-nowrap' : 'text-rose-400 font-medium whitespace-nowrap';
-    }
+    otifStatusEl.textContent = otifValue >= 95 ? 'Hedefte · %95' : 'Hedef altı · %95';
+    otifStatusEl.className = otifValue >= 95 ? 'text-emerald-400 whitespace-nowrap' : 'text-rose-400 whitespace-nowrap';
 
     // Update dynamic TTS subtitle from most critical inventory item
     const allItems = (state.plants || []).flatMap(p => (p.inventoryItems || []).map(i => ({ plant: p, item: i })));
     if (allItems.length > 0) {
         allItems.sort((a, b) => (a.item.timeToSurviveDays ?? 99) - (b.item.timeToSurviveDays ?? 99));
         const lowest = allItems[0];
-        const ttsMatEl = document.getElementById('kpi-tts-material');
-        const ttsConsEl = document.getElementById('kpi-tts-consumption');
-        if (ttsMatEl) ttsMatEl.innerText = `${lowest.plant.city} — ${lowest.item.materialName}`;
-        if (ttsConsEl) ttsConsEl.innerText = `${lowest.item.dailyConsumptionRate} ${lowest.item.unit}/Gün`;
+        document.getElementById('kpi-tts-material').textContent = `${lowest.plant.city} — ${lowest.item.materialName}`;
+        document.getElementById('kpi-tts-consumption').textContent = `${lowest.item.dailyConsumptionRate} ${lowest.item.unit}/gün`;
     }
 
     // Plant counts follow the data, never a fixed number
     const plantCount = (state.plants || []).length;
-    const plantCountEl = document.getElementById('plant-count');
-    const varCountEl = document.getElementById('kpi-variance-count');
-    if (plantCountEl) plantCountEl.innerText = plantCount;
-    if (varCountEl) varCountEl.innerText = `${plantCount} Tesis`;
+    document.getElementById('plant-count').textContent = plantCount;
+    document.getElementById('kpi-variance-count').textContent = `${plantCount} Tesis`;
 
     // Update dynamic plant load breakdown
     const varBreakEl = document.getElementById('kpi-variance-breakdown');
-    if (varBreakEl && Array.isArray(state.plants) && state.plants.length > 0) {
-        varBreakEl.innerText = state.plants
-            .map(p => `${(p.city || p.name).split(' ')[0]} (%${Number(p.activeCapacityPercent).toFixed(1)})`)
-            .join(' — ');
+    if (Array.isArray(state.plants) && state.plants.length > 0) {
+        varBreakEl.textContent = state.plants
+            .map(p => `${(p.city || p.name).split(' ')[0]} %${Number(p.activeCapacityPercent).toFixed(0)}`)
+            .join(' · ');
     }
+    renderKpiMeters(state);
 
     const crisisEl = document.getElementById('crisis-counter');
-    if (crisisEl) {
-        const count = Number(kpis.activeCrisisCount ?? 0);
-        const breachCount = getThresholdBreaches(state.plants).length;
-        const baseClass = 'px-2.5 py-1 text-xs font-semibold rounded-md border';
-        if (count > 0) {
-            crisisEl.innerHTML = `<i class="fa-solid fa-triangle-exclamation mr-1"></i>${count} AKTİF RİSK`;
-            crisisEl.className = `${baseClass} bg-rose-500/15 border-rose-500/35 text-rose-300 animate-pulse`;
-        } else if (breachCount > 0) {
-            crisisEl.innerHTML = `<i class="fa-solid fa-circle-exclamation mr-1"></i>${breachCount} EŞİK UYARISI`;
-            crisisEl.className = `${baseClass} bg-amber-500/15 border-amber-500/35 text-amber-300`;
-        } else {
-            crisisEl.innerHTML = `<i class="fa-solid fa-circle-check mr-1"></i>OPERASYON STABİL`;
-            crisisEl.className = `${baseClass} bg-emerald-500/10 border-emerald-500/25 text-emerald-400`;
-        }
-    }
+    const count = Number(kpis.activeCrisisCount ?? 0);
+    const breachCount = getThresholdBreaches(state.plants).length;
+    crisisEl.dataset.tone = count > 0 ? 'bad' : breachCount > 0 ? 'warn' : 'ok';
+    crisisEl.textContent = count > 0
+        ? `${count} aktif risk`
+        : breachCount > 0 ? `${breachCount} eşik uyarısı` : 'Operasyon stabil';
 
     // 2. Harita Katmanları
     if (isMapVisible()) {
@@ -168,6 +145,7 @@ async function fetchRadar() {
             const radar = await res.json();
             currentRadar = radar;
             renderRadarOnMap(radar);
+            renderCargoFlights(radar);
 
             const landCountEl = document.getElementById('live-land-count');
             const flightCountEl = document.getElementById('live-flight-count');
@@ -178,11 +156,14 @@ async function fetchRadar() {
             const companyFlights = (radar.aircraft || []).filter(a => a.isCompanyFleet);
             if (flightCountEl) flightCountEl.innerText = companyFlights.length;
             document.getElementById('live-traffic-count').innerText = (radar.aircraft || []).length - companyFlights.length;
+            document.getElementById('flight-source').textContent = radar.flightDataSource || '';
             if (vesselCountEl) vesselCountEl.innerText = (radar.vessels || []).length;
             if (sourceBadgeEl) {
                 const totalVehicles = (radar.landVehicles || []).length + companyFlights.length + (radar.vessels || []).length;
                 sourceBadgeEl.innerText = `Şirket filosu: ${totalVehicles} araç`;
             }
+            // New counts change the width of the filter buttons.
+            moveMapSegment();
 
             if (currentState && currentState.plants) {
                 renderPlantCards(currentState.plants);
@@ -194,23 +175,8 @@ async function fetchRadar() {
 }
 
 function setLiveStreamStatus(status, label) {
-    const statusEl = document.getElementById('live-stream-badge');
-    const dotEl = document.getElementById('live-stream-dot');
-    if (statusEl) {
-        statusEl.innerText = label;
-        statusEl.className = status === 'connected'
-            ? 'text-emerald-400 text-[13px] font-semibold'
-            : status === 'reconnecting'
-            ? 'text-amber-300 text-[13px] font-semibold'
-            : 'text-rose-400 text-[13px] font-semibold';
-    }
-    if (dotEl) {
-        dotEl.className = status === 'connected'
-            ? 'w-2 h-2 rounded-full bg-emerald-400 animate-ping'
-            : status === 'reconnecting'
-            ? 'w-2 h-2 rounded-full bg-amber-400 animate-pulse'
-            : 'w-2 h-2 rounded-full bg-rose-500';
-    }
+    document.getElementById('live-stream').dataset.status = status;
+    document.getElementById('live-stream-badge').textContent = label;
 }
 
 function setupLiveStream() {
@@ -226,7 +192,6 @@ function setupLiveStream() {
     connection.on('ReceiveStateUpdate', (state) => {
         updateUI(state);
         fetchRadar();
-        fetchWorkforceOverview();
     });
 
     connection.on('ReceiveTelemetryAlert', (alert) => {
@@ -255,7 +220,6 @@ function setupLiveStream() {
         setLiveStreamStatus('connected', 'Canlı Veri Akışı Aktif');
         fetchState();
         fetchRadar();
-        fetchWorkforceOverview();
     });
 
     connection.onclose(() => {
@@ -267,7 +231,6 @@ function setupLiveStream() {
                         setLiveStreamStatus('connected', 'Canlı Veri Akışı Aktif');
                         fetchState();
                         fetchRadar();
-                        fetchWorkforceOverview();
                     })
                     .catch(err => console.error('Live reconnect error:', err));
             }
@@ -286,13 +249,15 @@ document.addEventListener('DOMContentLoaded', () => {
     initMap();
     setupLiveStream();
     fetchState();
-    fetchWorkforceOverview();
     fetchRadar();
 
     // Her 10 saniyede bir canlı filo konumlarını yenile
     setInterval(fetchRadar, 10000);
 
     // Canlı Saat
+    // Marker colours differ between themes.
+    window.addEventListener('themechange', () => applyMapBase());
+
     const updateClock = () => {
         const el = document.getElementById('live-clock');
         if (el) el.innerText = new Date().toLocaleTimeString('tr-TR');

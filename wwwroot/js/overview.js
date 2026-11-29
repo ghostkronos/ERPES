@@ -1,4 +1,4 @@
-// Overview page summaries and the pending-recommendation badge.
+// Overview page: headline, indicators, plant and cargo flight lists, pending-recommendation badge.
 // Uses currentState (app.js), escapeHtml (core.js) and getThresholdBreaches (plants.js).
 
 // One recommendation per proposed shipment, plus one per target plant with proposed workers.
@@ -8,46 +8,117 @@ function countPendingRecommendations(state) {
     return shipments + crews;
 }
 
+// Plants with an open alert or a value past its threshold.
+function plantsNeedingAttention(plants) {
+    return (plants || []).filter(p => p.status !== 'Normal' || getThresholdBreaches([p]).length > 0);
+}
+
+function renderHeadline(state, pending) {
+    const troubled = plantsNeedingAttention(state.plants);
+    const breaches = getThresholdBreaches(state.plants);
+    const openAlert = (state.activeAlerts || []).find(a => !a.isResolved);
+
+    const title = troubled.length === 1 ? 'Bir tesis dikkatinizi istiyor.'
+        : troubled.length > 1 ? `${troubled.length} tesis dikkatinizi istiyor.`
+        : pending > 0 ? `${pending} öneri kararınızı bekliyor.`
+        : 'Operasyon yolunda.';
+    const extra = breaches.length > 2 ? ` (+${breaches.length - 2} uyarı daha)` : '';
+    const lead = breaches.length > 0 ? `${breaches.slice(0, 2).join(' · ')}${extra}`
+        : openAlert ? cleanTitle(openAlert.title)
+        : 'Tüm tesisler ve tedarik hatları dengede.';
+
+    document.getElementById('hero-date').textContent =
+        new Date().toLocaleDateString('tr-TR', { weekday: 'long', day: 'numeric', month: 'long' });
+    document.getElementById('hero-title').textContent = title;
+    document.getElementById('hero-lead').textContent = lead;
+    document.getElementById('hero-action').classList.toggle('hidden', pending === 0 && troubled.length === 0);
+    document.getElementById('hero-action-label').textContent = pending > 0 ? 'Öneriyi incele' : 'Durumu incele';
+}
+
+// Small visuals under the indicators, each drawn from the same data as its number.
+function renderKpiMeters(state) {
+    const kpis = state.kpis || {};
+    const set = (id, percent, colour) => {
+        const bar = document.getElementById(id);
+        bar.style.setProperty('--w', `${Math.max(0, Math.min(100, percent))}%`);
+        if (colour) bar.style.setProperty('--c', colour);
+    };
+
+    const otif = Number(kpis.otifPercent ?? 100);
+    set('kpi-otif-bar', otif, otif >= 95 ? 'var(--ok)' : 'var(--bad)');
+
+    const days = Number(kpis.averageTimeToSurviveDays ?? 0);
+    const short = days < CRITICAL_STOCK_DAYS;
+    // The bar is full at three times the critical threshold.
+    set('kpi-tts-bar', days / (CRITICAL_STOCK_DAYS * 3) * 100, short ? 'var(--warn)' : 'var(--ok)');
+    document.getElementById('kpi-tts').style.color = short ? 'var(--warn)' : '';
+
+    document.getElementById('kpi-variance-bars').innerHTML = (state.plants || []).map(p => {
+        const load = Number(p.activeCapacityPercent);
+        const colour = load > MAX_LINE_LOAD_PERCENT ? 'var(--bad)' : 'var(--accent)';
+        return `<span title="${escapeHtml(p.city)} %${load.toFixed(1)}"><i style="--w:${Math.min(100, load)}%;--c:${colour}"></i></span>`;
+    }).join('');
+
+    const saved = Number(kpis.totalAvoidedPenaltyEur ?? 0);
+    const cost = Number(kpis.totalEmergencyLogisticsCostEur ?? 0);
+    set('kpi-savings-bar', saved + cost > 0 ? saved / (saved + cost) * 100 : 0);
+}
+
 function renderOverview(state) {
     const pending = countPendingRecommendations(state);
 
     const badge = document.getElementById('nav-pending-badge');
     badge.textContent = pending;
     badge.classList.toggle('hidden', pending === 0);
+    // The badge changes the width of its menu entry.
+    moveNavIndicator();
+
+    renderHeadline(state, pending);
 
     const stats = [
-        { label: 'Aktif risk', value: Number(state.kpis?.activeCrisisCount ?? 0), tone: 'text-rose-400' },
-        { label: 'Onay bekleyen', value: pending, tone: 'text-sky-400' },
-        { label: 'Eşik uyarısı', value: getThresholdBreaches(state.plants).length, tone: 'text-amber-400' }
+        { label: 'Aktif risk', value: Number(state.kpis?.activeCrisisCount ?? 0), colour: 'var(--bad)' },
+        { label: 'Onay bekleyen', value: pending, colour: 'var(--accent)' },
+        { label: 'Eşik uyarısı', value: getThresholdBreaches(state.plants).length, colour: 'var(--warn)' }
     ];
     document.getElementById('overview-status').innerHTML = stats.map(s => `
-        <a href="#/kriz" class="rounded-lg bg-zinc-900/80 border border-white/[0.06] hover:border-white/[0.18] p-2.5 text-center">
-            <span class="block text-xl font-semibold font-mono tabular-nums ${s.value > 0 ? s.tone : 'text-zinc-400'}">${s.value}</span>
-            <span class="block text-xs text-zinc-400 mt-0.5">${s.label}</span>
-        </a>`).join('');
+        <a href="#/kriz"><b style="${s.value > 0 ? `--c:${s.colour}` : ''}">${s.value}</b> ${s.label}</a>`).join('');
 
-    const statusStyles = {
-        Critical: ['KRİTİK RİSK', 'bg-rose-500/15 text-rose-300 border-rose-500/30'],
-        Warning: ['UYARI', 'bg-amber-500/15 text-amber-300 border-amber-500/30'],
-        Normal: ['DENGELİ', 'bg-emerald-500/10 text-emerald-400 border-emerald-500/25']
-    };
+    const statusLabels = { Critical: 'Kritik risk', Warning: 'Uyarı', Normal: 'Dengeli' };
     document.getElementById('overview-plants').innerHTML = (state.plants || []).map(plant => {
-        const [label, style] = statusStyles[plant.status] || statusStyles.Normal;
         const load = Number(plant.activeCapacityPercent);
-        const bar = load > MAX_LINE_LOAD_PERCENT ? 'bg-rose-500' : load > 85 ? 'bg-amber-400' : 'bg-sky-400';
+        const colour = load > MAX_LINE_LOAD_PERCENT ? 'var(--bad)' : load > 85 ? 'var(--warn)' : 'var(--accent)';
         return `
-            <a href="#/tesisler" class="block rounded-lg bg-zinc-900/80 border border-white/[0.06] hover:border-white/[0.18] p-2.5">
-                <span class="flex items-center justify-between gap-2">
-                    <span class="text-[13px] font-medium text-zinc-100 truncate">${escapeHtml(plant.city)}</span>
-                    <span class="px-2 py-0.5 rounded-md text-[11px] font-semibold border whitespace-nowrap ${style}">${label}</span>
+            <a href="#/tesisler" class="row">
+                <span class="min-w-0 truncate">${escapeHtml(plant.city)}
+                    <span class="sub">· ${statusLabels[plant.status] || statusLabels.Normal} · Kadro ${Number(plant.currentWorkerCount)}/${Number(plant.requiredWorkerCount)}</span>
                 </span>
-                <span class="flex justify-between text-xs text-zinc-400 mt-1.5">
-                    <span>Hat yükü %${load.toFixed(1)}</span>
-                    <span>Kadro ${Number(plant.currentWorkerCount)}/${Number(plant.requiredWorkerCount)}</span>
-                </span>
-                <span class="block w-full h-1 bg-zinc-800 rounded-full overflow-hidden mt-1">
-                    <span class="block h-full ${bar}" style="width: ${Math.min(100, load)}%"></span>
-                </span>
+                <span class="tabular-nums" style="${load > MAX_LINE_LOAD_PERCENT ? 'color:var(--bad)' : ''}">%${load.toLocaleString('tr-TR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}</span>
+                <span class="meter"><i style="--w:${Math.min(100, load)}%;--c:${colour}"></i></span>
             </a>`;
     }).join('');
+}
+
+// Live cargo flights from the radar feed; company flights are listed with their plants.
+let cargoListHtml = '';
+
+function renderCargoFlights(radar) {
+    const list = document.getElementById('overview-flights');
+    const flights = (radar.aircraft || []).filter(a => !a.isCompanyFleet).slice(0, 5);
+    const html = flights.length === 0
+        ? `<div class="px-5 pb-5 text-[13px] muted">${escapeHtml(radar.flightDataSource || 'Şu an kargo uçuşu görünmüyor.')}</div>`
+        : flights.map(a => {
+            const altitude = Number(a.altitudeMeters) > 0 ? `${Number(a.altitudeMeters).toLocaleString('tr-TR')} m` : '—';
+            const type = a.aircraftType ? ` · ${a.aircraftType}` : '';
+            return `
+                <button type="button" class="row flight" onclick="openVehicleDetailModal('air', ${escapeAttrArg(a.callsign)})">
+                    <span class="font-mono text-xs">${escapeHtml(a.callsign)}</span>
+                    <span class="sub truncate">${escapeHtml(`${a.operatorName || ''}${type}`)}</span>
+                    <span class="font-mono text-xs tabular-nums">${altitude}</span>
+                </button>`;
+        }).join('');
+    if (html === cargoListHtml) return;
+    cargoListHtml = html;
+    const focused = list.contains(document.activeElement) ? document.activeElement.getAttribute('onclick') : null;
+    list.innerHTML = html;
+    findByHandler(focused, list)?.focus({ preventScroll: true });
 }

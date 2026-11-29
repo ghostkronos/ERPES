@@ -686,39 +686,62 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
         await _hubContext.Clients.All.SendAsync("ReceiveStateUpdate", state);
     }
 
+    /// <summary>
+    /// Read-only snapshot with as few round trips as possible. Related records are attached as flat
+    /// references, so the payload stays small however many orders and workers point at each other.
+    /// </summary>
     public async Task<DashboardStateDto> GetDashboardStateAsync()
     {
-        var kpis = await _dbContext.OperationalKpis.FirstOrDefaultAsync() ?? new OperationalKpi();
-        var plants = await _dbContext.Plants
+        var kpis = await _dbContext.OperationalKpis.AsNoTracking().FirstOrDefaultAsync() ?? new OperationalKpi();
+        var plants = await _dbContext.Plants.AsNoTracking()
             .Include(p => p.InventoryItems)
-            .Include(p => p.CurrentWorkers)
+            .OrderBy(p => p.Id)
             .ToListAsync();
-
-        var alerts = await _dbContext.ExternalTelemetryAlerts
-            .OrderByDescending(a => a.CreatedAt)
-            .Take(15)
-            .ToListAsync();
-
-        // Every order still awaiting a decision, plus the most recent decided ones.
-        var materialTransfers = await LatestWithOpenAsync(_dbContext.MaterialTransferOrders
-            .Include(m => m.FromPlant)
-            .Include(m => m.ToPlant)
-            .OrderByDescending(m => m.CreatedAt), m => m.Status == "Proposed", 10);
-
-        var workerTransfers = await LatestWithOpenAsync(_dbContext.WorkerTransferOrders
-            .Include(w => w.Worker)
-            .Include(w => w.FromPlant)
-            .Include(w => w.ToPlant)
-            .OrderByDescending(w => w.CreatedAt), w => w.Status == "Proposed", 15);
-
-        var allWorkers = await _dbContext.Workers
-            .Include(w => w.CurrentPlant)
-            .Include(w => w.HomePlant)
+        var workers = await _dbContext.Workers.AsNoTracking()
             .OrderByDescending(w => w.IsMobilityAccepted)
             .ThenByDescending(w => w.SkillScore)
             .ToListAsync();
 
-        var coverage = await KpiCalculator.CoverageAsync(_dbContext);
+        var alerts = await _dbContext.ExternalTelemetryAlerts.AsNoTracking()
+            .OrderByDescending(a => a.CreatedAt)
+            .Take(15)
+            .ToListAsync();
+        var disruptionAlerts = await _dbContext.ExternalTelemetryAlerts.AsNoTracking()
+            .Where(a => a.AssociatedMaterialTransferOrderId != null || a.AssociatedWorkerTransferOrderId != null)
+            .ToListAsync();
+
+        // Read in full once: the delivery KPI needs every order anyway.
+        var materialOrders = await _dbContext.MaterialTransferOrders.AsNoTracking()
+            .OrderByDescending(m => m.CreatedAt)
+            .ToListAsync();
+        var workerOrders = await _dbContext.WorkerTransferOrders.AsNoTracking()
+            .OrderByDescending(w => w.CreatedAt)
+            .ToListAsync();
+        var coverage = KpiCalculator.Coverage(disruptionAlerts, materialOrders, workerOrders);
+
+        var plantRefs = plants.ToDictionary(p => p.Id, ReferenceTo);
+        foreach (var worker in workers)
+        {
+            worker.CurrentPlant = plantRefs.GetValueOrDefault(worker.CurrentPlantId);
+            worker.HomePlant = plantRefs.GetValueOrDefault(worker.HomePlantId);
+        }
+
+        // Every order still awaiting a decision, plus the most recent decided ones.
+        var materialTransfers = LatestWithOpen(materialOrders, m => m.Status == "Proposed", 10);
+        foreach (var order in materialTransfers)
+        {
+            order.FromPlant = plantRefs.GetValueOrDefault(order.FromPlantId);
+            order.ToPlant = plantRefs.GetValueOrDefault(order.ToPlantId);
+        }
+
+        var workersById = workers.ToDictionary(w => w.Id);
+        var workerTransfers = LatestWithOpen(workerOrders, w => w.Status == "Proposed", 15);
+        foreach (var order in workerTransfers)
+        {
+            order.Worker = workersById.GetValueOrDefault(order.WorkerId);
+            order.FromPlant = plantRefs.GetValueOrDefault(order.FromPlantId);
+            order.ToPlant = plantRefs.GetValueOrDefault(order.ToPlantId);
+        }
 
         return new DashboardStateDto
         {
@@ -729,18 +752,27 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
             ActiveAlerts = alerts,
             MaterialTransfers = materialTransfers,
             WorkerTransfers = workerTransfers,
-            MobileWorkers = allWorkers
+            MobileWorkers = workers
         };
     }
 
-    private static async Task<List<T>> LatestWithOpenAsync<T>(
-        IQueryable<T> newestFirst, System.Linq.Expressions.Expression<Func<T, bool>> isOpen, int recent)
-        where T : class
+    // A plant without its stock and staff lists.
+    private static Plant ReferenceTo(Plant plant) => new()
     {
-        var open = await newestFirst.Where(isOpen).ToListAsync();
-        var latest = await newestFirst.Take(recent).ToListAsync();
-        return latest.Concat(open.Where(o => !latest.Contains(o))).ToList();
-    }
+        Id = plant.Id,
+        Name = plant.Name,
+        Code = plant.Code,
+        City = plant.City,
+        Latitude = plant.Latitude,
+        Longitude = plant.Longitude,
+        ActiveCapacityPercent = plant.ActiveCapacityPercent,
+        RequiredWorkerCount = plant.RequiredWorkerCount,
+        CurrentWorkerCount = plant.CurrentWorkerCount,
+        Status = plant.Status
+    };
+
+    private static List<T> LatestWithOpen<T>(List<T> newestFirst, Func<T, bool> isOpen, int recent) =>
+        newestFirst.Where((order, index) => index < recent || isOpen(order)).ToList();
 
     public async Task ResetStateAsync(Actor actor)
     {
