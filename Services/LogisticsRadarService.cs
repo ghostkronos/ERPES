@@ -17,11 +17,21 @@ public class LogisticsRadarService
     private static DateTime _lastOpenSkyFetch = DateTime.MinValue;
     private static string _flightSourceStatus = "Canlı Hava Kargo Radarı Aktif";
 
+    private readonly bool _liveAircraftEnabled;
+    private readonly string _openSkyUrl;
+    private readonly string _adsbUrl;
+
     public LogisticsRadarService(
         HttpClient httpClient,
         IServiceScopeFactory scopeFactory,
-        ILogger<LogisticsRadarService> logger)
+        ILogger<LogisticsRadarService> logger,
+        IConfiguration configuration)
     {
+        // Set Radar:LiveAircraft=false to run without calling public flight feeds.
+        _liveAircraftEnabled = configuration.GetValue("Radar:LiveAircraft", true);
+        _openSkyUrl = configuration["Radar:OpenSkyUrl"]
+            ?? "https://opensky-network.org/api/states/all?lamin=38.0&lomin=26.0&lamax=41.5&lomax=30.8";
+        _adsbUrl = configuration["Radar:AdsbUrl"] ?? "https://api.adsb.lol/v2/point/39.75/28.25/200";
         _httpClient = httpClient;
         _scopeFactory = scopeFactory;
         _logger = logger;
@@ -93,7 +103,8 @@ public class LogisticsRadarService
         await _cacheLock.WaitAsync();
         try
         {
-            if ((DateTime.UtcNow - _lastOpenSkyFetch).TotalSeconds > 15 || _cachedAircraft.Count == 0)
+            if (_liveAircraftEnabled &&
+                ((DateTime.UtcNow - _lastOpenSkyFetch).TotalSeconds > 15 || _cachedAircraft.Count == 0))
             {
                 var liveList = await TryFetchOpenSkyAsync();
                 if (liveList.Count == 0)
@@ -105,7 +116,7 @@ public class LogisticsRadarService
                 {
                     _cachedAircraft = liveList;
                     _lastOpenSkyFetch = DateTime.UtcNow;
-                    _flightSourceStatus = $"Canlı Hava Kargo Radarı ({liveList.Count + 3} Uçak)";
+                    _flightSourceStatus = $"Canlı hava trafiği ({liveList.Count} uçak)";
                 }
                 else
                 {
@@ -156,7 +167,8 @@ public class LogisticsRadarService
             PilotOrOperator = "Turkish Cargo — Kpt. S. Karahan",
             Eta = hasTkCargoCrisis ? $"+{tkDelay} Saat Rötarlı (Hava Muhalefeti)" : "Zamanında (1 Saat 20 Dk)",
             Status = hasTkCargoCrisis ? "Critical" : "OnTime",
-            IsLiveAdsb = true
+            IsLiveAdsb = false,
+            IsCompanyFleet = true
         });
 
         // 2. Dedicated Cargo Flight for Plant B (Bursa) / Plant C (İzmir) — moving SE toward Bursa
@@ -179,7 +191,8 @@ public class LogisticsRadarService
             PilotOrOperator = "European Air Transport — Kpt. M. Weber",
             Eta = hasDhlCargoCrisis ? $"+{dhlDelay} Saat Rötarlı (Slot Kısıtı)" : "Zamanında (45 Dk Kaldı)",
             Status = hasDhlCargoCrisis ? "Critical" : "OnTime",
-            IsLiveAdsb = true
+            IsLiveAdsb = false,
+            IsCompanyFleet = true
         });
 
         // 3. Dedicated Cargo Flight for Plant A (Kocaeli) via Sabiha Gökçen — aligned with simulation payload
@@ -202,7 +215,8 @@ public class LogisticsRadarService
             PilotOrOperator = "MNG Hava Kargo — Kpt. E. Aydın",
             Eta = hasMngCargoCrisis ? $"+{mngDelay} Saat Rötarlı (Teknik Bakım)" : "Zamanında (30 Dk Kaldı)",
             Status = hasMngCargoCrisis ? "Critical" : "OnTime",
-            IsLiveAdsb = true
+            IsLiveAdsb = false,
+            IsCompanyFleet = true
         });
 
         result.AddRange(cachedSnapshot);
@@ -219,16 +233,7 @@ public class LogisticsRadarService
         double velocityKnots,
         double heading)
     {
-        string assignedPlantCode = lat < 39.2
-            ? "PLANT-C"
-            : (lat < 40.45 ? "PLANT-B" : "PLANT-A");
-
-        string assignedPlantName = assignedPlantCode == "PLANT-C"
-            ? "Tesis C — İzmir Sensör & Elektronik"
-            : (assignedPlantCode == "PLANT-B"
-                ? "Tesis B — Bursa Güç Aktarma & Bileşen"
-                : "Tesis A — Kocaeli Otomotiv Montaj");
-
+        // Public ADS-B data carries no cargo, plant or crew information: never invent it.
         return new AircraftPositionDto
         {
             Icao24 = icao,
@@ -239,16 +244,17 @@ public class LogisticsRadarService
             AltitudeMeters = Math.Round(altMeters, 0),
             VelocityKnots = Math.Round(velocityKnots, 0),
             Heading = Math.Round(heading, 0),
-            CargoType = "Endüstriyel Yedek Parça & Hava Kargo",
-            Route = $"{country} ➔ Marmara / Ege Hava Koridoru",
-            OriginAirport = $"{country} Uluslararası Hub",
-            DestinationAirport = assignedPlantCode == "PLANT-C" ? "İzmir Adnan Menderes (ADB)" : "Sabiha Gökçen (SAW)",
-            TargetPlantCode = assignedPlantCode,
-            TargetPlantName = assignedPlantName,
-            PilotOrOperator = "Hava Kargo Operasyon Filosu",
-            Eta = "Zamanında (Uçuşta)",
+            CargoType = string.Empty,
+            Route = string.Empty,
+            OriginAirport = string.Empty,
+            DestinationAirport = string.Empty,
+            TargetPlantCode = string.Empty,
+            TargetPlantName = string.Empty,
+            PilotOrOperator = string.Empty,
+            Eta = "Uçuşta",
             Status = "OnTime",
-            IsLiveAdsb = true
+            IsLiveAdsb = true,
+            IsCompanyFleet = false
         };
     }
 
@@ -257,8 +263,7 @@ public class LogisticsRadarService
         var liveList = new List<AircraftPositionDto>();
         try
         {
-            const string url = "https://opensky-network.org/api/states/all?lamin=38.0&lomin=26.0&lamax=41.5&lomax=30.8";
-            var response = await _httpClient.GetAsync(url);
+            var response = await _httpClient.GetAsync(_openSkyUrl);
             if (!response.IsSuccessStatusCode)
             {
                 _logger.LogWarning("OpenSky returned HTTP {Status}; falling back to ADSB.lol.", (int)response.StatusCode);
@@ -276,7 +281,7 @@ public class LogisticsRadarService
 
                 string icao = state[0].GetString() ?? "N/A";
                 string callsign = (state[1].GetString() ?? "").Trim();
-                string country = state[2].GetString() ?? "Türkiye";
+                string country = state[2].GetString() ?? string.Empty;
                 double? lon = state[5].ValueKind == JsonValueKind.Number ? state[5].GetDouble() : null;
                 double? lat = state[6].ValueKind == JsonValueKind.Number ? state[6].GetDouble() : null;
                 double alt = state[7].ValueKind == JsonValueKind.Number ? state[7].GetDouble() : 3500;
@@ -301,8 +306,7 @@ public class LogisticsRadarService
         var liveList = new List<AircraftPositionDto>();
         try
         {
-            const string url = "https://api.adsb.lol/v2/point/39.75/28.25/200";
-            var response = await _httpClient.GetAsync(url);
+            var response = await _httpClient.GetAsync(_adsbUrl);
             if (!response.IsSuccessStatusCode)
             {
                 _logger.LogWarning("ADSB.lol returned HTTP {Status}.", (int)response.StatusCode);
@@ -342,7 +346,8 @@ public class LogisticsRadarService
                     ? trkEl.GetDouble()
                     : 90;
 
-                liveList.Add(CreateLiveAircraftDto(icao, callsign, "Türkiye", lat, lon, altMeters, speedKnots, heading));
+                // ADSB.lol reports no country of registration.
+                liveList.Add(CreateLiveAircraftDto(icao, callsign, string.Empty, lat, lon, altMeters, speedKnots, heading));
             }
         }
         catch (Exception ex)
