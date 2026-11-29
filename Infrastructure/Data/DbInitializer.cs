@@ -8,6 +8,7 @@ public static class DbInitializer
     public static void Initialize(ApplicationDbContext context)
     {
         context.Database.EnsureCreated();
+        EnsureUserTable(context);
 
         if (context.Plants.Any())
         {
@@ -15,6 +16,47 @@ public static class DbInitializer
         }
 
         SeedBaselineData(context);
+    }
+
+    // EnsureCreated() never adds tables to an existing database.
+    private static void EnsureUserTable(ApplicationDbContext context)
+    {
+        if (context.Database.IsSqlite())
+        {
+            // Local zero-config databases are upgraded in place; no data is touched.
+            context.Database.ExecuteSqlRaw("""
+                CREATE TABLE IF NOT EXISTS "AppUsers" (
+                    "Id" INTEGER NOT NULL CONSTRAINT "PK_AppUsers" PRIMARY KEY AUTOINCREMENT,
+                    "Email" TEXT NOT NULL,
+                    "FullName" TEXT NOT NULL,
+                    "PasswordHash" TEXT NOT NULL,
+                    "Role" TEXT NOT NULL,
+                    "SecurityStamp" TEXT NOT NULL,
+                    "CreatedAt" TEXT NOT NULL
+                );
+                """);
+            context.Database.ExecuteSqlRaw(
+                """CREATE UNIQUE INDEX IF NOT EXISTS "IX_AppUsers_Email" ON "AppUsers" ("Email");""");
+        }
+        else if (context.Database.IsNpgsql())
+        {
+            // The live schema is never altered here (run supabase_migration.sql). If the table exists,
+            // keep password hashes away from Supabase's public REST roles. Fails fast if it is missing.
+            context.Database.ExecuteSqlRaw("""
+                DO $$
+                BEGIN
+                    IF to_regclass('public."AppUsers"') IS NULL THEN
+                        RAISE EXCEPTION 'Table "AppUsers" is missing. Run Infrastructure/Data/supabase_migration.sql.';
+                    END IF;
+                    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+                        REVOKE ALL ON TABLE public."AppUsers" FROM anon;
+                    END IF;
+                    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+                        REVOKE ALL ON TABLE public."AppUsers" FROM authenticated;
+                    END IF;
+                END $$;
+                """);
+        }
     }
 
     private static void SeedBaselineData(ApplicationDbContext context)

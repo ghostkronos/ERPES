@@ -152,6 +152,60 @@ body {
     background: rgba(255, 255, 255, 0.24);
 }
 
+/* Role-gated controls: hidden until the session role allows them (the server enforces the same). */
+body:not([data-role="Operator"]):not([data-role="Admin"]) [data-needs="operator"],
+body:not([data-role="Admin"]) [data-needs="admin"] {
+    display: none !important;
+}
+
+body:not([data-role="Viewer"]) .viewer-note {
+    display: none;
+}
+
+/* Sign-in form controls */
+.auth-label {
+    display: block;
+    margin-bottom: 6px;
+    font-size: 13px;
+    font-weight: 500;
+    color: #d4d4d8;
+}
+
+.auth-input {
+    width: 100%;
+    background: #18181b;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 8px;
+    padding: 10px 12px;
+    font-size: 14px;
+    color: #f4f4f5;
+}
+
+.auth-input:focus {
+    outline: 2px solid #38bdf8;
+    outline-offset: 1px;
+}
+
+.auth-submit {
+    width: 100%;
+    padding: 11px 16px;
+    border-radius: 8px;
+    background: #f4f4f5;
+    color: #09090b;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.auth-submit:hover {
+    background: #ffffff;
+}
+
+.auth-submit:disabled {
+    opacity: 0.6;
+    cursor: wait;
+}
+
 /* Toast Animation */
 .toast-enter {
     animation: slideInRight 0.24s cubic-bezier(0.16, 1, 0.3, 1) forwards;

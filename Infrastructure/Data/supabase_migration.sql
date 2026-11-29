@@ -110,6 +110,30 @@ CREATE TABLE IF NOT EXISTS "OperationalKpis" (
     "UpdatedAt" TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- 8. APP USERS (GİRİŞ HESAPLARI)
+CREATE TABLE IF NOT EXISTS "AppUsers" (
+    "Id" SERIAL PRIMARY KEY,
+    "Email" VARCHAR(200) NOT NULL,
+    "FullName" VARCHAR(120) NOT NULL,
+    "PasswordHash" TEXT NOT NULL,
+    "Role" VARCHAR(32) NOT NULL DEFAULT 'Viewer',
+    "SecurityStamp" VARCHAR(64) NOT NULL,
+    "CreatedAt" TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS "IX_AppUsers_Email" ON "AppUsers" ("Email");
+
+-- Parola özetleri Supabase'in herkese açık REST API'sinden okunamasın.
+-- Uygulama tablo sahibi (postgres) olarak bağlandığı için etkilenmez.
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+        REVOKE ALL ON TABLE public."AppUsers" FROM anon;
+    END IF;
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+        REVOKE ALL ON TABLE public."AppUsers" FROM authenticated;
+    END IF;
+END $$;
+
 -- İNDEKSLER (LINQ Performans Optimizasyonu)
 CREATE INDEX IF NOT EXISTS "IX_Workers_Mobility_Skill" ON "Workers" ("IsMobilityAccepted", "Status", "RoleOrSkill", "MobilityAllowanceRate", "SkillScore" DESC);
 CREATE INDEX IF NOT EXISTS "IX_Inventory_Material_Plant" ON "InventoryItems" ("MaterialCode", "PlantId");

@@ -13,9 +13,6 @@ public class ActionApprovalDto
     [JsonPropertyName("orderId")]
     public int? OrderId { get; set; }
 
-    [JsonPropertyName("approvedBy")]
-    public string ApprovedBy { get; set; } = "Kule Operasyon Lideri";
-
     [JsonPropertyName("notes")]
     public string? Notes { get; set; }
 }

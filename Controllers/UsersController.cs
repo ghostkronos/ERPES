@@ -1,0 +1,68 @@
+using ERPES.ControlTower.Core.DTOs;
+using ERPES.ControlTower.Core.Entities;
+using ERPES.ControlTower.Infrastructure.Channels;
+using ERPES.ControlTower.Infrastructure.Data;
+using ERPES.ControlTower.Infrastructure.Security;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+
+namespace ERPES.ControlTower.Controllers;
+
+[ApiController]
+[Route("api/v1/users")]
+[Authorize(Policy = Policies.Administer)]
+public class UsersController : ControllerBase
+{
+    private readonly ApplicationDbContext _dbContext;
+    private readonly ILogger<UsersController> _logger;
+
+    private readonly IngestionChannel _ingestionChannel;
+
+    public UsersController(
+        ApplicationDbContext dbContext,
+        ILogger<UsersController> logger,
+        IngestionChannel ingestionChannel)
+    {
+        _dbContext = dbContext;
+        _logger = logger;
+        _ingestionChannel = ingestionChannel;
+    }
+
+    [HttpGet]
+    public async Task<ActionResult<List<UserDto>>> GetUsers()
+    {
+        var users = await _dbContext.AppUsers.OrderBy(u => u.Id).ToListAsync();
+        return Ok(users.Select(UserDto.From).ToList());
+    }
+
+    [HttpPut("{id:int}/role")]
+    public Task<IActionResult> ChangeRole(int id, [FromBody] ChangeRoleDto dto) =>
+        _ingestionChannel.RunExclusiveAsync(() => ApplyRoleChangeAsync(id, dto));
+
+    private async Task<IActionResult> ApplyRoleChangeAsync(int id, ChangeRoleDto dto)
+    {
+        // Re-checked inside the lock: a parallel request may have just demoted the caller.
+        var callerId = User.GetUserId();
+        if (!await _dbContext.AppUsers.AnyAsync(u => u.Id == callerId && u.Role == UserRoles.Admin))
+            return StatusCode(StatusCodes.Status403Forbidden, new { error = "Bu işlem için yetkiniz yok." });
+
+        if (!UserRoles.All.Contains(dto.Role))
+            return BadRequest(new { error = "Geçersiz rol." });
+
+        // With the caller check above, blocking self-changes keeps at least one administrator.
+        if (id == callerId)
+            return BadRequest(new { error = "Kendi rolünüzü değiştiremezsiniz." });
+
+        var user = await _dbContext.AppUsers.FindAsync(id);
+        if (user == null)
+            return NotFound(new { error = "Kullanıcı bulunamadı." });
+
+        user.Role = dto.Role;
+        await _dbContext.SaveChangesAsync();
+        _logger.LogInformation("Role changed: UserId={UserId}, Role={Role}, ChangedBy={AdminId}",
+            user.Id, user.Role, callerId);
+
+        return Ok(UserDto.From(user));
+    }
+}

@@ -17,10 +17,15 @@ public class ApplicationDbContext : DbContext
     public DbSet<MaterialTransferOrder> MaterialTransferOrders => Set<MaterialTransferOrder>();
     public DbSet<ExternalTelemetryAlert> ExternalTelemetryAlerts => Set<ExternalTelemetryAlert>();
     public DbSet<OperationalKpi> OperationalKpis => Set<OperationalKpi>();
+    public DbSet<AppUser> AppUsers => Set<AppUser>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+
+        modelBuilder.Entity<AppUser>()
+            .HasIndex(u => u.Email)
+            .IsUnique();
 
         modelBuilder.Entity<InventoryItem>()
             .HasOne(i => i.Plant)

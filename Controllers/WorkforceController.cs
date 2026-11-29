@@ -3,6 +3,8 @@ using ERPES.ControlTower.Core.Entities;
 using ERPES.ControlTower.Hubs;
 using ERPES.ControlTower.Infrastructure.Channels;
 using ERPES.ControlTower.Infrastructure.Data;
+using ERPES.ControlTower.Infrastructure.Security;
+using Microsoft.AspNetCore.Authorization;
 using ERPES.ControlTower.Services;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
@@ -86,6 +88,7 @@ public class WorkforceController : ControllerBase
     /// Ranks eligible mobile workers by minimal transfer cost & highest skill score without causing deficit at donor plant.
     /// </summary>
     [HttpPost("optimize")]
+    [Authorize(Policy = Policies.Operate)]
     public async Task<IActionResult> OptimizeWorkforceAllocation([FromBody] WorkerTransferRequestDto request)
     {
         var targetPlant = await ResolvePlantAsync(request.TargetPlantId);
@@ -158,6 +161,7 @@ public class WorkforceController : ControllerBase
     /// Direct 1-Click Worker Dispatch with strict QA enforcement of IsMobilityAccepted == true
     /// </summary>
     [HttpPost("dispatch")]
+    [Authorize(Policy = Policies.Operate)]
     public Task<IActionResult> DispatchWorker([FromBody] DirectWorkerDispatchDto dto) =>
         _ingestionChannel.RunExclusiveAsync(() => ApplyDispatchAsync(dto));
 
@@ -289,6 +293,7 @@ public class WorkforceController : ControllerBase
     }
 
     [HttpPost("recall/{orderId}")]
+    [Authorize(Policy = Policies.Operate)]
     public Task<IActionResult> RecallWorkerToHomePlant(int orderId) =>
         _ingestionChannel.RunExclusiveAsync(() => ApplyRecallAsync(orderId));
 

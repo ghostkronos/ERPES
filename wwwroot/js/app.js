@@ -771,7 +771,7 @@ function renderPlantCards(plants) {
                             <span class="font-bold text-white truncate">${escapeHtml(t.worker?.fullName || 'Uzman')}</span>
                             <span class="text-[10px] opacity-90 truncate">(${fromCity} ➔ Bu Fabrikaya Transfer Ediliyor / Görevde)</span>
                         </div>
-                        <button onclick="recallWorker(${Number(t.id)})" class="px-2 py-0.5 rounded bg-slate-900 hover:bg-slate-800 text-[10px] text-cyan-300 border border-cyan-700 shrink-0 cursor-pointer">
+                        <button data-needs="operator" onclick="recallWorker(${Number(t.id)})" class="px-2 py-0.5 rounded bg-slate-900 hover:bg-slate-800 text-[10px] text-cyan-300 border border-cyan-700 shrink-0 cursor-pointer">
                             Geri Döndür
                         </button>
                     </div>
@@ -787,7 +787,7 @@ function renderPlantCards(plants) {
                             <span class="font-bold text-white truncate">${escapeHtml(t.worker?.fullName || 'Uzman')}</span>
                             <span class="text-[10px] opacity-90 truncate">(${fromCity} ➔ Bu Fabrikaya Görevlendirme Önerildi)</span>
                         </div>
-                        <button onclick="approveWorkerTransfer(${Number(t.id)})" class="px-2 py-0.5 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-[10px] shrink-0 cursor-pointer">
+                        <button data-needs="operator" onclick="approveWorkerTransfer(${Number(t.id)})" class="px-2 py-0.5 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-[10px] shrink-0 cursor-pointer">
                             Onayla
                         </button>
                     </div>
@@ -935,7 +935,7 @@ function renderPlantCards(plants) {
                     : `<span class="text-[10px] px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400 border border-white/[0.06]">Sabit Kadro</span>`;
 
                 const dispatchBtn = isRotational && !isDispatchedAway && !isTransferredHere && !isInTransit
-                    ? `<button onclick="openDispatchModal(${Number(w.id)})"
+                    ? `<button data-needs="operator" onclick="openDispatchModal(${Number(w.id)})"
                                class="px-2.5 py-1 rounded-md bg-zinc-100 hover:bg-white text-zinc-950 font-semibold text-[10px] flex items-center gap-1 cursor-pointer shrink-0">
                             <i class="fa-solid fa-paper-plane text-[9px]"></i> Görevlendir
                        </button>`
@@ -1326,7 +1326,7 @@ function renderPrescriptiveDecisionCenter(materialTransfers, workerTransfers, al
                     <span class="text-emerald-400 font-bold">Net Tasarruf: +€${Number(netRoi).toLocaleString('tr-TR')}</span>
                 </div>
 
-                <button onclick="approveMaterialTransfer(${Number(m.id)}, ${escapeAttrArg(fromCity)}, ${escapeAttrArg(toCity)})"
+                <button data-needs="operator" onclick="approveMaterialTransfer(${Number(m.id)}, ${escapeAttrArg(fromCity)}, ${escapeAttrArg(toCity)})"
                         class="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-emerald-600 via-emerald-500 to-teal-500 hover:from-emerald-500 hover:to-teal-400 text-white font-extrabold text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow-lg shadow-emerald-950 transition-all cursor-pointer">
                     <i class="fa-solid fa-truck-fast"></i> Sevkiyatı Onayla ve Ekspres Aracı Yola Çıkar
                 </button>
@@ -1389,7 +1389,7 @@ function renderPrescriptiveDecisionCenter(materialTransfers, workerTransfers, al
                         </div>
                     </div>
 
-                    <button onclick="approveWorkerTransfer(${Number(primary.id)})"
+                    <button data-needs="operator" onclick="approveWorkerTransfer(${Number(primary.id)})"
                             class="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-amber-600 to-orange-500 hover:from-amber-500 hover:to-orange-400 text-white font-extrabold text-xs uppercase tracking-wider flex items-center justify-center gap-2 shadow-lg transition-all cursor-pointer">
                         <i class="fa-solid fa-user-check"></i> ${group.length} Uzman Personelin Görevlendirmesini Onayla
                     </button>
@@ -1463,7 +1463,7 @@ function renderPrescriptiveDecisionCenter(materialTransfers, workerTransfers, al
                 </div>
                 <h4 class="font-medium text-xs text-zinc-100">Tüm Tesisler ve Tedarik Hatları Dengede</h4>
                 <p class="text-[11px] text-zinc-400 mt-1 leading-relaxed">
-                    Sevkiyatlar planlanan takvimde ilerliyor. Kriz simülasyonu için üst çubuktaki senaryoları kullanabilirsiniz.
+                    Sevkiyatlar planlanan takvimde ilerliyor. <span data-needs="admin">Kriz simülasyonu için üst çubuktaki senaryoları kullanabilirsiniz.</span>
                 </p>
             </div>
         `;
@@ -1531,7 +1531,7 @@ function renderActiveOperationsSummary(materialTransfers, workerTransfers) {
                 </div>
                 <div>
                     ${isProp ? `
-                        <button onclick="approveMaterialTransfer(${Number(m.id)}, ${escapeAttrArg(fromCity)}, ${escapeAttrArg(toCity)})"
+                        <button data-needs="operator" onclick="approveMaterialTransfer(${Number(m.id)}, ${escapeAttrArg(fromCity)}, ${escapeAttrArg(toCity)})"
                                 class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs cursor-pointer">
                             <i class="fa-solid fa-check mr-1"></i> Onayla & Başlat
                         </button>
@@ -1570,11 +1570,11 @@ function renderActiveOperationsSummary(materialTransfers, workerTransfers) {
                 </div>
                 <div class="flex items-center gap-2">
                     ${isProp ? `
-                        <button onclick="approveWorkerTransfer(${Number(o.id)})" class="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-xs cursor-pointer">
+                        <button data-needs="operator" onclick="approveWorkerTransfer(${Number(o.id)})" class="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-xs cursor-pointer">
                             <i class="fa-solid fa-check mr-1"></i> Onayla & Görevlendir
                         </button>
                     ` : isActive ? `
-                        <button onclick="recallWorker(${Number(o.id)})" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-cyan-700 text-slate-200 border border-slate-700 font-bold text-xs cursor-pointer">
+                        <button data-needs="operator" onclick="recallWorker(${Number(o.id)})" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-cyan-700 text-slate-200 border border-slate-700 font-bold text-xs cursor-pointer">
                             <i class="fa-solid fa-rotate-left mr-1"></i> Görevi Tamamla & Ana Fabrikaya Döndür
                         </button>
                     ` : `
@@ -1610,7 +1610,7 @@ function isLiveStreamConnected() {
 // ==========================================
 async function triggerRotterdamSimulation() {
     try {
-        const res = await fetch('/api/v1/operations/simulate/rotterdam-crisis', { method: 'POST' });
+        const res = await apiFetch('/api/v1/operations/simulate/rotterdam-crisis', { method: 'POST' });
         if (res.ok) {
             const data = await res.json();
             playAlertTone('critical');
@@ -1633,7 +1633,7 @@ async function triggerRotterdamSimulation() {
 
 async function triggerAirCargoSimulation() {
     try {
-        const res = await fetch('/api/v1/operations/simulate/air-cargo-delay', { method: 'POST' });
+        const res = await apiFetch('/api/v1/operations/simulate/air-cargo-delay', { method: 'POST' });
         if (res.ok) {
             const data = await res.json();
             playAlertTone('critical');
@@ -1656,7 +1656,7 @@ async function triggerAirCargoSimulation() {
 
 async function triggerWorkforceSimulation() {
     try {
-        const res = await fetch('/api/v1/operations/simulate/workforce-bottleneck', { method: 'POST' });
+        const res = await apiFetch('/api/v1/operations/simulate/workforce-bottleneck', { method: 'POST' });
         if (res.ok) {
             const data = await res.json();
             playAlertTone('critical');
@@ -1678,7 +1678,7 @@ async function triggerWorkforceSimulation() {
 
 async function triggerRandomCrisisSimulation() {
     try {
-        const res = await fetch('/api/v1/operations/simulate/random-crisis', { method: 'POST' });
+        const res = await apiFetch('/api/v1/operations/simulate/random-crisis', { method: 'POST' });
         if (res.ok) {
             const data = await res.json();
             playAlertTone('critical');
@@ -1702,13 +1702,12 @@ async function triggerRandomCrisisSimulation() {
 
 async function approveMaterialTransfer(orderId, fromCity = '', toCity = '') {
     try {
-        const res = await fetch('/api/v1/operations/approve-action', {
+        const res = await apiFetch('/api/v1/operations/approve-action', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
                 actionType: 'MaterialTransfer',
-                orderId: orderId,
-                approvedBy: 'Kaynak Yönetim Uzmanı'
+                orderId: orderId
             })
         });
         if (res.ok) {
@@ -1742,13 +1741,12 @@ async function approveMaterialTransfer(orderId, fromCity = '', toCity = '') {
 
 async function approveWorkerTransfer(orderId) {
     try {
-        const res = await fetch('/api/v1/operations/approve-action', {
+        const res = await apiFetch('/api/v1/operations/approve-action', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
                 actionType: 'WorkerTransfer',
-                orderId: orderId,
-                approvedBy: 'Kaynak Yönetim Uzmanı'
+                orderId: orderId
             })
         });
         if (res.ok) {
@@ -1789,7 +1787,7 @@ function closeResetConfirmModal() {
 async function triggerResetSystem() {
     closeResetConfirmModal();
     try {
-        const res = await fetch('/api/v1/operations/reset', { method: 'POST' });
+        const res = await apiFetch('/api/v1/operations/reset', { method: 'POST' });
         if (res.ok) {
             playAlertTone('info');
             showToast('Operasyon Sıfırlandı', 'Tüm fabrikalar, stoklar, taşıma filosu ve personel kadroları başlangıç durumuna döndürüldü.', 'info');
@@ -1813,7 +1811,7 @@ async function triggerResetSystem() {
 // ==========================================
 async function fetchWorkforceOverview() {
     try {
-        const res = await fetch('/api/v1/workforce/overview');
+        const res = await apiFetch('/api/v1/workforce/overview');
         if (res.ok) {
             workforceData = await res.json();
             if (currentState && currentState.plants) {
@@ -1866,7 +1864,7 @@ async function runWorkforceOptimizer() {
     const durationDays = parseInt(document.getElementById('wf-opt-days')?.value || '7', 10);
 
     try {
-        const res = await fetch('/api/v1/workforce/optimize', {
+        const res = await apiFetch('/api/v1/workforce/optimize', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -1902,7 +1900,7 @@ async function runWorkforceOptimizer() {
                                 <div class="font-bold text-white">#${idx + 1} ${escapeHtml(c.worker.fullName)} <span class="text-cyan-400 font-mono">(Yetkinlik: ${Number(c.worker.skillScore)}/100)</span></div>
                                 <div class="text-[10px] text-slate-400">${escapeHtml(c.worker.currentPlant?.city || 'Bursa')} • ${escapeHtml(c.worker.roleOrSkill)} • Günlük Harcırah: €${Number(c.dailyAllowance)}</div>
                             </div>
-                            <button onclick="quickDispatchWorkerFromMatcher(${Number(c.worker.id)}, ${targetPlantId}, ${durationDays})"
+                            <button data-needs="operator" onclick="quickDispatchWorkerFromMatcher(${Number(c.worker.id)}, ${targetPlantId}, ${durationDays})"
                                     class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] shrink-0 cursor-pointer">
                                 <i class="fa-solid fa-paper-plane mr-1"></i> Görevlendir (€${Number(c.totalEstimatedCost)})
                             </button>
@@ -1980,7 +1978,7 @@ async function quickDispatchWorkerFromMatcher(workerId, toPlantId, durationDays 
 
 async function quickDispatchWorker(workerId, toPlantId, durationDays = 7, reason = 'Üretim hattı kapasite dengeleme görevlendirmesi') {
     try {
-        const res = await fetch('/api/v1/workforce/dispatch', {
+        const res = await apiFetch('/api/v1/workforce/dispatch', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -2021,7 +2019,7 @@ async function quickDispatchWorker(workerId, toPlantId, durationDays = 7, reason
 
 async function recallWorker(orderId) {
     try {
-        const res = await fetch(`/api/v1/workforce/recall/${orderId}`, { method: 'POST' });
+        const res = await apiFetch(`/api/v1/workforce/recall/${orderId}`, { method: 'POST' });
         if (res.ok) {
             playAlertTone('info');
             showToast('Görev Tamamlandı', 'Personel ana fabrikasına döndürüldü ve kadro sayıları güncellendi.', 'info');
@@ -2045,7 +2043,7 @@ async function recallWorker(orderId) {
 // ==========================================
 async function fetchState() {
     try {
-        const res = await fetch('/api/v1/operations/state');
+        const res = await apiFetch('/api/v1/operations/state');
         if (res.ok) {
             const state = await res.json();
             updateUI(state);
@@ -2057,7 +2055,7 @@ async function fetchState() {
 
 async function fetchRadar() {
     try {
-        const res = await fetch('/api/v1/operations/radar');
+        const res = await apiFetch('/api/v1/operations/radar');
         if (res.ok) {
             const radar = await res.json();
             currentRadar = radar;

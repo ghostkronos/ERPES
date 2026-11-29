@@ -1,5 +1,7 @@
 using System.Threading.Channels;
 using ERPES.ControlTower.Core.DTOs;
+using ERPES.ControlTower.Infrastructure.Security;
+using Microsoft.AspNetCore.Authorization;
 using ERPES.ControlTower.Services;
 using Microsoft.AspNetCore.Mvc;
 
@@ -41,21 +43,24 @@ public class OperationsController : ControllerBase
     }
 
     [HttpPost("approve-action")]
+    [Authorize(Policy = Policies.Operate)]
     public async Task<IActionResult> ApproveAction([FromBody] ActionApprovalDto dto)
     {
-        _logger.LogInformation("Prescriptive action approved: Type={Type}, OrderId={OrderId}, Approver={Approver}",
-            dto.ActionType, dto.OrderId, dto.ApprovedBy);
+        // The approver comes from the session; a client-supplied name is never trusted.
+        var approver = User.Identity?.Name ?? string.Empty;
+        _logger.LogInformation("Prescriptive action approved: Type={Type}, OrderId={OrderId}, UserId={UserId}",
+            dto.ActionType, dto.OrderId, User.GetUserId());
 
         if (dto.ActionType == "MaterialTransfer" && dto.OrderId.HasValue)
         {
-            var result = await _decisionEngine.ApproveMaterialTransferAsync(dto.OrderId.Value, dto.ApprovedBy);
+            var result = await _decisionEngine.ApproveMaterialTransferAsync(dto.OrderId.Value, approver);
             if (result == null)
                 return NotFound(new { error = "Malzeme transfer emri bulunamadı." });
             return Ok(new { success = true, order = result });
         }
         else if (dto.ActionType == "WorkerTransfer" && dto.OrderId.HasValue)
         {
-            var result = await _decisionEngine.ApproveWorkerTransferAsync(dto.OrderId.Value, dto.ApprovedBy);
+            var result = await _decisionEngine.ApproveWorkerTransferAsync(dto.OrderId.Value, approver);
             if (result == null)
                 return NotFound(new { error = "Personel transfer emri bulunamadı." });
             return Ok(new { success = true, order = result });
@@ -65,6 +70,7 @@ public class OperationsController : ControllerBase
     }
 
     [HttpPost("simulate/rotterdam-crisis")]
+    [Authorize(Policy = Policies.Administer)]
     public async Task<IActionResult> SimulateRotterdamCrisis()
     {
         var variants = new[]
@@ -110,6 +116,7 @@ public class OperationsController : ControllerBase
     }
 
     [HttpPost("simulate/air-cargo-delay")]
+    [Authorize(Policy = Policies.Administer)]
     public async Task<IActionResult> SimulateAirCargoDelay()
     {
         var variants = new[]
@@ -155,6 +162,7 @@ public class OperationsController : ControllerBase
     }
 
     [HttpPost("simulate/workforce-bottleneck")]
+    [Authorize(Policy = Policies.Administer)]
     public async Task<IActionResult> SimulateWorkforceBottleneck()
     {
         var variants = new[]
@@ -207,6 +215,7 @@ public class OperationsController : ControllerBase
     }
 
     [HttpPost("simulate/random-crisis")]
+    [Authorize(Policy = Policies.Administer)]
     public async Task<IActionResult> SimulateRandomCrisis()
     {
         int roll = Random.Shared.Next(3);
@@ -216,6 +225,7 @@ public class OperationsController : ControllerBase
     }
 
     [HttpPost("reset")]
+    [Authorize(Policy = Policies.Administer)]
     public async Task<IActionResult> ResetSystem()
     {
         await _decisionEngine.ResetStateAsync();

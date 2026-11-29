@@ -7,7 +7,7 @@
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-    <link rel="stylesheet" href="/css/style.css?v=10">
+    <link rel="stylesheet" href="/css/style.css?v=12">
 </head>
 <body class="min-h-screen bg-grid-pattern text-zinc-100 antialiased selection:bg-sky-500 selection:text-zinc-950">
 
@@ -32,7 +32,7 @@
             </div>
 
             <!-- Center: Compact Segmented Scenario Bar -->
-            <div class="hidden lg:flex items-center gap-1 bg-zinc-900/90 p-1 rounded-lg border border-white/[0.08]">
+            <div data-needs="admin" class="hidden lg:flex items-center gap-1 bg-zinc-900/90 p-1 rounded-lg border border-white/[0.08]">
                 <button onclick="triggerRotterdamSimulation()"
                         class="px-2.5 py-1 rounded-md text-[11px] font-medium text-zinc-300 hover:text-white hover:bg-zinc-800 flex items-center gap-1.5 transition-colors cursor-pointer">
                     <span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span> Deniz Krizi
@@ -69,9 +69,36 @@
                     OPERASYON STABİL
                 </div>
 
-                <div class="hidden sm:flex items-center gap-1.5 pl-2.5 border-l border-white/[0.08] font-mono tabular-nums">
+                <div class="hidden xl:flex items-center gap-1.5 pl-2.5 border-l border-white/[0.08] font-mono tabular-nums">
                     <span id="live-clock" class="text-xs font-medium text-zinc-200">--:--:--</span>
                     <span class="text-[10px] text-zinc-500">TRT</span>
+                </div>
+
+                <div id="user-menu-root" class="relative">
+                    <button id="user-menu-button" type="button" onclick="toggleUserMenu()" aria-haspopup="true" aria-expanded="false" aria-controls="user-menu"
+                            class="flex items-center gap-2 pl-1 pr-2 py-1 rounded-lg bg-zinc-900/90 border border-white/[0.08] hover:border-white/[0.18] cursor-pointer">
+                        <span id="user-initials" class="w-6 h-6 rounded-md bg-sky-500/15 text-sky-300 text-[10px] font-semibold flex items-center justify-center">··</span>
+                        <span class="hidden 2xl:flex flex-col items-start leading-tight">
+                            <span id="user-name" class="text-[11px] font-medium text-zinc-100 max-w-[140px] truncate">...</span>
+                            <span id="user-role" class="text-[10px] text-zinc-500"></span>
+                        </span>
+                        <i class="fa-solid fa-chevron-down text-[9px] text-zinc-500" aria-hidden="true"></i>
+                    </button>
+                    <div id="user-menu" class="hidden absolute right-0 mt-2 w-60 rounded-xl bg-[#111114] border border-white/[0.12] shadow-2xl p-1.5 z-[60]">
+                        <div class="px-2.5 py-2 border-b border-white/[0.08] mb-1">
+                            <div id="user-menu-name" class="text-xs font-semibold text-white truncate"></div>
+                            <div id="user-menu-email" class="text-[11px] text-zinc-400 truncate"></div>
+                        </div>
+                        <button type="button" onclick="openAccountModal()" class="w-full text-left px-2.5 py-2 rounded-lg text-xs text-zinc-200 hover:bg-zinc-800 flex items-center gap-2 cursor-pointer">
+                            <i class="fa-solid fa-user-gear w-4 text-zinc-400" aria-hidden="true"></i> Hesabım
+                        </button>
+                        <button type="button" data-needs="admin" onclick="openUsersModal()" class="w-full text-left px-2.5 py-2 rounded-lg text-xs text-zinc-200 hover:bg-zinc-800 flex items-center gap-2 cursor-pointer">
+                            <i class="fa-solid fa-users w-4 text-zinc-400" aria-hidden="true"></i> Kullanıcılar
+                        </button>
+                        <button type="button" onclick="logout()" class="w-full text-left px-2.5 py-2 rounded-lg text-xs text-rose-300 hover:bg-zinc-800 flex items-center gap-2 cursor-pointer">
+                            <i class="fa-solid fa-right-from-bracket w-4" aria-hidden="true"></i> Çıkış Yap
+                        </button>
+                    </div>
                 </div>
             </div>
         </div>
@@ -81,7 +108,7 @@
     <main class="max-w-[1800px] mx-auto px-5 py-5 space-y-5">
 
         <!-- Mobile Scenario Bar (only < lg) -->
-        <div class="flex lg:hidden flex-wrap items-center gap-1.5 bg-[#111114] p-2 rounded-xl border border-white/[0.08]">
+        <div data-needs="admin" class="flex lg:hidden flex-wrap items-center gap-1.5 bg-[#111114] p-2 rounded-xl border border-white/[0.08]">
             <button onclick="triggerRotterdamSimulation()" class="px-2.5 py-1 rounded-md bg-zinc-900 border border-white/[0.08] text-zinc-200 text-[11px] font-medium cursor-pointer">Deniz Krizi</button>
             <button onclick="triggerAirCargoSimulation()" class="px-2.5 py-1 rounded-md bg-zinc-900 border border-white/[0.08] text-zinc-200 text-[11px] font-medium cursor-pointer">Hava Kargo</button>
             <button onclick="triggerWorkforceSimulation()" class="px-2.5 py-1 rounded-md bg-zinc-900 border border-white/[0.08] text-zinc-200 text-[11px] font-medium cursor-pointer">Personel</button>
@@ -204,6 +231,10 @@
                         </span>
                     </div>
 
+                    <p class="viewer-note mb-3 p-2.5 rounded-lg bg-sky-500/10 border border-sky-500/25 text-[11px] text-sky-200">
+                        Yalnızca görüntüleme yetkiniz var. Onay için yöneticinizden Operatör rolü isteyin.
+                    </p>
+
                     <div id="prescriptive-action-container" class="space-y-3">
                         <!-- Populated by JS -->
                     </div>
@@ -234,7 +265,7 @@
                         Her fabrikanın altında taşıma araçları, personel kadrosu ve emniyet stokları yer alır.
                     </p>
                 </div>
-                <button onclick="openSmartWorkforceMatcherModal()"
+                <button data-needs="operator" onclick="openSmartWorkforceMatcherModal()"
                         class="px-3.5 py-2 rounded-lg bg-zinc-100 hover:bg-white text-zinc-950 font-semibold text-xs flex items-center gap-2 transition-colors cursor-pointer shadow-sm">
                     <i class="fa-solid fa-users-viewfinder text-zinc-700"></i> Akıllı Personel Takviyesi Planla
                 </button>
@@ -429,8 +460,53 @@
         </div>
     </div>
 
+    <!-- MODAL 5: ACCOUNT -->
+    <div id="account-modal" role="dialog" aria-modal="true" aria-labelledby="account-title"
+         class="fixed inset-0 z-[999] hidden items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+        <div class="bg-[#111114] rounded-xl max-w-sm w-full p-5 border border-white/[0.12] shadow-2xl">
+            <h3 id="account-title" class="font-semibold text-sm text-white border-b border-white/[0.08] pb-3.5 mb-4">Parola Değiştir</h3>
+            <form id="password-form" class="space-y-3">
+                <div>
+                    <label for="current-password" class="auth-label">Mevcut parola</label>
+                    <input id="current-password" name="currentPassword" type="password" required autocomplete="current-password" maxlength="128" class="auth-input">
+                </div>
+                <div>
+                    <label for="new-password" class="auth-label">Yeni parola</label>
+                    <input id="new-password" name="newPassword" type="password" required autocomplete="new-password" minlength="8" maxlength="128" class="auth-input">
+                </div>
+                <div>
+                    <label for="confirm-password" class="auth-label">Yeni parola (tekrar)</label>
+                    <input id="confirm-password" name="confirm" type="password" required autocomplete="new-password" maxlength="128" class="auth-input">
+                </div>
+                <div class="flex justify-end gap-2 pt-3.5 border-t border-white/[0.08]">
+                    <button type="button" onclick="setModalOpen('account-modal', false)" class="px-3.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-white/[0.08] text-zinc-300 text-xs font-medium cursor-pointer">Vazgeç</button>
+                    <button type="submit" class="px-3.5 py-1.5 rounded-lg bg-zinc-100 hover:bg-white text-zinc-950 text-xs font-semibold cursor-pointer">Parolayı Güncelle</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- MODAL 6: USER ROLES (ADMIN) -->
+    <div id="users-modal" role="dialog" aria-modal="true" aria-labelledby="users-title"
+         class="fixed inset-0 z-[999] hidden items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+        <div class="bg-[#111114] rounded-xl max-w-md w-full p-5 border border-white/[0.12] shadow-2xl">
+            <div class="flex items-start justify-between gap-3 border-b border-white/[0.08] pb-3.5 mb-4">
+                <div>
+                    <h3 id="users-title" class="font-semibold text-sm text-white">Kullanıcılar ve Roller</h3>
+                    <p class="text-[11px] text-zinc-400 mt-0.5">İzleyici görüntüler, Operatör onaylar, Yönetici her şeyi yönetir.</p>
+                </div>
+                <button type="button" aria-label="Kapat" onclick="setModalOpen('users-modal', false)" class="w-7 h-7 rounded-md hover:bg-zinc-800 text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer">
+                    <i class="fa-solid fa-xmark text-sm" aria-hidden="true"></i>
+                </button>
+            </div>
+            <div id="users-list" class="space-y-1.5 max-h-[360px] overflow-y-auto pr-1"></div>
+        </div>
+    </div>
+
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.0/signalr.min.js"></script>
-    <script src="/js/app.js?v=11"></script>
+    <script src="/js/session.js?v=12"></script>
+    <script src="/js/app.js?v=12"></script>
+    <script src="/js/account.js?v=12"></script>
 </body>
 </html>

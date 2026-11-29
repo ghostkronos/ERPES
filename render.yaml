@@ -3,9 +3,17 @@ services:
     name: erpes-control-tower
     runtime: docker
     plan: free
-    healthCheckPath: /api/v1/operations/state
+    healthCheckPath: /healthz
     envVars:
       - key: ASPNETCORE_ENVIRONMENT
         value: Production
+      - key: Proxy__TrustForwardedHeaders
+        value: "true"
       - key: ConnectionStrings__SupabaseConnection
+        sync: false
+      - key: Admin__Email
+        sync: false
+      - key: Admin__Password
+        sync: false
+      - key: Telemetry__ApiKey
         sync: false
