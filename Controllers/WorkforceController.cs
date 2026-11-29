@@ -1,6 +1,7 @@
 using ERPES.ControlTower.Core.DTOs;
 using ERPES.ControlTower.Core.Entities;
 using ERPES.ControlTower.Hubs;
+using ERPES.ControlTower.Infrastructure.Channels;
 using ERPES.ControlTower.Infrastructure.Data;
 using ERPES.ControlTower.Services;
 using Microsoft.AspNetCore.Mvc;
@@ -20,6 +21,7 @@ public class WorkforceController : ControllerBase
     private readonly IConfiguration _configuration;
     private readonly IWebHostEnvironment _env;
     private readonly ILogger<WorkforceController> _logger;
+    private readonly IngestionChannel _ingestionChannel;
 
     public WorkforceController(
         ApplicationDbContext dbContext,
@@ -27,8 +29,10 @@ public class WorkforceController : ControllerBase
         IHubContext<TelemetryHub> hubContext,
         IConfiguration configuration,
         IWebHostEnvironment env,
-        ILogger<WorkforceController> logger)
+        ILogger<WorkforceController> logger,
+        IngestionChannel ingestionChannel)
     {
+        _ingestionChannel = ingestionChannel;
         _dbContext = dbContext;
         _decisionEngine = decisionEngine;
         _hubContext = hubContext;
@@ -154,7 +158,10 @@ public class WorkforceController : ControllerBase
     /// Direct 1-Click Worker Dispatch with strict QA enforcement of IsMobilityAccepted == true
     /// </summary>
     [HttpPost("dispatch")]
-    public async Task<IActionResult> DispatchWorker([FromBody] DirectWorkerDispatchDto dto)
+    public Task<IActionResult> DispatchWorker([FromBody] DirectWorkerDispatchDto dto) =>
+        _ingestionChannel.RunExclusiveAsync(() => ApplyDispatchAsync(dto));
+
+    private async Task<IActionResult> ApplyDispatchAsync(DirectWorkerDispatchDto dto)
     {
         var worker = await _dbContext.Workers
             .Include(w => w.CurrentPlant)
@@ -282,7 +289,10 @@ public class WorkforceController : ControllerBase
     }
 
     [HttpPost("recall/{orderId}")]
-    public async Task<IActionResult> RecallWorkerToHomePlant(int orderId)
+    public Task<IActionResult> RecallWorkerToHomePlant(int orderId) =>
+        _ingestionChannel.RunExclusiveAsync(() => ApplyRecallAsync(orderId));
+
+    private async Task<IActionResult> ApplyRecallAsync(int orderId)
     {
         var order = await _dbContext.WorkerTransferOrders
             .Include(o => o.Worker)

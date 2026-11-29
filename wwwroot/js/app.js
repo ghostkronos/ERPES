@@ -16,6 +16,10 @@ let workforceData = null;
 let activeRadarFilter = 'all'; // 'all', 'plants', 'land', 'vessels', 'aircraft'
 let connection = null;
 
+// Dashboard thresholds: a breach is shown even when there is no open alert.
+const CRITICAL_STOCK_DAYS = 3.0;
+const MAX_LINE_LOAD_PERCENT = 100;
+
 // Per-plant active tab state: 'vehicles' | 'workers' | 'stock'
 let plantSubTabs = {
     'PLANT-A': 'vehicles',
@@ -126,6 +130,9 @@ function showToast(title, message, type = 'info') {
     `;
 
     container.appendChild(toast);
+    // Keep the stack short so it does not bury the page (one toast on phones).
+    const maxToasts = window.matchMedia('(max-width: 639px)').matches ? 1 : 3;
+    while (container.children.length > maxToasts) container.firstElementChild.remove();
     setTimeout(() => {
         if (toast.parentElement) toast.remove();
     }, 5500);
@@ -155,6 +162,17 @@ function initMap() {
     });
 
     esriDark.addTo(map);
+
+    // The wheel scrolls the page; zooming needs Ctrl/Cmd (trackpad pinch also sends ctrlKey).
+    // Capture on the parent so the handler is toggled before Leaflet sees the event.
+    map.scrollWheelZoom.disable();
+    map.getContainer().parentElement.addEventListener('wheel', (e) => {
+        if (e.ctrlKey || e.metaKey) {
+            map.scrollWheelZoom.enable();
+        } else {
+            map.scrollWheelZoom.disable();
+        }
+    }, { capture: true, passive: true });
 
     L.control.layers({
         "Koyu Operasyon Haritası (Önerilen)": esriDark,
@@ -331,7 +349,7 @@ function renderPlantMarkers(plants) {
         const invList = (plant.inventoryItems || []).map(i =>
             `<div class="flex justify-between gap-3 py-1 border-b border-white/[0.06] text-[11px]">
                 <span class="text-zinc-300">${escapeHtml(i.materialName)}</span>
-                <span class="font-mono font-semibold ${i.timeToSurviveDays <= 2 ? 'text-rose-400' : 'text-emerald-400'}">${i.quantity} ${escapeHtml(i.unit)} (${i.timeToSurviveDays}g)</span>
+                <span class="font-mono font-semibold ${i.timeToSurviveDays < CRITICAL_STOCK_DAYS ? 'text-rose-400' : 'text-emerald-400'}">${i.quantity} ${escapeHtml(i.unit)} (${i.timeToSurviveDays}g)</span>
              </div>`
         ).join('');
 
@@ -637,12 +655,18 @@ function updateUI(state) {
     const crisisEl = document.getElementById('crisis-counter');
     if (crisisEl) {
         const count = Number(kpis.activeCrisisCount ?? 0);
-        crisisEl.innerHTML = count > 0
-            ? `<i class="fa-solid fa-triangle-exclamation mr-1"></i>${count} AKTİF RİSK`
-            : `<i class="fa-solid fa-circle-check mr-1"></i>OPERASYON STABİL`;
-        crisisEl.className = count > 0
-            ? 'px-2.5 py-1 text-[11px] font-semibold rounded-md bg-rose-500/15 border border-rose-500/35 text-rose-300 animate-pulse'
-            : 'px-2.5 py-1 text-[11px] font-semibold rounded-md bg-emerald-500/10 border border-emerald-500/25 text-emerald-400';
+        const breachCount = getThresholdBreaches(state.plants).length;
+        const baseClass = 'px-2.5 py-1 text-[11px] font-semibold rounded-md border';
+        if (count > 0) {
+            crisisEl.innerHTML = `<i class="fa-solid fa-triangle-exclamation mr-1"></i>${count} AKTİF RİSK`;
+            crisisEl.className = `${baseClass} bg-rose-500/15 border-rose-500/35 text-rose-300 animate-pulse`;
+        } else if (breachCount > 0) {
+            crisisEl.innerHTML = `<i class="fa-solid fa-circle-exclamation mr-1"></i>${breachCount} EŞİK UYARISI`;
+            crisisEl.className = `${baseClass} bg-amber-500/15 border-amber-500/35 text-amber-300`;
+        } else {
+            crisisEl.innerHTML = `<i class="fa-solid fa-circle-check mr-1"></i>OPERASYON STABİL`;
+            crisisEl.className = `${baseClass} bg-emerald-500/10 border-emerald-500/25 text-emerald-400`;
+        }
     }
 
     // 2. Harita Katmanları
@@ -660,6 +684,22 @@ function updateUI(state) {
 
     // 5. Aktif Operasyon Özeti
     renderActiveOperationsSummary(state.materialTransfers || [], state.workerTransfers || []);
+}
+
+function getThresholdBreaches(plants) {
+    const formatTr = (n) => Number(n).toLocaleString('tr-TR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+    return (plants || []).flatMap(plant => {
+        const city = (plant.city || plant.name || '').split(' ')[0];
+        const breaches = [];
+        if (plant.activeCapacityPercent > MAX_LINE_LOAD_PERCENT) {
+            breaches.push(`${city}: hat yükü %${formatTr(plant.activeCapacityPercent)} (sınır %${MAX_LINE_LOAD_PERCENT})`);
+        }
+        (plant.inventoryItems || [])
+            .filter(item => item.timeToSurviveDays < CRITICAL_STOCK_DAYS)
+            .forEach(item => breaches.push(
+                `${city}: ${item.materialName} stoğu ${formatTr(item.timeToSurviveDays)} gün (eşik ${formatTr(CRITICAL_STOCK_DAYS)})`));
+        return breaches;
+    });
 }
 
 function switchPlantSubTab(plantCode, tabName) {
@@ -684,6 +724,10 @@ function getWorkersForPlant(plant) {
 function renderPlantCards(plants) {
     const container = document.getElementById('plant-cards-container');
     if (!container) return;
+
+    // The cards are rebuilt on every radar refresh: remember where each list was scrolled.
+    const scrollPositions = new Map(
+        [...container.querySelectorAll('[data-scroll-key]')].map(el => [el.dataset.scrollKey, el.scrollTop]));
 
     container.innerHTML = plants.map(plant => {
         const plantCode = plant.code || 'PLANT-A';
@@ -859,7 +903,7 @@ function renderPlantCards(plants) {
             }).join('');
 
             subTabContentHtml = `
-                <div class="space-y-1.5 max-h-[320px] overflow-y-auto pr-1">
+                <div data-scroll-key="${escapeHtml(plantCode)}:vehicles" class="space-y-1.5 max-h-[320px] overflow-y-auto pr-1">
                     <div class="text-[10px] text-zinc-500 flex items-center justify-between px-0.5 pb-1">
                         <span>Detay için araca tıklayın</span>
                         <span class="font-mono text-zinc-400">${fleet.land.length} Kara · ${fleet.air.length} Hava · ${fleet.sea.length} Deniz</span>
@@ -920,7 +964,7 @@ function renderPlantCards(plants) {
             }).join('');
 
             subTabContentHtml = `
-                <div class="space-y-1.5 max-h-[320px] overflow-y-auto pr-1">
+                <div data-scroll-key="${escapeHtml(plantCode)}:workers" class="space-y-1.5 max-h-[320px] overflow-y-auto pr-1">
                     <div class="flex items-center justify-between text-[10px] text-zinc-500 px-0.5 pb-1">
                         <span>Aktif Görev Yapan: <strong class="text-zinc-200">${activeWorkersInPlant.length} Uzman</strong></span>
                         <span class="text-emerald-400 font-medium">Hedef Kadro: ${plant.requiredWorkerCount}</span>
@@ -930,7 +974,7 @@ function renderPlantCards(plants) {
             `;
         } else {
             const itemsHtml = (plant.inventoryItems || []).map(item => {
-                const ttsCrit = item.timeToSurviveDays <= 2.5;
+                const ttsCrit = item.timeToSurviveDays < CRITICAL_STOCK_DAYS;
                 return `
                     <div class="p-2.5 rounded-lg bg-zinc-900/70 border ${ttsCrit ? 'border-rose-500/35' : 'border-white/[0.06]'} flex items-center justify-between text-xs">
                         <div class="pr-2 min-w-0">
@@ -949,7 +993,7 @@ function renderPlantCards(plants) {
             }).join('');
 
             subTabContentHtml = `
-                <div class="space-y-1.5 max-h-[320px] overflow-y-auto pr-1">
+                <div data-scroll-key="${escapeHtml(plantCode)}:stock" class="space-y-1.5 max-h-[320px] overflow-y-auto pr-1">
                     <div class="text-[10px] text-zinc-500 px-0.5 pb-1">Emniyet Stokları</div>
                     ${itemsHtml}
                 </div>
@@ -1014,6 +1058,10 @@ function renderPlantCards(plants) {
             </div>
         `;
     }).join('');
+
+    container.querySelectorAll('[data-scroll-key]').forEach(el => {
+        el.scrollTop = scrollPositions.get(el.dataset.scrollKey) || 0;
+    });
 }
 
 // ==========================================
@@ -1391,6 +1439,22 @@ function renderPrescriptiveDecisionCenter(materialTransfers, workerTransfers, al
         `;
     }
 
+    // Listed under any in-transit cards too, so the header warning always has its details.
+    const breaches = getThresholdBreaches(currentState?.plants);
+    if (proposedMaterials.length === 0 && proposedWorkers.length === 0 && breaches.length > 0) {
+        cardsHtml += `
+            <div class="rounded-lg p-4 border border-amber-500/30 bg-amber-500/[0.06]">
+                <h4 class="font-medium text-xs text-amber-200 flex items-center gap-2">
+                    <i class="fa-solid fa-circle-exclamation text-amber-400"></i> Eşik Dışı Değerler
+                </h4>
+                <ul class="mt-2 space-y-1 text-[11px] text-zinc-300 leading-relaxed list-disc pl-4">
+                    ${breaches.map(b => `<li>${escapeHtml(b)}</li>`).join('')}
+                </ul>
+                <p class="text-[11px] text-zinc-400 mt-2 leading-relaxed">Bu değerler için henüz açık bir transfer önerisi yok.</p>
+            </div>
+        `;
+    }
+
     if (!cardsHtml) {
         cardsHtml = `
             <div class="rounded-lg p-5 text-center border border-white/[0.06] bg-zinc-900/50">
@@ -1706,7 +1770,24 @@ async function approveWorkerTransfer(orderId) {
     }
 }
 
+function openResetConfirmModal() {
+    const modal = document.getElementById('reset-confirm-modal');
+    if (!modal) return;
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+    // Focus the safe choice so Enter never resets by accident.
+    document.getElementById('reset-cancel-btn')?.focus();
+}
+
+function closeResetConfirmModal() {
+    const modal = document.getElementById('reset-confirm-modal');
+    if (!modal) return;
+    modal.classList.add('hidden');
+    modal.classList.remove('flex');
+}
+
 async function triggerResetSystem() {
+    closeResetConfirmModal();
     try {
         const res = await fetch('/api/v1/operations/reset', { method: 'POST' });
         if (res.ok) {
@@ -2112,6 +2193,7 @@ document.addEventListener('DOMContentLoaded', () => {
             closeVehicleDetailModal();
             closeDispatchModal();
             closeSmartWorkforceMatcherModal();
+            closeResetConfirmModal();
         }
     });
 });

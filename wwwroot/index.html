@@ -12,7 +12,8 @@
 <body class="min-h-screen bg-grid-pattern text-zinc-100 antialiased selection:bg-sky-500 selection:text-zinc-950">
 
     <!-- Toast Notification Stack -->
-    <div id="toast-container" class="fixed bottom-5 right-5 z-[9999] flex flex-col gap-2"></div>
+    <!-- Bottom-left keeps toasts away from the approval buttons in the right column -->
+    <div id="toast-container" aria-live="polite" class="fixed bottom-4 left-4 right-4 sm:right-auto z-[9999] flex flex-col gap-2"></div>
 
     <!-- Single-Row Executive Command Bar -->
     <header class="sticky top-0 z-50 border-b border-white/[0.08] bg-[#09090b]/90 backdrop-blur-xl">
@@ -50,7 +51,7 @@
                         title="Rastgele bir operasyonel kriz senaryosu başlatır">
                     <i class="fa-solid fa-bolt text-violet-400 text-[10px]"></i> Rastgele Kriz
                 </button>
-                <button onclick="triggerResetSystem()"
+                <button onclick="openResetConfirmModal()"
                         class="px-2.5 py-1 rounded-md text-[11px] font-medium text-zinc-400 hover:text-white hover:bg-zinc-800 flex items-center gap-1.5 transition-colors cursor-pointer"
                         title="Tüm fabrikaları ve kadroları başlangıç durumuna döndür">
                     <i class="fa-solid fa-rotate-left text-[10px]"></i> Sıfırla
@@ -85,7 +86,7 @@
             <button onclick="triggerAirCargoSimulation()" class="px-2.5 py-1 rounded-md bg-zinc-900 border border-white/[0.08] text-zinc-200 text-[11px] font-medium cursor-pointer">Hava Kargo</button>
             <button onclick="triggerWorkforceSimulation()" class="px-2.5 py-1 rounded-md bg-zinc-900 border border-white/[0.08] text-zinc-200 text-[11px] font-medium cursor-pointer">Personel</button>
             <button onclick="triggerRandomCrisisSimulation()" class="px-2.5 py-1 rounded-md bg-zinc-900 border border-white/[0.08] text-zinc-200 text-[11px] font-semibold cursor-pointer">Rastgele Kriz</button>
-            <button onclick="triggerResetSystem()" class="px-2.5 py-1 rounded-md bg-zinc-900 border border-white/[0.08] text-zinc-400 text-[11px] font-medium cursor-pointer ml-auto">Sıfırla</button>
+            <button onclick="openResetConfirmModal()" class="px-2.5 py-1 rounded-md bg-zinc-900 border border-white/[0.08] text-zinc-400 text-[11px] font-medium cursor-pointer ml-auto">Sıfırla</button>
         </div>
 
         <!-- Executive KPI Strip -->
@@ -185,7 +186,7 @@
                             <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-blue-400"></span> Deniz Gemisi</span>
                             <span class="flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-amber-400"></span> Hava Kargo</span>
                         </div>
-                        <span class="text-zinc-400">Detaylar için simgelerin üzerine gelin veya tıklayın</span>
+                        <span class="text-zinc-400">Detay için simgelere tıklayın · Yakınlaştırma: Ctrl + kaydırma</span>
                     </div>
                 </div>
             </div>
@@ -407,8 +408,29 @@
         </div>
     </div>
 
+    <!-- MODAL 4: RESET CONFIRMATION -->
+    <div id="reset-confirm-modal" role="alertdialog" aria-modal="true" aria-labelledby="reset-confirm-title" aria-describedby="reset-confirm-text"
+         class="fixed inset-0 z-[999] hidden items-center justify-center bg-black/80 backdrop-blur-sm p-4">
+        <div class="bg-[#111114] rounded-xl max-w-sm w-full p-5 border border-white/[0.12] shadow-2xl">
+            <h3 id="reset-confirm-title" class="font-semibold text-sm text-white flex items-center gap-2">
+                <i class="fa-solid fa-triangle-exclamation text-rose-400"></i> Sistem sıfırlansın mı?
+            </h3>
+            <p id="reset-confirm-text" class="text-xs text-zinc-400 mt-2 leading-relaxed">
+                Tüm uyarılar, transfer emirleri ve personel görevlendirmeleri silinir; stoklar ve kadrolar başlangıç değerlerine döner. Bu işlem geri alınamaz.
+            </p>
+            <div class="flex justify-end gap-2 mt-5 pt-3.5 border-t border-white/[0.08]">
+                <button id="reset-cancel-btn" onclick="closeResetConfirmModal()" class="px-3.5 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-white/[0.08] text-zinc-300 text-xs font-medium cursor-pointer">
+                    Vazgeç
+                </button>
+                <button onclick="triggerResetSystem()" class="px-3.5 py-1.5 rounded-lg bg-rose-500 hover:bg-rose-400 text-zinc-950 text-xs font-semibold cursor-pointer">
+                    Evet, Sıfırla
+                </button>
+            </div>
+        </div>
+    </div>
+
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.0/signalr.min.js"></script>
-    <script src="/js/app.js?v=10"></script>
+    <script src="/js/app.js?v=11"></script>
 </body>
 </html>

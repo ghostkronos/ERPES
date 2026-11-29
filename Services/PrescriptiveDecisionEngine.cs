@@ -183,7 +183,6 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
         if (kpi != null)
         {
             kpi.ActiveCrisisCount = await _dbContext.ExternalTelemetryAlerts.CountAsync(a => !a.IsResolved, cancellationToken) + 1;
-            kpi.AverageTimeToSurviveDays = ttsDays;
             kpi.OtifPercent = 91.5;
             kpi.UpdatedAt = DateTime.UtcNow;
         }
@@ -423,7 +422,10 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
         return selected;
     }
 
-    public async Task<MaterialTransferOrder?> ApproveMaterialTransferAsync(int orderId, string approvedBy)
+    public Task<MaterialTransferOrder?> ApproveMaterialTransferAsync(int orderId, string approvedBy) =>
+        _ingestionChannel.RunExclusiveAsync(() => ApplyMaterialApprovalAsync(orderId, approvedBy));
+
+    private async Task<MaterialTransferOrder?> ApplyMaterialApprovalAsync(int orderId, string approvedBy)
     {
         var order = await _dbContext.MaterialTransferOrders
             .Include(o => o.FromPlant)
@@ -504,7 +506,10 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
         return order;
     }
 
-    public async Task<WorkerTransferOrder?> ApproveWorkerTransferAsync(int orderId, string approvedBy)
+    public Task<WorkerTransferOrder?> ApproveWorkerTransferAsync(int orderId, string approvedBy) =>
+        _ingestionChannel.RunExclusiveAsync(() => ApplyWorkerApprovalAsync(orderId, approvedBy));
+
+    private async Task<WorkerTransferOrder?> ApplyWorkerApprovalAsync(int orderId, string approvedBy)
     {
         var clickedOrder = await _dbContext.WorkerTransferOrders
             .Include(o => o.Worker)
