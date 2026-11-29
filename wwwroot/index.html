@@ -3,11 +3,11 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>ERPES Operasyon Kulesi — Kurumsal Kaynak, Filo ve Tedarik Zinciri Yönetim Merkezi</title>
+    <title>ERPES Operasyon Kulesi</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-    <link rel="stylesheet" href="/css/style.css?v=16">
+    <link rel="stylesheet" href="/css/style.css?v=17">
 </head>
 <body class="min-h-screen bg-grid-pattern text-zinc-100 antialiased selection:bg-sky-500 selection:text-zinc-950">
 
@@ -138,7 +138,7 @@
                     <div class="surface-card rounded-xl p-4">
                         <div class="flex items-center justify-between gap-2 mb-2">
                             <span class="text-xs font-medium uppercase tracking-wider text-zinc-400">Tesis İş Yükü Farkı</span>
-                            <span class="font-mono text-[11px] px-2 py-0.5 rounded bg-zinc-900 text-zinc-400 border border-white/[0.08] whitespace-nowrap">3 Fabrika</span>
+                            <span id="kpi-variance-count" class="font-mono text-[11px] px-2 py-0.5 rounded bg-zinc-900 text-zinc-400 border border-white/[0.08] whitespace-nowrap">— Tesis</span>
                         </div>
                         <div id="kpi-variance" class="text-2xl font-semibold font-mono tabular-nums text-sky-400 tracking-tight">—</div>
                         <div class="mt-2 pt-2 border-t border-white/[0.06] flex items-center justify-between gap-2 text-xs">
@@ -149,7 +149,7 @@
                     <div class="surface-card rounded-xl p-4">
                         <div class="flex items-center justify-between gap-2 mb-2">
                             <span class="text-xs font-medium uppercase tracking-wider text-zinc-400">Önlenen Gecikme Cezası</span>
-                            <span class="font-mono text-[11px] px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 whitespace-nowrap">Net Kazanç</span>
+                            <span class="font-mono text-[11px] px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 whitespace-nowrap">Toplam</span>
                         </div>
                         <div id="kpi-savings" class="text-2xl font-semibold font-mono tabular-nums text-emerald-400 tracking-tight">—</div>
                         <div id="kpi-cost" class="mt-2 pt-2 border-t border-white/[0.06] text-xs font-mono text-zinc-400 truncate">
@@ -198,7 +198,7 @@
                                 </button>
                                 <button id="filter-btn-plants" type="button" aria-pressed="false" onclick="setMapFilter('plants')"
                                         class="px-2.5 py-1 rounded-md text-xs font-medium text-zinc-400 hover:text-zinc-200 transition-colors cursor-pointer">
-                                    Tesisler (3)
+                                    Tesisler (<span id="plant-count">0</span>)
                                 </button>
                                 <button id="filter-btn-land" type="button" aria-pressed="false" onclick="setMapFilter('land')"
                                         class="px-2.5 py-1 rounded-md text-xs font-medium text-zinc-400 hover:text-zinc-200 transition-colors cursor-pointer">
@@ -245,9 +245,6 @@
                                 <h2 class="font-semibold text-sm text-white">Kriz Çözüm Merkezi</h2>
                                 <p class="text-xs text-zinc-400 mt-0.5">Otomatik transfer ve personel önerileri</p>
                             </div>
-                            <span class="px-2 py-0.5 rounded bg-zinc-900 text-zinc-400 border border-white/[0.08] text-[11px] font-mono">
-                                Karar Destek
-                            </span>
                         </div>
 
                         <p class="viewer-note mb-3 p-2.5 rounded-lg bg-sky-500/10 border border-sky-500/25 text-xs text-sky-200">
@@ -282,7 +279,7 @@
                     </div>
                     <a data-needs="operator" href="#/personel"
                        class="px-3.5 py-2 rounded-lg bg-zinc-100 hover:bg-white text-zinc-950 font-semibold text-[13px] flex items-center gap-2 transition-colors shadow-sm">
-                        <i class="fa-solid fa-users-viewfinder text-zinc-700" aria-hidden="true"></i> Akıllı Personel Takviyesi Planla
+                        <i class="fa-solid fa-users-viewfinder text-zinc-700" aria-hidden="true"></i> Personel Takviyesi Planla
                     </a>
                 </div>
 
@@ -296,7 +293,7 @@
                         <div class="border-b border-white/[0.08] pb-3 mb-4">
                             <h2 class="font-semibold text-sm text-white flex items-center gap-2">
                                 <i class="fa-solid fa-users-viewfinder text-amber-400" aria-hidden="true"></i>
-                                Akıllı Personel Takviyesi Planlayıcı
+                                Personel Takviyesi Planlayıcı
                             </h2>
                             <p class="text-xs text-zinc-400 mt-0.5">
                                 Rotasyona uygun ve en düşük maliyetli uzmanları kadro fazlası olan tesislerden eşleştirir.
@@ -586,18 +583,18 @@
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.0/signalr.min.js"></script>
     <!-- Classic scripts sharing one global scope; app.js holds state and boots, router.js runs last. -->
-    <script src="/js/session.js?v=16"></script>
-    <script src="/js/core.js?v=16"></script>
-    <script src="/js/map.js?v=16"></script>
-    <script src="/js/plants.js?v=16"></script>
-    <script src="/js/vehicles.js?v=16"></script>
-    <script src="/js/operations.js?v=16"></script>
-    <script src="/js/actions.js?v=16"></script>
-    <script src="/js/workforce.js?v=16"></script>
-    <script src="/js/overview.js?v=16"></script>
-    <script src="/js/audit.js?v=16"></script>
-    <script src="/js/app.js?v=16"></script>
-    <script src="/js/account.js?v=16"></script>
-    <script src="/js/router.js?v=16"></script>
+    <script src="/js/session.js?v=17"></script>
+    <script src="/js/core.js?v=17"></script>
+    <script src="/js/map.js?v=17"></script>
+    <script src="/js/plants.js?v=17"></script>
+    <script src="/js/vehicles.js?v=17"></script>
+    <script src="/js/operations.js?v=17"></script>
+    <script src="/js/actions.js?v=17"></script>
+    <script src="/js/workforce.js?v=17"></script>
+    <script src="/js/overview.js?v=17"></script>
+    <script src="/js/audit.js?v=17"></script>
+    <script src="/js/app.js?v=17"></script>
+    <script src="/js/account.js?v=17"></script>
+    <script src="/js/router.js?v=17"></script>
 </body>
 </html>
