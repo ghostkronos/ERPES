@@ -1,5 +1,6 @@
 using ERPES.ControlTower.Core.Entities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 namespace ERPES.ControlTower.Infrastructure.Data;
 
@@ -18,6 +19,14 @@ public class ApplicationDbContext : DbContext
     public DbSet<ExternalTelemetryAlert> ExternalTelemetryAlerts => Set<ExternalTelemetryAlert>();
     public DbSet<OperationalKpi> OperationalKpis => Set<OperationalKpi>();
     public DbSet<AppUser> AppUsers => Set<AppUser>();
+
+    protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder) =>
+        configurationBuilder.Properties<DateTime>().HaveConversion<UtcDateTimeConverter>();
+
+    // Every stored time is UTC. SQLite forgets the kind, and clients would then read it as local time.
+    private sealed class UtcDateTimeConverter() : ValueConverter<DateTime, DateTime>(
+        value => value.Kind == DateTimeKind.Local ? value.ToUniversalTime() : DateTime.SpecifyKind(value, DateTimeKind.Utc),
+        value => DateTime.SpecifyKind(value, DateTimeKind.Utc));
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
