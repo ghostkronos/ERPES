@@ -103,12 +103,12 @@ if (SecuritySetup.TrustsProxy(app.Configuration))
 }
 app.UseAuthentication();
 
-// The dashboard page itself is only served to signed-in users.
+// The dashboard page itself is only served to signed-in users; "/" serves the public landing page.
 app.Use(async (context, next) =>
 {
     // Extra leading slashes still resolve to the same static file.
     var path = context.Request.Path.Value?.TrimStart('/', '\\') ?? string.Empty;
-    bool isDashboard = path.Length == 0 || string.Equals(path, "index.html", StringComparison.OrdinalIgnoreCase);
+    bool isDashboard = string.Equals(path, "index.html", StringComparison.OrdinalIgnoreCase);
     if (isDashboard)
     {
         // Never serve a cached dashboard after sign-out or an update.
@@ -123,7 +123,10 @@ app.Use(async (context, next) =>
     await next(context);
 });
 
-app.UseDefaultFiles();
+var defaultFiles = new DefaultFilesOptions();
+defaultFiles.DefaultFileNames.Clear();
+defaultFiles.DefaultFileNames.Add("landing.html");
+app.UseDefaultFiles(defaultFiles);
 app.UseStaticFiles();
 app.UseRouting();
 app.UseRateLimiter();

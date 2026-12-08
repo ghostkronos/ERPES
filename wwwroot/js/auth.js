@@ -8,9 +8,9 @@ const AUTH_VIEWS = {
 // A browser may still hold a dashboard cached before sign-in existed: refresh it before navigating.
 async function openDashboard() {
     try {
-        await fetch('/', { cache: 'reload' });
+        await fetch('/index.html', { cache: 'reload' });
     } catch (_) { /* navigate anyway */ }
-    window.location.replace('/');
+    window.location.replace('/index.html');
 }
 
 function showAuthError(message) {
