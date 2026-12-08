@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ERPES — Çoklu Tesis Operasyon Kontrol Kulesi</title>
+    <meta name="description" content="Tedarik geciktiğinde üretim bandı durmasın. Çoklu tesis stok paylaştırma, küresel lojistik radar ve uzman personel mobilitesi tek kontrol kulesinde.">
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23ffffff'/%3E%3Cpath d='M3 16C7 10 11 8 16 8s9 2 13 8c-4 6-8 8-13 8S7 22 3 16Z' fill='none' stroke='%2314151a' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='4.5' fill='%233550d8'/%3E%3Ccircle cx='16' cy='16' r='2' fill='%2314151a'/%3E%3C/svg%3E">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="/js/theme.js?v=36"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <link rel="stylesheet" href="/css/style.css?v=36">
+</head>
+<body class="min-h-screen antialiased landing-body" data-aura="full">
+    <canvas id="aura" aria-hidden="true"></canvas>
+
+    <a href="#icerik" class="skip-link" onclick="event.preventDefault(); document.getElementById('icerik').focus();">İçeriğe geç</a>
+
+    <header class="app-header">
+        <div class="app-bar">
+            <a href="/" class="brand" aria-label="ERPES ana sayfa">
+                <svg class="mark" width="34" height="34" viewBox="0 0 32 32" aria-hidden="true"><g class="eye"><path class="lid" d="M2 16C6 9.4 10.7 6.4 16 6.4S26 9.4 30 16C26 22.6 21.3 25.6 16 25.6S6 22.6 2 16Z"/><circle class="iris" cx="16" cy="16" r="5.8"/><path class="arc" d="M16 10.2a5.8 5.8 0 0 1 5.8 5.8"/><circle class="core" cx="16" cy="16" r="2.5"/><circle class="glint" cx="17.1" cy="14.9" r=".75"/></g></svg>
+                <span class="word">ERPES</span>
+            </a>
+
+            <nav class="app-nav hidden lg:flex whitespace-nowrap" aria-label="Sayfa bölümleri">
+                <a href="#vitrin" class="nav-link">Önizleme</a>
+                <a href="#yetkinlikler" class="nav-link">Yetkinlikler</a>
+                <a href="#nasil-calisir" class="nav-link">Nasıl Çalışır?</a>
+                <a href="#yonetisim" class="nav-link">Yönetişim</a>
+            </nav>
+
+            <div class="tools">
+                <button type="button" class="icon-btn" onclick="toggleTheme()" aria-label="Açık ve koyu tema arasında geç" title="Tema">
+                    <i class="fa-solid fa-circle-half-stroke text-sm" aria-hidden="true"></i>
+                </button>
+
+                <span data-auth-signed class="hidden">
+                    <span class="landing-session-pill hidden sm:inline-flex">
+                        <span class="w-2 h-2 rounded-full landing-pulse" style="background:var(--ok)" aria-hidden="true"></span>
+                        <span id="landing-user-name">Oturum açık</span>
+                    </span>
+                </span>
+                <a data-auth-signed href="/index.html" class="btn btn-primary hidden">
+                    Panele Dön <i class="fa-solid fa-arrow-right text-xs" aria-hidden="true"></i>
+                </a>
+
+                <span data-auth-guest>
+                    <a href="/login.html#kayit" class="btn btn-secondary hidden sm:inline-flex">Kayıt Ol</a>
+                </span>
+                <a data-auth-guest href="/login.html" class="btn btn-primary">
+                    Giriş Yap <i class="fa-solid fa-arrow-right text-xs" aria-hidden="true"></i>
+                </a>
+            </div>
+        </div>
+    </header>
+
+    <main id="icerik" tabindex="-1" class="focus:outline-none">
+        <div class="landing-shell">
+
+            <!-- EDITORIAL CENTERED HERO -->
+            <section class="landing-hero landing-reveal text-center">
+                <div class="max-w-3xl mx-auto space-y-5">
+                    <p class="eyebrow">Çoklu Tesis Operasyon Kontrol Kulesi</p>
+                    <h1 class="landing-title">Tedarik geciktiğinde üretim bandı durmasın.</h1>
+                    <p class="landing-lead mx-auto">
+                        ERPES; üretim tesislerinizi, emniyet stoklarınızı, küresel kara-deniz-hava sevkiyatlarınızı ve mobil uzman kadronuzu tek bir gerçek zamanlı karar kulesinde birleştirir.
+                    </p>
+
+                    <div class="flex flex-wrap items-center justify-center gap-3 pt-2">
+                        <a data-auth-guest href="/login.html" class="btn btn-primary !px-5 !py-2.5">
+                            Kontrol Kulesine Gir <i class="fa-solid fa-arrow-right text-xs" aria-hidden="true"></i>
+                        </a>
+                        <a data-auth-signed href="/index.html" class="btn btn-primary !px-5 !py-2.5 hidden">
+                            Kontrol Kulesine Dön <i class="fa-solid fa-arrow-right text-xs" aria-hidden="true"></i>
+                        </a>
+                        <a href="#vitrin" class="btn btn-secondary !px-5 !py-2.5">Örnek akışı dene</a>
+                    </div>
+                </div>
+
+                <!-- INTERACTIVE SHOWCASE STAGE (CODEX-STYLE) -->
+                <div id="vitrin" class="landing-stage mt-10 text-left">
+                    <div class="landing-stage-bar">
+                        <div class="flex items-center gap-2.5">
+                            <span class="w-2 h-2 rounded-full landing-pulse" style="background:var(--ok)" aria-hidden="true"></span>
+                            <span class="text-xs font-medium">Örnek Kontrol Kulesi Akışı</span>
+                            <span class="text-xs muted hidden sm:inline">· Etkileşimli önizleme</span>
+                        </div>
+
+                        <div id="stage-tablist" role="tablist" class="seg even" style="--n:3; --i:0; min-width: 280px;">
+                            <span class="seg-pill" aria-hidden="true"></span>
+                            <button type="button" role="tab" id="stage-tab-stok" aria-controls="stage-panel-stok" aria-selected="true">Stok Paylaştırma</button>
+                            <button type="button" role="tab" id="stage-tab-radar" aria-controls="stage-panel-radar" aria-selected="false">Lojistik Radar</button>
+                            <button type="button" role="tab" id="stage-tab-personel" aria-controls="stage-panel-personel" aria-selected="false">Personel</button>
+                        </div>
+                    </div>
+
+                    <!-- TAB 1: INTERACTIVE STOCK REBALANCING -->
+                    <div id="stage-panel-stok" role="tabpanel" class="landing-stage-panel p-5 md:p-6">
+                        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+                            <div class="lg:col-span-7 space-y-3">
+                                <div class="landing-flow-step" data-demo-step="1">
+                                    <span class="landing-dot" style="background:var(--bad)" aria-hidden="true"></span>
+                                    <div class="min-w-0">
+                                        <div class="text-[13px] font-medium">1. Tedarik gecikmesi yakalandı · Liman grevi (+48 saat)</div>
+                                        <div class="text-xs muted mt-0.5">Kocaeli tesisinin mikrodenetleyici stoğu 2,0 gün yetme süresine indi ve emniyet eşiği riske girdi.</div>
+                                    </div>
+                                </div>
+                                <div class="landing-flow-step is-active" data-demo-step="2">
+                                    <span class="landing-dot" style="background:var(--warn)" aria-hidden="true"></span>
+                                    <div class="min-w-0">
+                                        <div class="text-[13px] font-medium">2. Dinamik açık ve güvenli bağışçı hesaplandı</div>
+                                        <div class="text-xs muted mt-0.5">Gecikme süresi ve günlük tüketime göre 300 adet açık çıkarıldı; Bursa emniyet stoğu fazlasından eşleştirildi.</div>
+                                    </div>
+                                </div>
+                                <div class="landing-flow-step" data-demo-step="3">
+                                    <span class="landing-dot" style="background:var(--ok)" aria-hidden="true"></span>
+                                    <div class="min-w-0">
+                                        <div class="text-[13px] font-medium">3. Tek tıkla onay, canlı takip ve varışta stok kaydı</div>
+                                        <div class="text-xs muted mt-0.5">Onayla stok bağışçıdan düşer, araç haritada ilerler ve varış anında hedef stoğa işlenir.</div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="lg:col-span-5">
+                                <div class="surface-card p-5 space-y-4">
+                                    <div class="flex items-center justify-between gap-2">
+                                        <span class="eyebrow">Önerilen Emir</span>
+                                        <span id="demo-order-status" class="text-xs font-medium" style="color:var(--warn)">Onay bekliyor</span>
+                                    </div>
+                                    <div>
+                                        <div class="text-[15px] font-medium">Bursa → Kocaeli · 300 Adet</div>
+                                        <div class="text-xs muted mt-0.5">Otomotiv Mikrodenetleyici Çip · Ekspres Tır</div>
+                                    </div>
+                                    <div class="space-y-1.5">
+                                        <div class="landing-progress-track">
+                                            <div id="demo-order-progress" class="landing-progress-fill" style="width:18%; background:var(--warn)"></div>
+                                        </div>
+                                        <p id="demo-order-note" class="text-xs muted">Bursa emniyet stoğu fazlası: 1.450 adet · Önerilen sevkiyat: 300 adet</p>
+                                    </div>
+                                    <button id="demo-approve-btn" type="button" class="btn btn-primary btn-block">
+                                        Öneriyi Onayla (Önizle)
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- TAB 2: ANIMATED LOGISTICS RADAR -->
+                    <div id="stage-panel-radar" role="tabpanel" class="landing-stage-panel p-5 md:p-6 hidden">
+                        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+                            <div class="lg:col-span-7">
+                                <svg class="landing-radar-svg" viewBox="0 0 600 220" role="img" aria-label="Örnek lojistik rota ve bekleme haritası">
+                                    <!-- Subtle coordinate grid -->
+                                    <g stroke="var(--line)" stroke-width="1">
+                                        <line x1="0" y1="55" x2="600" y2="55" />
+                                        <line x1="0" y1="110" x2="600" y2="110" />
+                                        <line x1="0" y1="165" x2="600" y2="165" />
+                                        <line x1="150" y1="0" x2="150" y2="220" />
+                                        <line x1="300" y1="0" x2="300" y2="220" />
+                                        <line x1="450" y1="0" x2="450" y2="220" />
+                                    </g>
+                                    <!-- Sea & Air & Road Corridors -->
+                                    <path id="r-sea" d="M 35 178 Q 145 162, 235 112 T 370 86" fill="none" stroke="var(--sea)" stroke-width="2" class="landing-route-dash" />
+                                    <path id="r-air" d="M 60 36 Q 240 24, 395 78 T 545 148" fill="none" stroke="var(--air)" stroke-width="1.8" class="landing-route-dash" />
+                                    <path id="r-road" d="M 225 118 Q 315 104, 415 116 T 535 152" fill="none" stroke="var(--accent)" stroke-width="2" />
+
+                                    <!-- Hold pulse at strait -->
+                                    <circle cx="235" cy="112" r="14" fill="none" stroke="var(--bad)" stroke-width="1.5" class="landing-ring-ping" />
+                                    <circle cx="235" cy="112" r="4.5" fill="var(--bad)" />
+                                    <text x="176" y="142" fill="var(--ink-2)" font-size="10" font-family="var(--mono)">BOĞAZ BEKLEME</text>
+
+                                    <!-- Plant nodes -->
+                                    <g fill="var(--solid)" stroke="var(--ink)" stroke-width="1.8">
+                                        <circle cx="370" cy="86" r="5" />
+                                        <circle cx="415" cy="116" r="5" />
+                                        <circle cx="535" cy="152" r="5" />
+                                    </g>
+                                    <text x="352" y="72" fill="var(--ink)" font-size="10" font-family="var(--sans)">Kocaeli</text>
+                                    <text x="424" y="112" fill="var(--ink)" font-size="10" font-family="var(--sans)">Ankara</text>
+                                    <text x="510" y="172" fill="var(--ink)" font-size="10" font-family="var(--sans)">Gaziantep</text>
+
+                                    <!-- Animated gliding vehicles -->
+                                    <circle r="4.5" fill="var(--sea)">
+                                        <animateMotion dur="8s" repeatCount="indefinite" path="M 35 178 Q 145 162, 235 112 T 370 86" />
+                                    </circle>
+                                    <circle r="4.5" fill="var(--air)">
+                                        <animateMotion dur="6s" repeatCount="indefinite" path="M 60 36 Q 240 24, 395 78 T 545 148" />
+                                    </circle>
+                                    <circle r="4.5" fill="var(--accent)">
+                                        <animateMotion dur="7s" repeatCount="indefinite" path="M 225 118 Q 315 104, 415 116 T 535 152" />
+                                    </circle>
+                                </svg>
+                            </div>
+                            <div class="lg:col-span-5 space-y-3">
+                                <p class="eyebrow">Tek Haritada Üç Katman</p>
+                                <h3 class="text-[18px] font-medium leading-snug">Boğaz, liman ve yol beklemelerini anında etkilenen tesise bağlar.</h3>
+                                <p class="text-[13px] leading-relaxed" style="color:var(--ink-2)">
+                                    Kara, deniz ve hava filosu gerçek rota geometrileri üzerinde izlenir. Canlı kargo uçuşları ve gönüllü AIS gemileri şirket filosundan ayrıştırılmış katmanlarda gösterilir.
+                                </p>
+                                <div class="flex flex-wrap gap-2 pt-1 text-xs">
+                                    <span class="landing-session-pill"><span class="w-2 h-2 rounded-full" style="background:var(--accent)"></span>Karayolu &amp; Trafik</span>
+                                    <span class="landing-session-pill"><span class="w-2 h-2 rounded-full" style="background:var(--sea)"></span>Deniz &amp; Canlı AIS</span>
+                                    <span class="landing-session-pill"><span class="w-2 h-2 rounded-full" style="background:var(--air)"></span>Hava Kargo &amp; ADS-B</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- TAB 3: WORKFORCE MOBILITY -->
+                    <div id="stage-panel-personel" role="tabpanel" class="landing-stage-panel p-5 md:p-6 hidden">
+                        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+                            <div class="lg:col-span-7 space-y-3">
+                                <div class="grid grid-cols-3 gap-2.5 text-xs">
+                                    <div class="surface-card p-3">
+                                        <div class="muted">Kocaeli · PLC Uzmanı</div>
+                                        <div class="text-[13px] font-medium mt-1" style="color:var(--bad)">Eksik −1</div>
+                                        <div class="muted mt-0.5">Takviye gerekiyor</div>
+                                    </div>
+                                    <div class="surface-card p-3">
+                                        <div class="muted">Bursa · PLC Uzmanı</div>
+                                        <div class="text-[13px] font-medium mt-1" style="color:var(--ok)">+2 Verilebilir</div>
+                                        <div class="muted mt-0.5">En az görev alan seçilir</div>
+                                    </div>
+                                    <div class="surface-card p-3">
+                                        <div class="muted">Görev Sonrası</div>
+                                        <div class="text-[13px] font-medium mt-1" style="color:var(--staff)">72 saat dinlenme</div>
+                                        <div class="muted mt-0.5">Otomatik dönüş &amp; koruma</div>
+                                    </div>
+                                </div>
+                                <div class="landing-flow-step is-active">
+                                    <span class="landing-dot" style="background:var(--staff)" aria-hidden="true"></span>
+                                    <div class="min-w-0">
+                                        <div class="text-[13px] font-medium">Yolda → Görevde → Otomatik Dönüş → Dinlenmede</div>
+                                        <div class="text-xs muted mt-0.5">Personel yolculuk bitince hedef tesiste sayılır; görev süresi dolunca ana tesisine döner ve 72 saat boyunca yeniden görevlendirilmez.</div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="lg:col-span-5 space-y-3">
+                                <p class="eyebrow">Yetkinlik Açığı &amp; Adil Rotasyon</p>
+                                <h3 class="text-[18px] font-medium leading-snug">Aynı uzmanı yormadan doğru fabrikaya yönlendirin.</h3>
+                                <p class="text-[13px] leading-relaxed" style="color:var(--ink-2)">
+                                    Sözleşme uygunluğu, tesis kadro fazlası ve geçmiş görev sayısı her adımda otomatik denetlenir. Hedefe varmadan geri çağrılan görevler dinlenme veya maliyet yazmaz.
+                                </p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- CAPABILITIES -->
+            <section id="yetkinlikler" class="landing-section landing-reveal" data-scroll>
+                <div class="max-w-2xl mb-8">
+                    <p class="eyebrow">Yetkinlikler</p>
+                    <h2 class="landing-h2 mt-2">Operasyon kesintilerini yönetilebilir kararlara dönüştüren dört modül.</h2>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <article class="surface-card landing-glow p-6 space-y-2.5">
+                        <span class="landing-icon" style="color:var(--accent)"><i class="fa-solid fa-boxes-stacked" aria-hidden="true"></i></span>
+                        <h3 class="text-[15px] font-medium">Tesisler Arası Stok Paylaştırma</h3>
+                        <p class="text-[13px] leading-relaxed" style="color:var(--ink-2)">
+                            Her tesisin günlük tüketim hızı, emniyet stoğu ve yetme süresi (TTS) sürekli hesaplanır. Bir sevkiyat geciktiğinde yalnızca gerçekten risk oluşturan açıklar için, bağışçı tesisin kendi üretimini tehlikeye atmadan dinamik transfer önerisi üretilir.
+                        </p>
+                    </article>
+
+                    <article class="surface-card landing-glow p-6 space-y-2.5">
+                        <span class="landing-icon" style="color:var(--sea)"><i class="fa-solid fa-earth-europe" aria-hidden="true"></i></span>
+                        <h3 class="text-[15px] font-medium">Küresel Lojistik Radar &amp; Canlı Akışlar</h3>
+                        <p class="text-[13px] leading-relaxed" style="color:var(--ink-2)">
+                            Kara, deniz ve hava filosu gerçek karayolu geometrileri, boğaz-kanal hatları ve zaman bazlı trafik modeliyle haritada izlenir. Canlı kargo uçuşları ve gönüllü AIS gemi katmanı tek haritada, şirket filosundan net biçimde ayrıştırılarak gösterilir.
+                        </p>
+                    </article>
+
+                    <article class="surface-card landing-glow p-6 space-y-2.5">
+                        <span class="landing-icon" style="color:var(--staff)"><i class="fa-solid fa-users-gear" aria-hidden="true"></i></span>
+                        <h3 class="text-[15px] font-medium">Uzman Personel Mobilitesi</h3>
+                        <p class="text-[13px] leading-relaxed" style="color:var(--ink-2)">
+                            Tesis × uzmanlık yetkinlik açığı matrisiyle hangi fabrikada hangi rolde açık veya fazla olduğu anında görülür. Adil rotasyon (en az görev alan öncelikli), seyahat süresi takibi, görev bitiminde otomatik dönüş ve 72 saat dinlenme kuralı yerleşiktir.
+                        </p>
+                    </article>
+
+                    <article class="surface-card landing-glow p-6 space-y-2.5">
+                        <span class="landing-icon" style="color:var(--ok)"><i class="fa-solid fa-chart-line" aria-hidden="true"></i></span>
+                        <h3 class="text-[15px] font-medium">Karar Motoru, Raporlama &amp; Denetim</h3>
+                        <p class="text-[13px] leading-relaxed" style="color:var(--ink-2)">
+                            Aksama, malzeme sevkiyatı ve personel görevlendirme raporları tarih ve tesis filtresiyle anında grafiklenir, CSV olarak indirilir veya yazdırılır. Tüm onay, red ve geri çağırma işlemleri nedenleriyle birlikte işlem kaydında saklanır.
+                        </p>
+                    </article>
+                </div>
+            </section>
+
+            <!-- HOW IT WORKS -->
+            <section id="nasil-calisir" class="landing-section landing-reveal" data-scroll>
+                <div class="max-w-2xl mb-8">
+                    <p class="eyebrow">Nasıl Çalışır?</p>
+                    <h2 class="landing-h2 mt-2">Kriz anında e-posta ve telefon trafiğini üç adıma indirin.</h2>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div class="surface-card landing-glow landing-step-card is-active p-5 space-y-2">
+                        <span class="font-mono text-xs" style="color:var(--accent)">01 / TESPİT</span>
+                        <h3 class="text-[14px] font-medium">Telemetri ve radar tek kanalda</h3>
+                        <p class="text-[13px] leading-relaxed" style="color:var(--ink-2)">
+                            Liman grevi, yol kapanması, hava kargo rötarı veya vardiya açığı API ya da simülasyon üzerinden asenkron kuyruğa alınır ve ilgili tesislerle eşleştirilir.
+                        </p>
+                    </div>
+
+                    <div class="surface-card landing-glow landing-step-card p-5 space-y-2">
+                        <span class="font-mono text-xs" style="color:var(--accent)">02 / ÖNERİ</span>
+                        <h3 class="text-[14px] font-medium">Maliyet ve önlenen ceza hesabı</h3>
+                        <p class="text-[13px] leading-relaxed" style="color:var(--ink-2)">
+                            Karar motoru acil nakliye maliyetini ve önlenecek gecikme cezasını şeffaf biçimde hesaplar; uygun bağışçı yoksa sahte öneri üretmek yerine ekibi uyarır.
+                        </p>
+                    </div>
+
+                    <div class="surface-card landing-glow landing-step-card p-5 space-y-2">
+                        <span class="font-mono text-xs" style="color:var(--accent)">03 / KARAR &amp; TAKİP</span>
+                        <h3 class="text-[14px] font-medium">Anlık senkronizasyon ve kapanış</h3>
+                        <p class="text-[13px] leading-relaxed" style="color:var(--ink-2)">
+                            Onaylanan sevkiyatlar varış anında hedef stoğa işlenir, görevlendirilen uzmanlar süre bitiminde kendi tesisine döner; tüm ekipler güncellemeyi canlı görür.
+                        </p>
+                    </div>
+                </div>
+            </section>
+
+            <!-- GOVERNANCE -->
+            <section id="yonetisim" class="landing-section landing-reveal" data-scroll>
+                <div class="surface-card landing-glow p-6 md:p-8">
+                    <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+                        <div class="lg:col-span-5 space-y-2">
+                            <p class="eyebrow">Kurumsal Güvenlik &amp; Yönetişim</p>
+                            <h2 class="landing-h2">Yetki sınırları net, her karar kayıt altında.</h2>
+                        </div>
+                        <div class="lg:col-span-7 grid grid-cols-1 sm:grid-cols-3 gap-4">
+                            <div class="p-3.5 rounded-xl border" style="border-color:var(--line); background:var(--sunken)">
+                                <div class="text-[13px] font-medium">Rol Bazlı Erişim</div>
+                                <p class="text-xs muted mt-1">İzleyici, Operatör ve Yönetici rolleri ile sunucu tarafı yetki kontrolü.</p>
+                            </div>
+                            <div class="p-3.5 rounded-xl border" style="border-color:var(--line); background:var(--sunken)">
+                                <div class="text-[13px] font-medium">Eşzamanlılık Koruması</div>
+                                <p class="text-xs muted mt-1">Aynı emrin iki kez onaylanmasını veya stoğun eksiye düşmesini engelleyen kilit mimarisi.</p>
+                            </div>
+                            <div class="p-3.5 rounded-xl border" style="border-color:var(--line); background:var(--sunken)">
+                                <div class="text-[13px] font-medium">Değiştirilemez Kayıt</div>
+                                <p class="text-xs muted mt-1">Kim, neyi, ne zaman ve hangi gerekçeyle onayladı/reddetti — sistem sıfırlansa da korunur.</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- FINAL CTA -->
+            <section class="landing-section landing-reveal" data-scroll>
+                <div class="surface-card landing-glow p-7 md:p-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+                    <div class="space-y-1.5">
+                        <p class="eyebrow">Canlı Kontrol Kulesi</p>
+                        <h2 class="landing-h2">Üretim ağınızı tek ekrandan yönetmeye başlayın.</h2>
+                        <p class="text-[13px]" style="color:var(--ink-2)">Mevcut hesabınızla giriş yapın veya yeni bir izleyici hesabı oluşturup sistemi inceleyin.</p>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-3 shrink-0">
+                        <a data-auth-guest href="/login.html#kayit" class="btn btn-secondary !px-5 !py-2.5">Hesap Oluştur</a>
+                        <a data-auth-guest href="/login.html" class="btn btn-primary !px-5 !py-2.5">
+                            Giriş Yap <i class="fa-solid fa-arrow-right text-xs" aria-hidden="true"></i>
+                        </a>
+                        <a data-auth-signed href="/index.html" class="btn btn-primary !px-5 !py-2.5 hidden">
+                            Panele Dön <i class="fa-solid fa-arrow-right text-xs" aria-hidden="true"></i>
+                        </a>
+                    </div>
+                </div>
+            </section>
+
+        </div>
+    </main>
+
+    <footer class="border-t mt-8" style="border-color:var(--line)">
+        <div class="landing-shell py-6 flex flex-wrap items-center justify-between gap-3 text-xs muted">
+            <span>ERPES Operasyon Kulesi — Çoklu tesis kaynak, filo ve personel kontrol platformu.</span>
+            <div class="flex items-center gap-4">
+                <a href="#vitrin" class="hover:underline">Önizleme</a>
+                <a href="#yetkinlikler" class="hover:underline">Yetkinlikler</a>
+                <a href="#nasil-calisir" class="hover:underline">Nasıl Çalışır?</a>
+                <a href="/login.html" data-auth-guest class="hover:underline">Giriş Yap</a>
+                <a href="/index.html" data-auth-signed class="hover:underline hidden">Panele Dön</a>
+            </div>
+        </div>
+    </footer>
+
+    <script src="/js/ambient.js?v=36"></script>
+    <script src="/js/landing.js?v=36"></script>
+</body>
+</html>

@@ -50,7 +50,7 @@
 
 * { box-sizing: border-box; }
 
-html { background: var(--bg); transition: background-color 0.4s; }
+html { background: var(--bg); transition: background-color 0.4s; scroll-behavior: smooth; }
 
 body {
     font-family: var(--sans);
@@ -721,4 +721,264 @@ body:not([data-role="Viewer"]) .viewer-note { display: none; }
         scroll-behavior: auto !important;
     }
     .approval-burst { display: none; }
+}
+
+
+/* ------------------------------------------------------------------
+   Landing page
+   ------------------------------------------------------------------ */
+:root:not([data-theme="dark"]) body.landing-body #aura {
+    opacity: 0.36;
+}
+
+.landing-shell {
+    position: relative;
+    z-index: 1;
+    max-width: 1120px;
+    margin: 0 auto;
+    padding: 0 24px;
+}
+
+.landing-shell [id] {
+    scroll-margin-top: 84px;
+}
+
+.landing-hero {
+    padding: 64px 0 48px;
+}
+
+.landing-hero .eyebrow {
+    color: var(--ink);
+    opacity: 0.72;
+}
+
+.landing-title {
+    font-size: clamp(34px, 5vw, 58px);
+    font-weight: 500;
+    line-height: 1.05;
+    letter-spacing: -0.035em;
+    color: var(--ink);
+}
+
+.landing-lead {
+    font-size: 15.5px;
+    line-height: 1.65;
+    color: var(--ink);
+    opacity: 0.82;
+    max-width: 58ch;
+}
+
+.landing-section {
+    padding: 56px 0;
+    border-top: 1px solid var(--line);
+}
+
+.landing-h2 {
+    font-size: clamp(24px, 2.8vw, 34px);
+    font-weight: 500;
+    letter-spacing: -0.028em;
+    line-height: 1.15;
+    color: var(--ink);
+}
+
+.landing-icon {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--sunken);
+    border: 1px solid var(--line);
+    font-size: 14px;
+    transition: transform 0.35s var(--ease), border-color 0.25s;
+}
+
+.landing-glow {
+    position: relative;
+    overflow: hidden;
+    transition: transform 0.35s var(--ease), border-color 0.25s, box-shadow 0.35s var(--ease);
+}
+
+.landing-glow::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.35s var(--ease);
+    background: radial-gradient(360px circle at var(--mx, 50%) var(--my, 50%),
+        color-mix(in srgb, var(--accent) 12%, transparent), transparent 68%);
+}
+
+.landing-glow:hover::before { opacity: 1; }
+.landing-glow:hover { border-color: var(--line-2); }
+.landing-glow:hover .landing-icon { transform: translateY(-2px); border-color: var(--line-2); }
+
+/* Interactive product showcase stage */
+.landing-stage {
+    border-radius: 20px;
+    background: var(--surface);
+    border: 1px solid var(--line-2);
+    box-shadow: var(--shadow);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    overflow: hidden;
+}
+
+.landing-stage-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 18px;
+    border-bottom: 1px solid var(--line);
+    background: var(--sunken);
+}
+
+.landing-stage-panel {
+    animation: landingPanelIn 0.38s var(--ease) both;
+}
+
+@keyframes landingPanelIn {
+    from { opacity: 0; transform: translateY(8px); }
+}
+
+.landing-flow-step {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 12px 14px;
+    border-radius: 12px;
+    background: var(--sunken);
+    border: 1px solid var(--line);
+    transition: border-color 0.25s, background-color 0.25s;
+}
+
+.landing-flow-step.is-active {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 7%, var(--sunken));
+}
+
+.landing-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 999px;
+    margin-top: 5px;
+    flex-shrink: 0;
+}
+
+.landing-pulse {
+    animation: landingPulse 2.2s ease-in-out infinite;
+}
+
+@keyframes landingPulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.45; transform: scale(0.85); }
+}
+
+.landing-progress-track {
+    height: 6px;
+    border-radius: 999px;
+    background: var(--sunken);
+    border: 1px solid var(--line);
+    overflow: hidden;
+}
+
+.landing-progress-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: var(--accent);
+    transition: width 0.7s var(--ease), background-color 0.35s;
+}
+
+/* Animated SVG radar preview */
+.landing-radar-svg {
+    width: 100%;
+    height: 220px;
+    display: block;
+    border-radius: 14px;
+    background: var(--sunken);
+    border: 1px solid var(--line);
+}
+
+.landing-route-dash {
+    stroke-dasharray: 5 5;
+    animation: landingDash 16s linear infinite;
+}
+
+@keyframes landingDash {
+    from { stroke-dashoffset: 100; }
+    to { stroke-dashoffset: 0; }
+}
+
+.landing-ring-ping {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: landingPing 2.4s var(--ease) infinite;
+}
+
+@keyframes landingPing {
+    from { opacity: 0.85; transform: scale(0.7); }
+    to { opacity: 0; transform: scale(2.1); }
+}
+
+.landing-session-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    color: var(--ink-2);
+    background: var(--sunken);
+    border: 1px solid var(--line);
+}
+
+.landing-step-card {
+    cursor: pointer;
+    text-align: left;
+    transition: border-color 0.25s, transform 0.3s var(--ease);
+}
+
+.landing-step-card.is-active {
+    border-color: var(--accent);
+}
+
+.landing-reveal {
+    animation: landingFade 0.6s var(--ease) both;
+}
+
+.landing-reveal.await-scroll {
+    opacity: 0;
+    transform: translateY(14px);
+    animation: none;
+    transition: opacity 0.6s var(--ease), transform 0.6s var(--ease);
+}
+
+.landing-reveal.await-scroll.is-visible {
+    opacity: 1;
+    transform: translateY(0);
+}
+
+@keyframes landingFade {
+    from { opacity: 0; transform: translateY(12px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    .landing-reveal, .landing-stage-panel, .landing-pulse, .landing-route-dash, .landing-ring-ping {
+        animation: none !important;
+        transition: none !important;
+        opacity: 1 !important;
+        transform: none !important;
+    }
+}
+
+@media (max-width: 640px) {
+    .landing-shell { padding: 0 16px; }
+    .landing-hero { padding: 36px 0 32px; }
+    .landing-section { padding: 36px 0; }
+    .landing-radar-svg { height: 185px; }
 }
