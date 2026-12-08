@@ -31,7 +31,7 @@ public static class WorkforceMovement
         order.Status = "OnSite";
         worker.Status = "OnAssignment";
         to.CurrentWorkerCount++;
-        to.ActiveCapacityPercent = Math.Round(Math.Max(60.0, to.ActiveCapacityPercent - 6.5), 1);
+        to.ActiveCapacityPercent = Math.Round(Math.Max(0.0, to.ActiveCapacityPercent - 6.5), 1);
     }
 
     /// <summary>
@@ -44,11 +44,11 @@ public static class WorkforceMovement
         if (reached)
         {
             host.CurrentWorkerCount = Math.Max(0, host.CurrentWorkerCount - 1);
-            host.ActiveCapacityPercent = Math.Round(Math.Min(115.0, host.ActiveCapacityPercent + 6.5), 1);
+            host.ActiveCapacityPercent = Math.Round(host.ActiveCapacityPercent + 6.5, 1);
             worker.RestUntil = at + Rest;
         }
         home.CurrentWorkerCount++;
-        home.ActiveCapacityPercent = Math.Round(Math.Max(60.0, home.ActiveCapacityPercent - 5.5), 1);
+        home.ActiveCapacityPercent = Math.Round(Math.Max(0.0, home.ActiveCapacityPercent - 5.5), 1);
 
         order.Status = reached ? "Completed" : "Recalled";
         // Recalled on the way: the assignment never started.
@@ -61,6 +61,6 @@ public static class WorkforceMovement
     private static void Leave(Plant donor)
     {
         donor.CurrentWorkerCount = Math.Max(0, donor.CurrentWorkerCount - 1);
-        donor.ActiveCapacityPercent = Math.Round(Math.Min(115.0, donor.ActiveCapacityPercent + 5.5), 1);
+        donor.ActiveCapacityPercent = Math.Round(donor.ActiveCapacityPercent + 5.5, 1);
     }
 }

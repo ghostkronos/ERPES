@@ -40,11 +40,24 @@ public static class EventCatalog
         telemetry.EventType != AircraftFault || FleetCatalog.Aircraft.Any(a =>
             a.Callsign == telemetry.TransportCode && a.Track.Stops.Any(s => s.Code == telemetry.LocationCode));
 
-    /// <summary>An unprompted event: usually a hold somewhere on the fleet's routes, sometimes a plant event.</summary>
-    public static TelemetryDto RandomEvent()
+    /// <summary>
+    /// An unprompted event: half are supply disruptions that delay a stock-carrying ship or flight and
+    /// propose a material transfer; the rest split between plant staff events and general route holds.
+    /// </summary>
+    public static TelemetryDto RandomEvent(DateTime simNow, IReadOnlyCollection<ExternalTelemetryAlert> holds,
+        IReadOnlyCollection<InventoryItem>? inventory = null)
     {
-        if (Random.Shared.Next(4) == 0) return PlantEvent();
+        return Random.Shared.Next(4) switch
+        {
+            0 => SupplyDisruption("MarineLogistics", simNow, holds, inventory),
+            1 => SupplyDisruption("AirCargo", simNow, holds, inventory),
+            2 => PlantEvent(),
+            _ => RouteHold()
+        };
+    }
 
+    private static TelemetryDto RouteHold()
+    {
         var kind = Pick(Holds);
         var unit = Pick(FleetCatalog.Units
             .Where(u => u.Track.Stops.Any(s => IsAt(kind, s.Code)))
@@ -88,10 +101,11 @@ public static class EventCatalog
 
     /// <summary>
     /// A hold that catches one ship or flight before the next place on its route, delaying the plant it
-    /// supplies; the engine proposes a material transfer.
+    /// supplies; the engine proposes a material transfer. When <paramref name="inventory"/> is provided,
+    /// picks a unit whose delay actually breaches the target plant's safety buffer and has a donor with surplus.
     /// </summary>
     public static TelemetryDto SupplyDisruption(string sourceType, DateTime simNow,
-        IReadOnlyCollection<ExternalTelemetryAlert> holds)
+        IReadOnlyCollection<ExternalTelemetryAlert> holds, IReadOnlyCollection<InventoryItem>? inventory = null)
     {
         var units = sourceType == "AirCargo"
             ? FleetCatalog.Aircraft.Select(a => (Unit: (FleetUnit)a, a.Material, Label: a.Callsign))
@@ -99,6 +113,31 @@ public static class EventCatalog
 
         foreach (var (unit, material, label) in units.OrderBy(_ => Random.Shared.Next()).ToList())
         {
+            var plant = FleetCatalog.Plant(unit.Plant);
+            int minCrisisHours = 0;
+            if (inventory != null)
+            {
+                var targetInv = inventory.FirstOrDefault(
+                    i => i.PlantId == plant.Id && i.MaterialCode == material && i.DailyConsumptionRate > 0);
+                if (sourceType != "AirCargo")
+                {
+                    targetInv ??= inventory.FirstOrDefault(i => i.PlantId == plant.Id && i.DailyConsumptionRate > 0);
+                    if (targetInv == null) continue;
+                }
+
+                string effectiveMaterial = targetInv?.MaterialCode ?? material;
+                bool hasDonor = inventory.Any(
+                    i => i.MaterialCode == effectiveMaterial && i.PlantId != plant.Id && i.Quantity - i.SafetyStockThreshold >= 1);
+                if (!hasDonor) continue;
+
+                if (targetInv != null)
+                {
+                    double bufferHours = Math.Max(0,
+                        (targetInv.Quantity - targetInv.SafetyStockThreshold) / targetInv.DailyConsumptionRate * 24.0);
+                    minCrisisHours = (int)Math.Floor(bufferHours) + 6;
+                }
+            }
+
             // The trip as it is really sailed, with the waits earlier holds already cause.
             var trip = HoldSchedule.At(simNow, unit.Travel, unit.Phase, HoldSchedule.On(unit, holds));
             DateTime ReachedAt(RouteStop s) => trip.Waits.Where(w => w.Share < s.Share)
@@ -107,13 +146,12 @@ public static class EventCatalog
             if (stop == null) continue;
             var location = FleetCatalog.Location(stop.Code)!;
             var kind = Pick(Holds.Where(k => k.SourceType == sourceType && IsAt(k, stop.Code)).ToList());
-            // Long enough to still be in force when the unit gets there, and to outlast a wait already there.
+            // Long enough to still be in force when the unit gets there, outlast any existing wait, and breach safety stock.
             var free = trip.Waits.FirstOrDefault(w => w.Share == stop.Share)?.Until ?? ReachedAt(stop);
             var needed = (int)Math.Ceiling((free - simNow).TotalHours) + 2;
-            var hours = Math.Max(needed, Random.Shared.Next(kind.MinHours, kind.MaxHours + 1));
+            var hours = Math.Max(Math.Max(needed, minCrisisHours), Random.Shared.Next(kind.MinHours, kind.MaxHours + 1));
             if (hours > TelemetryDto.MaxHoldHours) continue;
 
-            var plant = FleetCatalog.Plant(unit.Plant);
             return new TelemetryDto
             {
                 SourceType = sourceType,

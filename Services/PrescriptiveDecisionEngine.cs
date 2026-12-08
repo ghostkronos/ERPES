@@ -147,6 +147,35 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
         }
     }
 
+    private static double ComputeMaterialShortfall(InventoryItem? targetInventory, double dailyConsumption, int delayHours)
+    {
+        double delayDays = delayHours / 24.0;
+        if (targetInventory == null)
+            return Math.Max(1, Math.Ceiling(delayDays * dailyConsumption));
+
+        double projectedRemaining = targetInventory.Quantity - (delayDays * dailyConsumption);
+        if (projectedRemaining >= targetInventory.SafetyStockThreshold)
+            return 0;
+
+        double lineDeficit = (delayDays * dailyConsumption) - targetInventory.Quantity;
+        double safetyGap = targetInventory.SafetyStockThreshold - Math.Max(0, projectedRemaining);
+        return Math.Max(1, Math.Ceiling(Math.Max(lineDeficit, safetyGap)));
+    }
+
+    private async Task<InventoryItem?> FindBestDonorAsync(
+        string materialCode, int excludePlantId, CancellationToken cancellationToken)
+    {
+        var candidates = await _dbContext.InventoryItems
+            .Include(i => i.Plant)
+            .Where(i => i.MaterialCode == materialCode && i.PlantId != excludePlantId && i.Quantity > i.SafetyStockThreshold)
+            .ToListAsync(cancellationToken);
+
+        return candidates
+            .OrderByDescending(i => i.Quantity - i.SafetyStockThreshold)
+            .ThenBy(i => i.PlantId)
+            .FirstOrDefault();
+    }
+
     private async Task HandleLogisticsDelayAsync(TelemetryDto telemetry, CancellationToken cancellationToken)
     {
         var targetPlant = await ResolveTargetPlantAsync(telemetry.TargetPlantId, cancellationToken);
@@ -163,31 +192,89 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
 
         double ttsDays = targetInventory.TimeToSurviveDays;
         int delayHours = telemetry.DelayHours > 0 ? telemetry.DelayHours : 120;
-        int deficitUnits = materialCode == "STEEL-COIL-S2" ? 1200 : 800;
+        double shortfall = ComputeMaterialShortfall(targetInventory, targetInventory.DailyConsumptionRate, delayHours);
 
-        var donorInventory = await _dbContext.InventoryItems
-            .Include(i => i.Plant)
-            .Where(i => i.MaterialCode == targetInventory.MaterialCode && i.PlantId != targetPlant.Id)
-            .OrderByDescending(i => (i.Quantity - i.SafetyStockThreshold))
-            .FirstOrDefaultAsync(cancellationToken);
+        if (shortfall <= 0)
+        {
+            var infoAlert = new ExternalTelemetryAlert
+            {
+                SourceType = telemetry.SourceType,
+                EventType = telemetry.EventType,
+                TransportCode = telemetry.TransportCode ?? "MSC-ROTTERDAM-991",
+                Origin = "Uluslararası Deniz Hattı",
+                Destination = targetPlant.Name,
+                TargetPlantId = targetPlant.Id,
+                MaterialCode = targetInventory.MaterialCode,
+                DelayHours = delayHours,
+                Severity = "Warning",
+                Title = $"Deniz lojistik gecikmesi: {telemetry.TransportCode} (+{delayHours} saat)",
+                Description = telemetry.Description ?? $"{targetPlant.Name} tesisine gelen deniz sevkiyatı {delayHours} saat gecikti. Mevcut stok yetme süresi {ttsDays:F1} gün.",
+                ActionSuggestion = $"Tesisin emniyet stoğu üzerindeki tamponu {delayHours} saatlik gecikmeyi karşılıyor; acil transfer gerekmiyor.",
+                RiskPenaltyAmount = 0,
+                IsResolved = false,
+                CreatedAt = DateTime.UtcNow
+            };
+            ApplyHold(infoAlert, telemetry);
+            await using var infoTx = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
+            _dbContext.ExternalTelemetryAlerts.Add(infoAlert);
+            await _dbContext.SaveChangesAsync(cancellationToken);
+            await RecomputePlantStatusAsync(targetPlant, cancellationToken);
+            await KpiCalculator.SaveWithKpisAsync(_dbContext, cancellationToken);
+            await infoTx.CommitAsync(cancellationToken);
+            await _hubContext.Clients.All.SendAsync("ReceiveTelemetryAlert", infoAlert, cancellationToken);
+            return;
+        }
 
-        var donorPlant = donorInventory?.Plant
-            ?? await _dbContext.Plants.Where(p => p.Id != targetPlant.Id).OrderBy(p => p.Id)
-                .FirstOrDefaultAsync(cancellationToken);
-        if (donorPlant == null) return;
-        int fromPlantId = donorPlant.Id;
-        string fromPlantName = donorPlant.Name;
+        var donorInventory = await FindBestDonorAsync(targetInventory.MaterialCode, targetPlant.Id, cancellationToken);
+        double donorSurplus = donorInventory != null
+            ? Math.Floor(donorInventory.Quantity - donorInventory.SafetyStockThreshold)
+            : 0;
+
+        if (donorInventory?.Plant == null || donorSurplus < 1)
+        {
+            decimal uncoveredPenalty = CostModel.MaterialDelayPenalty(
+                targetInventory.MaterialCode, shortfall, targetInventory.DailyConsumptionRate, delayHours);
+            var noDonorAlert = new ExternalTelemetryAlert
+            {
+                SourceType = telemetry.SourceType,
+                EventType = telemetry.EventType,
+                TransportCode = telemetry.TransportCode ?? "MSC-ROTTERDAM-991",
+                Origin = "Uluslararası Deniz Hattı",
+                Destination = targetPlant.Name,
+                TargetPlantId = targetPlant.Id,
+                MaterialCode = targetInventory.MaterialCode,
+                DelayHours = delayHours,
+                Severity = "Critical",
+                Title = $"Deniz lojistik aksaması: {telemetry.TransportCode} (+{delayHours} saat gecikme)",
+                Description = telemetry.Description ?? $"{targetPlant.Name} tesisine gelen deniz sevkiyatı gecikti. Stok yetme süresi {ttsDays:F1} güne düştü.",
+                ActionSuggestion = $"Emniyet stoğu fazlası olan bağışçı tesis bulunamadı ({shortfall:N0} {targetInventory.Unit} açık); dış tedarik veya üretim planı revizyonu gerekiyor.",
+                RiskPenaltyAmount = uncoveredPenalty,
+                IsResolved = false,
+                CreatedAt = DateTime.UtcNow
+            };
+            targetPlant.Status = "Critical";
+            ApplyHold(noDonorAlert, telemetry);
+            await using var noDonorTx = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
+            _dbContext.ExternalTelemetryAlerts.Add(noDonorAlert);
+            await KpiCalculator.SaveWithKpisAsync(_dbContext, cancellationToken);
+            await noDonorTx.CommitAsync(cancellationToken);
+            await _hubContext.Clients.All.SendAsync("ReceiveTelemetryAlert", noDonorAlert, cancellationToken);
+            return;
+        }
+
+        var donorPlant = donorInventory.Plant;
+        double transferQty = Math.Min(shortfall, donorSurplus);
         decimal estimatedFreightCost = CostModel.FreightCost(donorPlant, targetPlant, "ExpressTruck");
         decimal slaPenalty = CostModel.MaterialDelayPenalty(
-            targetInventory.MaterialCode, deficitUnits, targetInventory.DailyConsumptionRate, delayHours);
+            targetInventory.MaterialCode, transferQty, targetInventory.DailyConsumptionRate, delayHours);
 
         var transferOrder = new MaterialTransferOrder
         {
             MaterialCode = targetInventory.MaterialCode,
             MaterialName = targetInventory.MaterialName,
-            Quantity = deficitUnits,
+            Quantity = transferQty,
             Unit = targetInventory.Unit,
-            FromPlantId = fromPlantId,
+            FromPlantId = donorPlant.Id,
             ToPlantId = targetPlant.Id,
             TransportMode = "ExpressTruck",
             EstimatedCost = estimatedFreightCost,
@@ -211,9 +298,9 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
             MaterialCode = targetInventory.MaterialCode,
             DelayHours = delayHours,
             Severity = "Critical",
-            Title = $"Deniz lojistik aksaması: {telemetry.TransportCode} (+{telemetry.DelayHours} saat gecikme)",
+            Title = $"Deniz lojistik aksaması: {telemetry.TransportCode} (+{delayHours} saat gecikme)",
             Description = telemetry.Description ?? $"{targetPlant.Name} tesisine gelen deniz sevkiyatı gecikti. Stok yetme süresi {ttsDays:F1} güne düştü.",
-            ActionSuggestion = $"{fromPlantName} emniyet stoğundan {deficitUnits:N0} {targetInventory.Unit} {targetInventory.MaterialName} ekspres tır ile sevk edilmesi önerildi. Maliyet: €{estimatedFreightCost:N0} | Önlenen Ceza: €{slaPenalty:N0}.",
+            ActionSuggestion = $"{donorPlant.Name} emniyet stoğu fazlasından {transferQty:N0} {targetInventory.Unit} {targetInventory.MaterialName} ekspres tır ile sevk edilmesi önerildi. Maliyet: €{estimatedFreightCost:N0} | Önlenen Ceza: €{slaPenalty:N0}.",
             RiskPenaltyAmount = slaPenalty,
             AssociatedMaterialTransferOrderId = transferOrder.Id,
             IsResolved = false,
@@ -236,28 +323,86 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
         if (targetPlant == null) return;
 
         string materialCode = telemetry.MaterialCode ?? "SENSOR-LIDAR-F2";
-
-        // The plant holding most of this material donates it.
-        var donorInventory = await _dbContext.InventoryItems
-            .Include(i => i.Plant)
-            .Where(i => i.MaterialCode == materialCode && i.PlantId != targetPlant.Id)
-            .OrderByDescending(i => i.Quantity)
-            .FirstOrDefaultAsync(cancellationToken);
-
-        var donorPlant = donorInventory?.Plant
-            ?? await _dbContext.Plants
-                .Where(p => p.Id != targetPlant.Id)
-                .OrderBy(p => p.Id)
-                .FirstOrDefaultAsync(cancellationToken);
-        if (donorPlant == null) return;
-
-        string materialName = donorInventory?.MaterialName ?? "ADAS Ön LiDAR & Radar Kiti";
         int delayHours = telemetry.DelayHours > 0 ? telemetry.DelayHours : 36;
-        int transferQty = materialCode == "SENSOR-LIDAR-F2" ? 250 : 350;
-        double dailyConsumption =
-            targetPlant.InventoryItems
-                .FirstOrDefault(i => i.MaterialCode == materialCode && i.DailyConsumptionRate > 0)?.DailyConsumptionRate
-            ?? (donorInventory is { DailyConsumptionRate: > 0 } ? donorInventory.DailyConsumptionRate : transferQty);
+        var targetInventory = targetPlant.InventoryItems
+            .FirstOrDefault(i => i.MaterialCode == materialCode && i.DailyConsumptionRate > 0);
+
+        var donorInventory = await FindBestDonorAsync(materialCode, targetPlant.Id, cancellationToken);
+        double dailyConsumption = targetInventory?.DailyConsumptionRate
+            ?? (donorInventory is { DailyConsumptionRate: > 0 } ? donorInventory.DailyConsumptionRate : 75);
+        double shortfall = ComputeMaterialShortfall(targetInventory, dailyConsumption, delayHours);
+
+        if (shortfall <= 0)
+        {
+            var infoAlert = new ExternalTelemetryAlert
+            {
+                SourceType = "AirCargo",
+                EventType = telemetry.EventType,
+                TransportCode = telemetry.TransportCode ?? "TK-CARGO-704",
+                Origin = "Avrupa Hava Kargo Hub",
+                Destination = targetPlant.Name,
+                TargetPlantId = targetPlant.Id,
+                MaterialCode = materialCode,
+                DelayHours = delayHours,
+                Severity = "Warning",
+                Title = $"Hava kargo rötarı: {telemetry.TransportCode} (+{delayHours} saat)",
+                Description = telemetry.Description ?? $"Hava kargo sevkiyatında +{delayHours} saat rötar oluştu.",
+                ActionSuggestion = $"Tesisin emniyet stoğu üzerindeki tamponu {delayHours} saatlik rötarı karşılıyor; acil transfer gerekmiyor.",
+                RiskPenaltyAmount = 0,
+                IsResolved = false,
+                CreatedAt = DateTime.UtcNow
+            };
+            ApplyHold(infoAlert, telemetry);
+            await using var infoTx = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
+            _dbContext.ExternalTelemetryAlerts.Add(infoAlert);
+            await _dbContext.SaveChangesAsync(cancellationToken);
+            await RecomputePlantStatusAsync(targetPlant, cancellationToken);
+            await KpiCalculator.SaveWithKpisAsync(_dbContext, cancellationToken);
+            await infoTx.CommitAsync(cancellationToken);
+            await _hubContext.Clients.All.SendAsync("ReceiveTelemetryAlert", infoAlert, cancellationToken);
+            return;
+        }
+
+        double donorSurplus = donorInventory != null
+            ? Math.Floor(donorInventory.Quantity - donorInventory.SafetyStockThreshold)
+            : 0;
+
+        if (donorInventory?.Plant == null || donorSurplus < 1)
+        {
+            decimal uncoveredPenalty = CostModel.MaterialDelayPenalty(materialCode, shortfall, dailyConsumption, delayHours);
+            var noDonorAlert = new ExternalTelemetryAlert
+            {
+                SourceType = "AirCargo",
+                EventType = telemetry.EventType,
+                TransportCode = telemetry.TransportCode ?? "TK-CARGO-704",
+                Origin = "Avrupa Hava Kargo Hub",
+                Destination = targetPlant.Name,
+                TargetPlantId = targetPlant.Id,
+                MaterialCode = materialCode,
+                DelayHours = delayHours,
+                Severity = "High",
+                Title = $"Hava kargo rötarı: {telemetry.TransportCode} (+{delayHours} saat)",
+                Description = telemetry.Description ?? $"Hava kargo sevkiyatında +{delayHours} saat rötar oluştu.",
+                ActionSuggestion = $"Emniyet stoğu fazlası olan bağışçı tesis bulunamadı ({shortfall:N0} adet açık); alternatif tedarik gerekiyor.",
+                RiskPenaltyAmount = uncoveredPenalty,
+                IsResolved = false,
+                CreatedAt = DateTime.UtcNow
+            };
+            ApplyHold(noDonorAlert, telemetry);
+            await using var noDonorTx = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
+            _dbContext.ExternalTelemetryAlerts.Add(noDonorAlert);
+            await _dbContext.SaveChangesAsync(cancellationToken);
+            await RecomputePlantStatusAsync(targetPlant, cancellationToken);
+            await KpiCalculator.SaveWithKpisAsync(_dbContext, cancellationToken);
+            await noDonorTx.CommitAsync(cancellationToken);
+            await _hubContext.Clients.All.SendAsync("ReceiveTelemetryAlert", noDonorAlert, cancellationToken);
+            return;
+        }
+
+        var donorPlant = donorInventory.Plant;
+        double transferQty = Math.Min(shortfall, donorSurplus);
+        string materialName = targetInventory?.MaterialName ?? donorInventory.MaterialName;
+        string unit = targetInventory?.Unit ?? donorInventory.Unit;
         decimal slaPenalty = CostModel.MaterialDelayPenalty(materialCode, transferQty, dailyConsumption, delayHours);
         decimal expressCost = CostModel.FreightCost(donorPlant, targetPlant, "ExpressVan");
 
@@ -266,7 +411,7 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
             MaterialCode = materialCode,
             MaterialName = materialName,
             Quantity = transferQty,
-            Unit = "Adet",
+            Unit = unit,
             FromPlantId = donorPlant.Id,
             ToPlantId = targetPlant.Id,
             TransportMode = "ExpressVan",
@@ -291,9 +436,9 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
             MaterialCode = materialCode,
             DelayHours = delayHours,
             Severity = "High",
-            Title = $"Hava kargo rötarı: {telemetry.TransportCode} (+{telemetry.DelayHours} saat)",
-            Description = telemetry.Description ?? $"Hava kargo sevkiyatında +{telemetry.DelayHours} saat rötar oluştu.",
-            ActionSuggestion = $"{donorPlant.Name} ({donorPlant.City}) emniyet stoğundan {transferQty} adet {materialName} ürününün ekspres araçla {targetPlant.City} tesisine sevk edilmesi önerildi (Maliyet: €{expressCost:N0}, Önlenen Ceza: €{slaPenalty:N0}).",
+            Title = $"Hava kargo rötarı: {telemetry.TransportCode} (+{delayHours} saat)",
+            Description = telemetry.Description ?? $"Hava kargo sevkiyatında +{delayHours} saat rötar oluştu.",
+            ActionSuggestion = $"{donorPlant.Name} ({donorPlant.City}) emniyet stoğu fazlasından {transferQty:N0} {unit} {materialName} ürününün ekspres araçla {targetPlant.City} tesisine sevk edilmesi önerildi (Maliyet: €{expressCost:N0}, Önlenen Ceza: €{slaPenalty:N0}).",
             RiskPenaltyAmount = slaPenalty,
             AssociatedMaterialTransferOrderId = transferOrder.Id,
             IsResolved = false,

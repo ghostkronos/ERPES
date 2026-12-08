@@ -5,6 +5,7 @@ using ERPES.ControlTower.Infrastructure.Security;
 using Microsoft.AspNetCore.Authorization;
 using ERPES.ControlTower.Services;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 
 namespace ERPES.ControlTower.Controllers;
 
@@ -126,7 +127,9 @@ public class OperationsController : ControllerBase
     private async Task<TelemetryDto> SupplyDisruptionAsync(string sourceType)
     {
         var simNow = _clock.Now;
-        return EventCatalog.SupplyDisruption(sourceType, simNow, await HoldSchedule.LoadAsync(_dbContext, simNow));
+        var holds = await HoldSchedule.LoadAsync(_dbContext, simNow);
+        var inventory = await _dbContext.InventoryItems.AsNoTracking().ToListAsync();
+        return EventCatalog.SupplyDisruption(sourceType, simNow, holds, inventory);
     }
 
     private async Task<IActionResult> QueueScenarioAsync(TelemetryDto chosen, string message)
