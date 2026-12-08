@@ -79,8 +79,8 @@ public sealed class SimClock
     }
 
     /// <summary>
-    /// Moves travelling orders and hold windows along with the clock, so progress and remaining waits stay
-    /// the same (expired windows too, or going back would revive them). Caller saves.
+    /// Moves open orders, rest periods and hold windows along with the clock, so progress and remaining waits
+    /// stay the same (expired windows too, or going back would revive them). Caller saves.
     /// </summary>
     public static async Task ShiftTravellingOrdersAsync(ApplicationDbContext db, TimeSpan shift)
     {
@@ -89,10 +89,17 @@ public sealed class SimClock
             order.DepartedAt += shift;
             order.ArrivesAt += shift;
         }
-        foreach (var order in await db.WorkerTransferOrders.Where(o => o.Status == "InTransit").ToListAsync())
+        foreach (var order in await db.WorkerTransferOrders
+                     .Where(o => o.Status == "InTransit" || o.Status == "OnSite").ToListAsync())
         {
             order.DepartedAt += shift;
             order.ArrivesAt += shift;
+            order.StartDate += shift;
+            order.EndDate += shift;
+        }
+        foreach (var worker in await db.Workers.Where(w => w.RestUntil != null).ToListAsync())
+        {
+            worker.RestUntil += shift;
         }
         foreach (var alert in await db.ExternalTelemetryAlerts.Where(a => a.HoldUntil != null).ToListAsync())
         {

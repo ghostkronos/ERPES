@@ -8,9 +8,9 @@ using Microsoft.EntityFrameworkCore;
 namespace ERPES.ControlTower.Services;
 
 /// <summary>
-/// Credits material shipments to their destination once the demo clock reaches their arrival time, and
-/// closes hold alerts whose window has passed. The database is read only when an order, a hold or the
-/// clock changed, or the next arrival or hold end is due.
+/// Credits material shipments to their destination once the demo clock reaches their arrival time, moves
+/// staff on arrival and at the end of their assignment, and closes hold alerts whose window has passed.
+/// The database is read only when an order, a hold or the clock changed, or the next such time is due.
 /// </summary>
 public sealed class ArrivalService : BackgroundService
 {
@@ -57,8 +57,73 @@ public sealed class ArrivalService : BackgroundService
     private async Task<DateTime?> ProcessDueAsync()
     {
         var arrival = await DeliverDueAsync();
+        var staffMove = await MoveDueStaffAsync();
         var holdEnd = await CloseExpiredHoldsAsync();
-        return holdEnd == null || arrival < holdEnd ? arrival : holdEnd;
+        return new[] { arrival, staffMove, holdEnd }.Min();
+    }
+
+    /// <summary>
+    /// Books due staff arrivals and returns (both at once after a big jump) and returns the next such time.
+    /// </summary>
+    private async Task<DateTime?> MoveDueStaffAsync()
+    {
+        using var scope = _scopes.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+
+        var open = await db.WorkerTransferOrders
+            .Include(o => o.Worker)
+            .Include(o => o.FromPlant)
+            .Include(o => o.ToPlant)
+            .Where(o => (o.Status == "InTransit" && o.ArrivesAt != null) || o.Status == "OnSite")
+            .ToListAsync();
+        var now = _clock.Now;
+        var messages = new List<string>();
+
+        void Record(WorkerTransferOrder order, string action, string summary, string message)
+        {
+            var entry = AuditEntry.By(System, action, summary);
+            entry.OrderType = "Worker";
+            entry.OrderId = order.Id;
+            db.AuditEntries.Add(entry);
+            messages.Add($"{message}: {summary}");
+        }
+
+        foreach (var order in open)
+        {
+            var worker = order.Worker!;
+            if (order.Status == "InTransit" && order.ArrivesAt <= now)
+            {
+                WorkforceMovement.Arrive(order, worker, order.ToPlant!);
+                Record(order, AuditActions.WorkerArrived,
+                    $"{worker.FullName}: {order.FromPlant!.City} → {order.ToPlant!.City}", "Personel tesise ulaştı");
+            }
+            if (order.Status == "OnSite" && order.EndDate <= now)
+            {
+                var home = (await db.Plants.FindAsync(worker.HomePlantId))!;
+                WorkforceMovement.Return(order, worker, order.ToPlant!, home, order.EndDate);
+                Record(order, AuditActions.WorkerReturned,
+                    $"{worker.FullName}: {order.ToPlant!.City} → {home.City}", "Görev süresi doldu, personel döndü");
+            }
+        }
+
+        if (messages.Count > 0)
+        {
+            // One save: state, KPIs and audit entries commit together.
+            await KpiCalculator.SaveWithKpisAsync(db);
+            foreach (var message in messages)
+            {
+                await _hub.Clients.All.SendAsync("ReceiveDelivery", new { Message = message });
+            }
+            var engine = scope.ServiceProvider.GetRequiredService<IPrescriptiveDecisionEngine>();
+            await _hub.Clients.All.SendAsync("ReceiveStateUpdate", await engine.GetDashboardStateAsync());
+        }
+
+        return open.Min(o => o.Status switch
+        {
+            "InTransit" => o.ArrivesAt,
+            "OnSite" => o.EndDate,
+            _ => (DateTime?)null
+        });
     }
 
     /// <summary>Closes hold alerts that have no proposal to decide, and returns the next hold end.</summary>

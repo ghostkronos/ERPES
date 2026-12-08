@@ -37,6 +37,8 @@ public static class AuditActions
     public const string WorkerCancelled = "WorkerCancelled";
     public const string WorkerDispatched = "WorkerDispatched";
     public const string WorkerRecalled = "WorkerRecalled";
+    public const string WorkerArrived = "WorkerArrived";
+    public const string WorkerReturned = "WorkerReturned";
     public const string SystemReset = "SystemReset";
     public const string RoleChanged = "RoleChanged";
 }

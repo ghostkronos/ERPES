@@ -25,9 +25,51 @@ function populateMatcherOptions() {
     }
 }
 
+const OPEN_ASSIGNMENT_STATUSES = ['InTransit', 'OnSite'];
+
+// Assignment and rest times are demo-clock times.
+function formatAssignmentTime(value) {
+    return value
+        ? new Date(value).toLocaleString('tr-TR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
+        : '';
+}
+
+// state: travelling | onsite | resting | free. `order` is the open assignment, if the state lists it.
+function workerAvailability(worker) {
+    const order = (currentState?.workerTransfers || [])
+        .find(o => o.workerId === worker.id && OPEN_ASSIGNMENT_STATUSES.includes(o.status));
+    if (worker.status === 'InTransit') {
+        const at = formatAssignmentTime(order?.arrivesAt);
+        return { state: 'travelling', order, text: at ? `Yolda (varış ${at})` : 'Yolda' };
+    }
+    if (worker.status === 'OnAssignment' || worker.currentPlantId !== worker.homePlantId) {
+        const at = formatAssignmentTime(order?.endDate);
+        return { state: 'onsite', order, text: at ? `Görevde (dönüş ${at})` : 'Görevde' };
+    }
+    if (worker.restUntil && Date.parse(worker.restUntil) > demoNow()) {
+        return { state: 'resting', text: `Dinlenmede (${formatAssignmentTime(worker.restUntil)} kadar)` };
+    }
+    return { state: 'free', text: '' };
+}
+
+function recallButton(order) {
+    return order
+        ? `<button data-needs="operator" onclick="recallWorker(${Number(order.id)})" class="btn btn-secondary shrink-0">Geri çağır</button>`
+        : '';
+}
+
+let workerDirectoryHtml = '';
+
+// Also runs on a timer, so the list is rebuilt only when its markup changes.
+function setWorkerDirectory(html) {
+    if (html === workerDirectoryHtml) return;
+    workerDirectoryHtml = html;
+    document.getElementById('worker-directory').innerHTML = html;
+}
+
 function renderWorkerDirectory() {
-    const list = document.getElementById('worker-directory');
-    const workers = currentState?.mobileWorkers || [];
+    if (!currentState) return;
+    const workers = currentState.mobileWorkers || [];
     const query = document.getElementById('worker-search').value.trim().toLocaleLowerCase('tr-TR');
     const cityOf = (w) => (currentState?.plants || []).find(p => p.id === w.currentPlantId)?.city || '';
 
@@ -37,15 +79,15 @@ function renderWorkerDirectory() {
     document.getElementById('worker-directory-count').textContent = `${matches.length} / ${workers.length} personel`;
 
     if (matches.length === 0) {
-        list.innerHTML = '<div class="text-[13px] text-zinc-400 text-center py-4">Aramaya uyan personel yok.</div>';
+        setWorkerDirectory('<div class="text-[13px] text-zinc-400 text-center py-4">Aramaya uyan personel yok.</div>');
         return;
     }
 
-    list.innerHTML = matches.map(w => {
-        const isAway = w.currentPlantId !== w.homePlantId;
-        const canDispatch = w.isMobilityAccepted && !isAway && w.status !== 'InTransit';
-        const status = isAway || w.status === 'InTransit'
-            ? '<span class="text-xs font-medium text-sky-400">Görevde</span>'
+    setWorkerDirectory(matches.map(w => {
+        const availability = workerAvailability(w);
+        const canDispatch = w.isMobilityAccepted && availability.state === 'free';
+        const status = availability.state !== 'free'
+            ? `<span class="text-xs font-medium ${availability.state === 'resting' ? 'text-amber-400' : 'text-sky-400'}">${escapeHtml(availability.text)}</span>`
             : w.isMobilityAccepted
             ? `<span class="text-xs text-emerald-400">Rotasyona uygun (€${Number(w.mobilityAllowanceRate)}/gün)</span>`
             : '<span class="text-xs text-zinc-400">Sabit kadro</span>';
@@ -60,9 +102,87 @@ function renderWorkerDirectory() {
                     <button data-needs="operator" onclick="openDispatchModal(${Number(w.id)})"
                             class="btn btn-secondary shrink-0">
                         Görevlendir
-                    </button>` : ''}
+                    </button>` : recallButton(availability.order)}
             </div>`;
-    }).join('');
+    }).join(''));
+}
+
+// Rest periods end with the demo clock, without a state update.
+setInterval(() => {
+    if (!currentState) return;
+    if (currentPage === 'personel') renderWorkerDirectory();
+    if (currentPage === 'tesisler') renderPlantCards(currentState.plants || []);
+}, 3000);
+
+// ---------- Skill gap matrix ----------
+
+let skillMatrixHtml = '';
+let skillMatrixLoading = false;
+let skillMatrixStale = false;
+
+function setSkillMatrix(html) {
+    if (html === skillMatrixHtml) return;
+    const box = document.getElementById('skill-matrix');
+    const scrolled = box.querySelector('.table-scroll')?.scrollLeft || 0;
+    skillMatrixHtml = html;
+    box.innerHTML = html;
+    const scroller = box.querySelector('.table-scroll');
+    if (scroller) scroller.scrollLeft = scrolled;
+}
+
+function skillCell(cell) {
+    const present = Number(cell?.present ?? 0);
+    const baseline = Number(cell?.baseline ?? 0);
+    if (present === 0 && baseline === 0) return '<td class="muted">—</td>';
+    const difference = present - baseline;
+    const label = difference < 0 ? `<span class="font-semibold text-rose-400">Eksik −${-difference}</span>`
+        : difference > 0 ? `<span class="font-semibold text-emerald-400">Fazla +${difference}</span>`
+        : '<span class="muted">Tam</span>';
+    const lendable = Number(cell.lendable ?? 0);
+    return `<td class="whitespace-nowrap">${label}
+        <span class="block muted tabular-nums">${present} / ${baseline}${lendable > 0 ? ` · ${lendable} verilebilir` : ''}</span></td>`;
+}
+
+function skillMatrixTable({ roles, plants }) {
+    if (!roles?.length || !plants?.length) {
+        return stateBlock('fa-table-cells', 'Yetkinlik verisi yok');
+    }
+    return `
+        <div class="table-scroll" tabindex="0" role="region" aria-label="Yetkinlik açığı tablosu">
+            <table class="report-table">
+                <thead><tr><th scope="col">Tesis</th>${roles.map(r => `<th scope="col">${escapeHtml(r)}</th>`).join('')}</tr></thead>
+                <tbody>${plants.map(p => `
+                    <tr>
+                        <th scope="row" class="whitespace-nowrap">${escapeHtml(p.city || p.plantCode)}</th>
+                        ${roles.map(role => skillCell((p.cells || []).find(c => c.role === role))).join('')}
+                    </tr>`).join('')}
+                </tbody>
+            </table>
+        </div>`;
+}
+
+// Loaded only while the page is visible; updates arriving during a request trigger one more.
+async function refreshSkillMatrix() {
+    if (currentPage !== 'personel' || document.body.dataset.role === 'Viewer') return;
+    if (skillMatrixLoading) {
+        skillMatrixStale = true;
+        return;
+    }
+    skillMatrixLoading = true;
+    const failed = stateBlock('fa-triangle-exclamation', 'Yetkinlik tablosu alınamadı', '', 'text-rose-400');
+    try {
+        const res = await apiFetch('/api/v1/workforce/skill-matrix');
+        setSkillMatrix(res.ok ? skillMatrixTable(await res.json()) : failed);
+    } catch (e) {
+        console.error(e);
+        setSkillMatrix(failed);
+    } finally {
+        skillMatrixLoading = false;
+        if (skillMatrixStale) {
+            skillMatrixStale = false;
+            refreshSkillMatrix();
+        }
+    }
 }
 
 async function runWorkforceOptimizer() {
@@ -89,10 +209,12 @@ async function runWorkforceOptimizer() {
             const box = document.getElementById('wf-opt-results');
             if (!box) return;
 
+            const resting = `<p class="text-xs text-zinc-400 mb-2">Dinlenmede olan personel: ${Number(data.restingCount ?? 0)}</p>`;
+
             if (!data.candidates || data.candidates.length === 0) {
                 box.innerHTML = `<div class="p-3 rounded-xl bg-rose-950/60 border border-rose-500/50 text-[13px] text-rose-200">
                     Seçilen kriterlerde diğer fabrikalarda kadro fazlası ve rotasyon onayı bulunan personel bulunamadı.
-                </div>`;
+                </div>${resting}`;
                 return;
             }
 
@@ -101,12 +223,13 @@ async function runWorkforceOptimizer() {
                     <span class="font-semibold text-emerald-400"><i class="fa-solid fa-circle-check mr-1"></i> ${Number(data.matchedCount)} Uygun Uzman Bulundu</span>
                     <span class="font-mono text-amber-300">Toplam Maliyet: €${Number(data.totalCost).toLocaleString('tr-TR')}</span>
                 </div>
+                ${resting}
                 <div class="space-y-2">
                     ${data.candidates.map((c, idx) => `
                         <div class="p-2.5 rounded-xl bg-zinc-950 border border-zinc-800 flex items-center justify-between gap-2 text-[13px]">
                             <div>
                                 <div class="font-semibold text-white">#${idx + 1} ${escapeHtml(c.worker.fullName)} <span class="text-sky-400 font-mono">(Yetkinlik: ${Number(c.worker.skillScore)}/100)</span></div>
-                                <div class="text-[11px] text-zinc-400">${escapeHtml(c.worker.currentPlant?.city || '—')} • ${escapeHtml(c.worker.roleOrSkill)} • Günlük Harcırah: €${Number(c.dailyAllowance)}</div>
+                                <div class="text-[11px] text-zinc-400">${escapeHtml(c.worker.currentPlant?.city || '—')} • ${escapeHtml(c.worker.roleOrSkill)} • Günlük Harcırah: €${Number(c.dailyAllowance)} • Görev sayısı: ${Number(c.assignmentCount ?? 0)}</div>
                             </div>
                             <button data-needs="operator" onclick="quickDispatchWorkerFromMatcher(${Number(c.worker.id)}, ${targetPlantId}, ${durationDays})"
                                     class="btn btn-primary shrink-0">
@@ -222,7 +345,7 @@ async function recallWorker(orderId) {
         const res = await apiFetch(`/api/v1/workforce/recall/${orderId}`, { method: 'POST' });
         if (res.ok) {
             playAlertTone('info');
-            showToast('Görev Tamamlandı', 'Personel ana fabrikasına döndürüldü ve kadro sayıları güncellendi.', 'info');
+            showToast('Personel geri çağrıldı', 'Görevlendirme sonlandırıldı ve kadro sayıları güncellendi.', 'info');
             if (!isLiveStreamConnected()) {
                 await fetchState();
                 await fetchRadar();

@@ -91,7 +91,11 @@ function applyRoute() {
     window.requestAnimationFrame(moveMapSegment);
     if (key === 'tesisler') animatePlantCards();
     if (key === 'kullanicilar') renderUsers();
-    if (key === 'personel') populateMatcherOptions();
+    if (key === 'personel') {
+        populateMatcherOptions();
+        renderWorkerDirectory();
+        refreshSkillMatrix();
+    }
     if (key === 'kayitlar') refreshAuditLog();
     if (key === 'raporlar') openReportsPage();
 }

@@ -131,10 +131,12 @@ function renderPrescriptiveDecisionCenter(materialTransfers, workerTransfers, al
         `${routeText(m)} · ${Number(m.quantity).toLocaleString('tr-TR')} ${m.unit} ${m.materialName}`,
         `${formatEur(m.preventedPenaltyAmount)} ceza önlendi`)));
 
-    if (inTransitWorkers.length > 0) {
-        const routes = [...new Set(inTransitWorkers.map(routeText))].join(', ');
-        cards.push(inProgressCard('info', 'Personel görevde', routes, `${inTransitWorkers.length} kişi`));
-    }
+    [['Personel yolda', inTransitWorkers],
+        ['Personel görevde', workerTransfers.filter(w => w.status === 'OnSite')]].forEach(([label, orders]) => {
+        if (orders.length === 0) return;
+        const routes = [...new Set(orders.map(routeText))].join(', ');
+        cards.push(inProgressCard('info', label, routes, `${orders.length} kişi`));
+    });
 
     // Listed under any in-transit cards too, so the header warning always has its details.
     const breaches = getThresholdBreaches(currentState?.plants);
@@ -184,7 +186,8 @@ function renderAlertFeed(alerts) {
 
 function closedBadge(status) {
     if (status === 'Rejected') return '<span class="badge badge-critical">Reddedildi</span>';
-    return `<span class="badge badge-neutral">${status === 'Delivered' ? 'Teslim edildi' : 'Tamamlandı'}</span>`;
+    const label = status === 'Delivered' ? 'Teslim edildi' : status === 'Recalled' ? 'Geri çağrıldı' : 'Tamamlandı';
+    return `<span class="badge badge-neutral">${label}</span>`;
 }
 
 function ledgerRow({ kind, status, tone, icon, title, detail, action }) {
@@ -232,11 +235,15 @@ function renderActiveOperationsSummary(materialTransfers, workerTransfers) {
     (workerTransfers || []).forEach(o => {
         if (o.status === 'Cancelled') return;
         const isProposed = o.status === 'Proposed';
-        const isActive = o.status === 'InTransit';
+        const isActive = OPEN_ASSIGNMENT_STATUSES.includes(o.status);
+        const until = formatAssignmentTime(o.status === 'InTransit' ? o.arrivesAt : o.endDate);
+        const progress = o.status === 'InTransit'
+            ? `Yolda${until ? ` (varış ${until})` : ''}`
+            : `Görevde${until ? ` (dönüş ${until})` : ''}`;
 
         rows.push(ledgerRow({
             kind: 'worker',
-            status: o.status,
+            status: o.status === 'Recalled' ? 'Completed' : o.status, // listed with the closed ones
             tone: isProposed ? 'warning' : isActive ? 'info' : 'neutral',
             icon: 'fa-user-check',
             title: `${o.worker?.fullName || 'Uzman Operatör'} · ${o.worker?.roleOrSkill || 'Uzman'}`,
@@ -244,7 +251,7 @@ function renderActiveOperationsSummary(materialTransfers, workerTransfers) {
             action: isProposed
                 ? `<button data-needs="operator" onclick="approveWorkerTransfer(${Number(o.id)})" class="btn btn-warning">Onayla</button>`
                 : isActive
-                ? `<button data-needs="operator" onclick="recallWorker(${Number(o.id)})" class="btn btn-secondary">Geri Döndür</button>`
+                ? `<div class="flex flex-wrap items-center gap-2"><span class="badge badge-info">${escapeHtml(progress)}</span>${recallButton(o)}</div>`
                 : closedBadge(o.status)
         }));
     });

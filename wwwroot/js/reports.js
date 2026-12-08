@@ -6,11 +6,11 @@ const CHART_JS_URL = 'https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/char
 
 const REPORT_ROW_LIMIT = 1000;
 const REPORT_STATUS_LABELS = {
-    Proposed: 'Onay bekliyor', InTransit: 'Yolda', Delivered: 'Teslim edildi',
-    Completed: 'Tamamlandı', Rejected: 'Reddedildi', Cancelled: 'İptal edildi'
+    Proposed: 'Onay bekliyor', InTransit: 'Yolda', OnSite: 'Görevde', Delivered: 'Teslim edildi',
+    Completed: 'Tamamlandı', Recalled: 'Geri çağrıldı', Rejected: 'Reddedildi', Cancelled: 'İptal edildi'
 };
 // Only approved orders have spent money or avoided a penalty.
-const REPORT_EXECUTED_STATUSES = ['InTransit', 'Delivered', 'Completed'];
+const REPORT_EXECUTED_STATUSES = ['InTransit', 'OnSite', 'Delivered', 'Completed'];
 const REPORT_SOURCE_LABELS = {
     MarineLogistics: 'Deniz', AirCargo: 'Hava kargo', RoadLogistics: 'Kara', Workforce: 'Personel'
 };
@@ -76,7 +76,7 @@ const REPORTS = {
         title: 'Personel görevlendirme raporu',
         columns: [
             ['Kayıt zamanı', r => r.createdAt, 'datetime'],
-            ['Durum', r => (r.status === 'InTransit' ? 'Görevde' : reportLabel(REPORT_STATUS_LABELS, r.status))],
+            ['Durum', r => reportLabel(REPORT_STATUS_LABELS, r.status)],
             ['Personel', r => r.workerName || '—'],
             ['Uzmanlık', r => r.role || ''],
             ['Çıkış', r => r.fromPlantCode || '—'],

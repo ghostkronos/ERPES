@@ -6,10 +6,10 @@
     <title>ERPES Operasyon Kulesi</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23ffffff'/%3E%3Cpath d='M3 16C7 10 11 8 16 8s9 2 13 8c-4 6-8 8-13 8S7 22 3 16Z' fill='none' stroke='%2314151a' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='4.5' fill='%233550d8'/%3E%3Ccircle cx='16' cy='16' r='2' fill='%2314151a'/%3E%3C/svg%3E">
     <script src="https://cdn.tailwindcss.com"></script>
-    <script src="/js/theme.js?v=32"></script>
+    <script src="/js/theme.js?v=33"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-    <link rel="stylesheet" href="/css/style.css?v=32">
+    <link rel="stylesheet" href="/css/style.css?v=33">
 </head>
 <body class="min-h-screen antialiased">
     <canvas id="aura" aria-hidden="true"></canvas>
@@ -348,6 +348,14 @@
                         <div id="worker-directory" class="space-y-1.5 max-h-[65vh] overflow-y-auto pr-1"><div class="skeleton" aria-hidden="true"></div><div class="skeleton" aria-hidden="true"></div><div class="skeleton" aria-hidden="true"></div><div class="skeleton" aria-hidden="true"></div></div>
                     </div>
                 </div>
+
+                <div class="surface-card p-5 mt-5 rise" style="--d:2">
+                    <div class="pb-3 mb-3 border-b border-white/[0.08]">
+                        <h2 class="font-semibold text-sm text-white">Yetkinlik açığı</h2>
+                        <p class="text-xs text-zinc-400 mt-0.5">Tesis ve uzmanlığa göre mevcut / temel kadro</p>
+                    </div>
+                    <div id="skill-matrix"><div class="skeleton" aria-hidden="true"></div></div>
+                </div>
             </section>
 
             <!-- ============ KAYITLAR ============ -->
@@ -373,7 +381,8 @@
                         <select id="ledger-status" aria-label="Kayıt durumu" class="form-control">
                             <option value="all">Tüm durumlar</option>
                             <option value="Proposed">Onay bekliyor</option>
-                            <option value="InTransit">Yolda / görevde</option>
+                            <option value="InTransit">Yolda</option>
+                            <option value="OnSite">Görevde</option>
                             <option value="Completed">Tamamlandı</option>
                             <option value="Rejected">Reddedildi</option>
                         </select>
@@ -688,21 +697,21 @@
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.0/signalr.min.js"></script>
     <!-- Classic scripts sharing one global scope; app.js holds state and boots, router.js runs last. -->
-    <script src="/js/session.js?v=32"></script>
-    <script src="/js/core.js?v=32"></script>
-    <script src="/js/ambient.js?v=32"></script>
-    <script src="/js/map.js?v=32"></script>
-    <script src="/js/demo.js?v=32"></script>
-    <script src="/js/plants.js?v=32"></script>
-    <script src="/js/vehicles.js?v=32"></script>
-    <script src="/js/operations.js?v=32"></script>
-    <script src="/js/actions.js?v=32"></script>
-    <script src="/js/workforce.js?v=32"></script>
-    <script src="/js/overview.js?v=32"></script>
-    <script src="/js/audit.js?v=32"></script>
-    <script src="/js/reports.js?v=32"></script>
-    <script src="/js/app.js?v=32"></script>
-    <script src="/js/account.js?v=32"></script>
-    <script src="/js/router.js?v=32"></script>
+    <script src="/js/session.js?v=33"></script>
+    <script src="/js/core.js?v=33"></script>
+    <script src="/js/ambient.js?v=33"></script>
+    <script src="/js/map.js?v=33"></script>
+    <script src="/js/demo.js?v=33"></script>
+    <script src="/js/plants.js?v=33"></script>
+    <script src="/js/vehicles.js?v=33"></script>
+    <script src="/js/operations.js?v=33"></script>
+    <script src="/js/actions.js?v=33"></script>
+    <script src="/js/workforce.js?v=33"></script>
+    <script src="/js/overview.js?v=33"></script>
+    <script src="/js/audit.js?v=33"></script>
+    <script src="/js/reports.js?v=33"></script>
+    <script src="/js/app.js?v=33"></script>
+    <script src="/js/account.js?v=33"></script>
+    <script src="/js/router.js?v=33"></script>
 </body>
 </html>

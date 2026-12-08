@@ -53,11 +53,17 @@ public class ReportsController : ControllerBase
         var workers = await _dbContext.WorkerTransferOrders.AsNoTracking()
             .Where(o => staffedPlants.Contains(o.ToPlantId))
             .ToListAsync();
+        // Every shortage of those plants, also outside the filter, so each order counts for one alert only.
+        var shortages = await _dbContext.ExternalTelemetryAlerts.AsNoTracking()
+            .Where(a => a.AssociatedWorkerTransferOrderId != null && a.TargetPlantId != null &&
+                staffedPlants.Contains(a.TargetPlantId.Value))
+            .ToListAsync();
+        var staffSavings = KpiCalculator.StaffSavings(shortages, workers);
 
         return Ok(rows.Select(r => new DisruptionReportDto(
             r.Alert.Id, r.Alert.CreatedAt, r.Alert.SourceType, r.Alert.EventType, r.Alert.Title, r.Alert.Severity,
             r.PlantCode, r.PlantName, r.Alert.DelayHours, r.Alert.RiskPenaltyAmount,
-            KpiCalculator.AlertSaved(r.Alert, materials, workers) ?? 0, r.Alert.IsResolved)).ToList());
+            KpiCalculator.AlertSaved(r.Alert, materials, staffSavings) ?? 0, r.Alert.IsResolved)).ToList());
     }
 
     [HttpGet("transfers")]

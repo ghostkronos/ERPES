@@ -88,9 +88,14 @@ function workerList(plant, plantWorkers, activeCount) {
         const isRotational = w.isMobilityAccepted;
         const isTransferredHere = w.homePlantId !== w.currentPlantId && w.currentPlantId === plant.id;
         const isDispatchedAway = w.homePlantId === plant.id && w.currentPlantId !== plant.id;
-        const isInTransit = w.status === 'InTransit';
+        const availability = workerAvailability(w);
+        const isBusy = availability.state === 'travelling' || availability.state === 'onsite';
 
-        const statusTag = isDispatchedAway
+        const statusTag = availability.state === 'travelling'
+            ? `<span class="badge badge-info">${escapeHtml(availability.order ? `${routeText(availability.order)} · ` : '')}${escapeHtml(availability.text)}</span>`
+            : availability.state === 'resting'
+            ? `<span class="badge badge-warning">${escapeHtml(availability.text)}</span>`
+            : isDispatchedAway
             ? `<span class="badge" style="--c:var(--staff)">${escapeHtml(w.currentPlant?.city || 'Diğer Fabrika')} tesisine transfer</span>`
             : isTransferredHere
             ? `<span class="badge badge-info">${escapeHtml(w.homePlant?.city || 'Diğer Fabrika')} tesisinden görevde</span>`
@@ -98,12 +103,12 @@ function workerList(plant, plantWorkers, activeCount) {
             ? `<span class="badge badge-success">Rotasyona uygun (€${Number(w.mobilityAllowanceRate)}/gün)</span>`
             : '<span class="badge">Sabit kadro</span>';
 
-        const action = isRotational && !isDispatchedAway && !isTransferredHere && !isInTransit
+        const action = isBusy
+            ? recallButton(availability.order)
+            : availability.state === 'resting'
+            ? ''
+            : isRotational
             ? `<button data-needs="operator" onclick="openDispatchModal(${Number(w.id)})" class="btn btn-secondary shrink-0">Görevlendir</button>`
-            : isTransferredHere || isInTransit
-            ? '<span class="text-[11px] text-sky-400 shrink-0">Görevde</span>'
-            : isDispatchedAway
-            ? '<span class="text-[11px] text-violet-400 shrink-0">Transferde</span>'
             : `<button onclick="attemptLockedWorkerDispatch(${escapeAttrArg(w.fullName)})" class="text-[11px] muted shrink-0 cursor-not-allowed">
                     <i class="fa-solid fa-lock" aria-hidden="true"></i> Sabit
                </button>`;
@@ -117,6 +122,7 @@ function workerList(plant, plantWorkers, activeCount) {
                     </div>
                     <div class="text-xs muted mt-0.5">${escapeHtml(w.roleOrSkill)}</div>
                     <div class="mt-1.5">${statusTag}</div>
+                    ${availability.state === 'onsite' ? `<div class="text-xs muted mt-1">${escapeHtml(availability.text)}</div>` : ''}
                 </div>
                 ${action}
             </div>`;
@@ -155,8 +161,8 @@ function stockList(plant) {
 
 function assignmentBanner(plant) {
     const transfers = currentState?.workerTransfers || [];
-    const incoming = transfers.filter(t => t.toPlantId === plant.id && t.status === 'InTransit');
-    const outgoing = transfers.filter(t => t.fromPlantId === plant.id && t.status === 'InTransit');
+    const incoming = transfers.filter(t => t.toPlantId === plant.id && OPEN_ASSIGNMENT_STATUSES.includes(t.status));
+    const outgoing = transfers.filter(t => t.fromPlantId === plant.id && OPEN_ASSIGNMENT_STATUSES.includes(t.status));
     const proposed = transfers.filter(t => t.toPlantId === plant.id && t.status === 'Proposed');
     if (incoming.length + outgoing.length + proposed.length === 0) return '';
 
@@ -173,11 +179,13 @@ function assignmentBanner(plant) {
     return `
         <div class="assignments">
             <div class="eyebrow">Görevlendirmeler</div>
-            ${incoming.map(t => row('fa-van-shuttle', 'var(--accent)', t, `${t.fromPlant?.city || 'Diğer Tesis'} tesisinden görevde`,
-                `<button data-needs="operator" onclick="recallWorker(${Number(t.id)})" class="btn btn-secondary shrink-0">Geri döndür</button>`)).join('')}
+            ${incoming.map(t => row('fa-van-shuttle', 'var(--accent)', t,
+                `${t.fromPlant?.city || 'Diğer Tesis'} tesisinden ${t.status === 'InTransit' ? 'yolda' : 'görevde'}`,
+                recallButton(t))).join('')}
             ${proposed.map(t => row('fa-user-clock', 'var(--warn)', t, `${t.fromPlant?.city || 'Diğer Tesis'} tesisinden öneriliyor`,
                 `<button data-needs="operator" onclick="approveWorkerTransfer(${Number(t.id)})" class="btn btn-primary shrink-0">Onayla</button>`)).join('')}
-            ${outgoing.map(t => row('fa-route', 'var(--staff)', t, `${t.toPlant?.city || 'Diğer Tesis'} tesisinde`)).join('')}
+            ${outgoing.map(t => row('fa-route', 'var(--staff)', t,
+                `${t.toPlant?.city || 'Diğer Tesis'} tesisine ${t.status === 'InTransit' ? 'yolda' : 'görevde'}`)).join('')}
         </div>`;
 }
 
@@ -196,7 +204,8 @@ function plantCard(plant) {
 
     const fleet = getVehiclesForPlant(plantCode);
     const plantWorkers = getWorkersForPlant(plant);
-    const activeCount = plantWorkers.filter(w => w.currentPlantId === plant.id).length;
+    // A travelling worker is not counted at any plant.
+    const activeCount = plantWorkers.filter(w => w.currentPlantId === plant.id && w.status !== 'InTransit').length;
     const surplus = activeCount - plant.requiredWorkerCount;
     const stockCount = (plant.inventoryItems || []).length;
 

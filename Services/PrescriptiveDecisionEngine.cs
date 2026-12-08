@@ -327,34 +327,23 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
             .Distinct()
             .ToListAsync(cancellationToken);
 
-        // Strict Rule: IsMobilityAccepted == true, Status == "Active", and donor plant has surplus
-        var primaryPool = await _dbContext.Workers
+        // Eligibility, ranking and donor surplus live in WorkforceSelection.
+        var history = await WorkforceSelection.LoadHistoryAsync(_dbContext, cancellationToken);
+        var pool = await _dbContext.Workers
             .Include(w => w.CurrentPlant)
             .Where(w => w.CurrentPlantId != targetPlant.Id)
             .Where(w => !pendingProposedWorkerIds.Contains(w.Id))
             .Where(w => w.IsMobilityAccepted == true && w.Status == "Active")
-            .Where(w => w.CurrentPlant != null && w.CurrentPlant.CurrentWorkerCount > w.CurrentPlant.RequiredWorkerCount)
-            .Where(w => w.RoleOrSkill.Contains(requiredSkill))
-            .OrderBy(w => w.MobilityAllowanceRate)
-            .ThenByDescending(w => w.SkillScore)
             .ToListAsync(cancellationToken);
 
-        var candidateWorkers = SelectRespectingDonorSurplus(primaryPool, neededCount);
+        var simNow = _clock.Now;
+        var candidateWorkers = WorkforceSelection.Pick(
+            pool.Where(w => w.RoleOrSkill.Contains(requiredSkill)), neededCount, simNow, history);
 
-        // Fallback if specific role exhausted: still strictly enforce IsMobilityAccepted, Active, and donor surplus
+        // Fallback if the specific role is exhausted: any role, same rules.
         if (!candidateWorkers.Any())
         {
-            var fallbackPool = await _dbContext.Workers
-                .Include(w => w.CurrentPlant)
-                .Where(w => w.CurrentPlantId != targetPlant.Id)
-                .Where(w => !pendingProposedWorkerIds.Contains(w.Id))
-                .Where(w => w.IsMobilityAccepted == true && w.Status == "Active")
-                .Where(w => w.CurrentPlant != null && w.CurrentPlant.CurrentWorkerCount > w.CurrentPlant.RequiredWorkerCount)
-                .OrderBy(w => w.MobilityAllowanceRate)
-                .ThenByDescending(w => w.SkillScore)
-                .ToListAsync(cancellationToken);
-
-            candidateWorkers = SelectRespectingDonorSurplus(fallbackPool, neededCount);
+            candidateWorkers = WorkforceSelection.Pick(pool, neededCount, simNow, history);
         }
 
         if (!candidateWorkers.Any())
@@ -442,30 +431,6 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
         _dbContext.ExternalTelemetryAlerts.Add(alert);
         await _dbContext.SaveChangesAsync(cancellationToken);
         await _hubContext.Clients.All.SendAsync("ReceiveTelemetryAlert", alert, cancellationToken);
-    }
-
-    private static List<Worker> SelectRespectingDonorSurplus(List<Worker> orderedCandidates, int neededCount)
-    {
-        var selected = new List<Worker>();
-        var remainingSurplusByPlant = new Dictionary<int, int>();
-
-        foreach (var worker in orderedCandidates)
-        {
-            if (selected.Count >= neededCount) break;
-            if (worker.CurrentPlant == null) continue;
-
-            if (!remainingSurplusByPlant.TryGetValue(worker.CurrentPlantId, out int surplus))
-            {
-                surplus = worker.CurrentPlant.CurrentWorkerCount - worker.CurrentPlant.RequiredWorkerCount;
-            }
-
-            if (surplus <= 0) continue;
-
-            remainingSurplusByPlant[worker.CurrentPlantId] = surplus - 1;
-            selected.Add(worker);
-        }
-
-        return selected;
     }
 
     public Task<MaterialTransferOrder?> ApproveMaterialTransferAsync(int orderId, Actor actor) =>
@@ -575,12 +540,13 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
         int transferredCount = 0;
         var workerNames = new List<string>();
         var activatedOrders = new List<WorkerTransferOrder>();
+        var history = await WorkforceSelection.LoadHistoryAsync(_dbContext);
+        var simNow = _clock.Now;
 
         foreach (var order in proposedOrders)
         {
             if (order.Worker == null ||
-                !order.Worker.IsMobilityAccepted ||
-                order.Worker.Status != "Active" ||
+                !WorkforceSelection.CanMove(order.Worker, simNow) ||
                 order.Worker.CurrentPlantId != order.FromPlantId)
             {
                 order.Status = "Cancelled";
@@ -589,28 +555,17 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
 
             var donorPlant = await _dbContext.Plants.FindAsync(order.FromPlantId);
             var targetPlant = await _dbContext.Plants.FindAsync(order.ToPlantId);
-            if (donorPlant == null || targetPlant == null || donorPlant.CurrentWorkerCount <= donorPlant.RequiredWorkerCount)
+            if (donorPlant == null || targetPlant == null || WorkforceSelection.Surplus(donorPlant, history) <= 0)
             {
                 order.Status = "Cancelled";
                 continue;
             }
 
-            order.Status = "InTransit";
-            order.DepartedAt = _clock.Now;
-            order.ArrivesAt = TrafficModel.ArrivalAt(order.DepartedAt.Value, RoutePlanner.TravelTime(
-                RoutePlanner.Between(donorPlant, targetPlant), RoutePlanner.VanKmh));
+            var duration = TimeSpan.FromDays(Math.Max(1, Math.Round((order.EndDate - order.StartDate).TotalDays)));
+            WorkforceMovement.Depart(order, order.Worker, donorPlant, targetPlant, simNow, duration);
             transferredCount++;
             activatedOrders.Add(order);
-
-            order.Worker.Status = "InTransit";
-            order.Worker.CurrentPlantId = order.ToPlantId;
             workerNames.Add(order.Worker.FullName);
-
-            donorPlant.CurrentWorkerCount = Math.Max(0, donorPlant.CurrentWorkerCount - 1);
-            donorPlant.ActiveCapacityPercent = Math.Round(Math.Min(115.0, donorPlant.ActiveCapacityPercent + 5.5), 1);
-
-            targetPlant.CurrentWorkerCount++;
-            targetPlant.ActiveCapacityPercent = Math.Round(Math.Max(60.0, targetPlant.ActiveCapacityPercent - 6.5), 1);
         }
 
         var unresolvedWorkforceAlerts = await _dbContext.ExternalTelemetryAlerts
@@ -640,6 +595,7 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
         }
         await KpiCalculator.SaveWithKpisAsync(_dbContext);
         await transaction.CommitAsync();
+        _clock.InvalidateArrivals();
 
         if (transferredCount > 0)
         {
@@ -798,7 +754,7 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
         }
 
         var workersById = workers.ToDictionary(w => w.Id);
-        var workerTransfers = LatestWithOpen(workerOrders, w => w.Status is "Proposed" or "InTransit", 15);
+        var workerTransfers = LatestWithOpen(workerOrders, w => w.Status is "Proposed" or "InTransit" or "OnSite", 15);
         foreach (var order in workerTransfers)
         {
             order.Worker = workersById.GetValueOrDefault(order.WorkerId);

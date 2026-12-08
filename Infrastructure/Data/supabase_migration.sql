@@ -177,6 +177,24 @@ ALTER TABLE "ExternalTelemetryAlerts" ADD COLUMN IF NOT EXISTS "HoldFrom" TIMEST
 ALTER TABLE "ExternalTelemetryAlerts" ADD COLUMN IF NOT EXISTS "HoldUntil" TIMESTAMPTZ NULL;
 ALTER TABLE "SimulationStates" ADD COLUMN IF NOT EXISTS "AutoEvents" BOOLEAN NOT NULL DEFAULT FALSE;
 
+-- 9d. PERSONEL VARIŞI VE DİNLENME SÜRESİ
+-- Yalnızca sütun yokken çalışır: eski kod personeli görevlendirme anında hedef tesise saymıştı.
+-- Betik yeniden çalıştırıldığında yoldaki emirler değiştirilmez.
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public'
+            AND table_name = 'Workers' AND column_name = 'RestUntil') THEN
+        ALTER TABLE "Workers" ADD COLUMN "RestUntil" TIMESTAMPTZ NULL;
+        UPDATE "WorkerTransferOrders" SET "Status" = 'OnSite' WHERE "Status" = 'InTransit';
+        UPDATE "Workers" SET "Status" = 'OnAssignment' WHERE "Status" = 'InTransit';
+    END IF;
+END $$;
+
+-- Önceki sürümün varış zamanı olmadan açtığı emirler de zaten hedef tesise sayılmıştır (tekrar çalıştırılabilir).
+UPDATE "Workers" SET "Status" = 'OnAssignment' WHERE "Status" = 'InTransit' AND "Id" IN (
+    SELECT "WorkerId" FROM "WorkerTransferOrders" WHERE "Status" = 'InTransit' AND "ArrivesAt" IS NULL);
+UPDATE "WorkerTransferOrders" SET "Status" = 'OnSite' WHERE "Status" = 'InTransit' AND "ArrivesAt" IS NULL;
+
 -- 10. HERKESE AÇIK API ERİŞİMİNİ KAPAT
 -- Uygulama tablo sahibi (postgres) olarak bağlanır; anon ve authenticated rollerinin
 -- hiçbir tabloya erişmesi gerekmez. Sonradan açılan tablolar da otomatik açılmaz.

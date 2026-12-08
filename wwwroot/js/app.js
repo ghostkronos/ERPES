@@ -103,6 +103,7 @@ function updateUI(state) {
     renderOverview(state);
     populateMatcherOptions();
     renderWorkerDirectory();
+    refreshSkillMatrix();
 }
 
 // ==========================================

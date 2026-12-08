@@ -75,6 +75,49 @@ public class WorkforceController : ControllerBase
         });
     }
 
+    /// <summary>
+    /// Who is where, by role. <c>baseline</c> is the home roster and <c>lendable</c> is what selection
+    /// would release now; travelling workers are present nowhere.
+    /// </summary>
+    [HttpGet("skill-matrix")]
+    public async Task<IActionResult> GetSkillMatrix()
+    {
+        var plants = await _dbContext.Plants.AsNoTracking().OrderBy(p => p.Id).ToListAsync();
+        var workers = await _dbContext.Workers.AsNoTracking().ToListAsync();
+        var history = await WorkforceSelection.LoadHistoryAsync(_dbContext);
+        var plantsById = plants.ToDictionary(p => p.Id);
+        workers.ForEach(w => w.CurrentPlant = plantsById.GetValueOrDefault(w.CurrentPlantId));
+
+        var simNow = _clock.Now;
+        var roles = workers.Select(w => w.RoleOrSkill).Distinct().OrderBy(r => r).ToList();
+
+        return Ok(new
+        {
+            roles,
+            plants = plants.Select(p => new
+            {
+                plantId = p.Id,
+                plantCode = p.Code,
+                city = p.City,
+                cells = roles.Select(role =>
+                {
+                    var here = workers
+                        .Where(w => w.RoleOrSkill == role && w.CurrentPlantId == p.Id && w.Status != "InTransit")
+                        .ToList();
+                    int baseline = workers.Count(w => w.RoleOrSkill == role && w.HomePlantId == p.Id);
+                    return new
+                    {
+                        role,
+                        present = here.Count,
+                        baseline,
+                        gap = here.Count - baseline,
+                        lendable = WorkforceSelection.Pick(here, int.MaxValue, simNow, history).Count
+                    };
+                })
+            })
+        });
+    }
+
     private async Task<Plant?> ResolvePlantAsync(int plantId) => await _dbContext.Plants.FindAsync(plantId);
 
     private void AddAudit(string action, int orderId, string summary, string? reason = null)
@@ -107,35 +150,22 @@ public class WorkforceController : ControllerBase
             .ToDictionary(g => g.Key, g => g.First().PreventedPenaltyAmount);
 
         int neededCount = Math.Max(1, request.DeficitCount);
-        var eligiblePool = await _dbContext.Workers
+        var pool = await _dbContext.Workers
             .Include(w => w.CurrentPlant)
             .Include(w => w.HomePlant)
             .Where(w => w.CurrentPlantId != targetPlant.Id)
             .Where(w => w.IsMobilityAccepted == true && w.Status == "Active")
-            .Where(w => w.CurrentPlant != null && w.CurrentPlant.CurrentWorkerCount > w.CurrentPlant.RequiredWorkerCount)
             .Where(w => string.IsNullOrEmpty(request.RequiredRoleOrSkill) ||
                         request.RequiredRoleOrSkill == "Tümü" ||
                         w.RoleOrSkill.Contains(request.RequiredRoleOrSkill))
-            .OrderBy(w => w.MobilityAllowanceRate)
-            .ThenByDescending(w => w.SkillScore)
             .ToListAsync();
 
-        var candidates = new List<Worker>();
-        var remainingSurplusByPlant = new Dictionary<int, int>();
-        foreach (var worker in eligiblePool)
-        {
-            if (candidates.Count >= neededCount) break;
-            if (worker.CurrentPlant == null) continue;
-
-            if (!remainingSurplusByPlant.TryGetValue(worker.CurrentPlantId, out int surplus))
-            {
-                surplus = worker.CurrentPlant.CurrentWorkerCount - worker.CurrentPlant.RequiredWorkerCount;
-            }
-            if (surplus <= 0) continue;
-
-            remainingSurplusByPlant[worker.CurrentPlantId] = surplus - 1;
-            candidates.Add(worker);
-        }
+        var history = await WorkforceSelection.LoadHistoryAsync(_dbContext);
+        var simNow = _clock.Now;
+        var candidates = WorkforceSelection.Pick(pool, neededCount, simNow, history);
+        // Left out only because they are resting.
+        int restingCount = pool.Count(w => WorkforceSelection.IsResting(w, simNow) &&
+            w.CurrentPlant != null && WorkforceSelection.Surplus(w.CurrentPlant, history) > 0);
 
         var rankedResults = candidates.Select(w =>
         {
@@ -145,6 +175,7 @@ public class WorkforceController : ControllerBase
             return new
             {
                 worker = w,
+                assignmentCount = history.Assignments.GetValueOrDefault(w.Id),
                 durationDays = duration,
                 dailyAllowance = w.MobilityAllowanceRate,
                 travelCost,
@@ -160,6 +191,7 @@ public class WorkforceController : ControllerBase
             requiredRole = request.RequiredRoleOrSkill,
             requestedCount = request.DeficitCount,
             matchedCount = rankedResults.Count,
+            restingCount,
             totalCost = rankedResults.Sum(r => r.totalEstimatedCost),
             totalPreventedPenalty = rankedResults.Sum(r => r.preventedPenaltyAmount),
             candidates = rankedResults
@@ -199,6 +231,16 @@ public class WorkforceController : ControllerBase
             });
         }
 
+        var simNow = _clock.Now;
+        if (WorkforceSelection.IsResting(worker, simNow))
+        {
+            // Shown in Türkiye time (UTC+3), like the dashboard.
+            return BadRequest(new
+            {
+                error = $"Personel dinlenmede ({worker.RestUntil!.Value.AddHours(3):dd.MM.yyyy HH:mm} tarihine kadar)."
+            });
+        }
+
         var fromPlant = await ResolvePlantAsync(worker.CurrentPlantId);
         var toPlant = await ResolvePlantAsync(dto.ToPlantId);
         if (fromPlant == null || toPlant == null)
@@ -209,11 +251,14 @@ public class WorkforceController : ControllerBase
             return BadRequest(new { error = "Personel zaten seçilen hedef fabrikada görev yapmaktadır." });
         }
 
-        if (fromPlant.CurrentWorkerCount <= fromPlant.RequiredWorkerCount)
+        var history = await WorkforceSelection.LoadHistoryAsync(_dbContext);
+        if (WorkforceSelection.Surplus(fromPlant, history) <= 0)
         {
+            int visitors = history.Visitors.GetValueOrDefault(fromPlant.Id);
+            var visitorNote = visitors > 0 ? $", {visitors} geçici görevli hariç tutulur" : string.Empty;
             return BadRequest(new
             {
-                error = $"Kadro Kısıtı: {fromPlant.Name} tesisinde fazladan personel bulunmadığı için ({fromPlant.CurrentWorkerCount}/{fromPlant.RequiredWorkerCount}) görevlendirme yapılamaz."
+                error = $"Kadro Kısıtı: {fromPlant.Name} tesisinde fazladan personel bulunmadığı için ({fromPlant.CurrentWorkerCount}/{fromPlant.RequiredWorkerCount}{visitorNote}) görevlendirme yapılamaz."
             });
         }
 
@@ -253,22 +298,9 @@ public class WorkforceController : ControllerBase
         order.Reason = reason.Length > 0
             ? reason
             : $"{toPlant.Name} {worker.RoleOrSkill} hattı kapasite dengeleme görevlendirmesi";
-        order.StartDate = DateTime.UtcNow;
-        order.EndDate = DateTime.UtcNow.AddDays(days);
         order.EstimatedCost = cost;
-        order.Status = "InTransit";
-        order.DepartedAt = _clock.Now;
-        order.ArrivesAt = TrafficModel.ArrivalAt(order.DepartedAt.Value, RoutePlanner.TravelTime(
-            RoutePlanner.Between(fromPlant, toPlant), RoutePlanner.VanKmh));
+        WorkforceMovement.Depart(order, worker, fromPlant, toPlant, simNow, TimeSpan.FromDays(days));
         if (proposal == null) _dbContext.WorkerTransferOrders.Add(order);
-
-        worker.Status = "InTransit";
-        worker.CurrentPlantId = toPlant.Id;
-
-        fromPlant.CurrentWorkerCount = Math.Max(0, fromPlant.CurrentWorkerCount - 1);
-        fromPlant.ActiveCapacityPercent = Math.Round(Math.Min(115.0, fromPlant.ActiveCapacityPercent + 5.5), 1);
-        toPlant.CurrentWorkerCount++;
-        toPlant.ActiveCapacityPercent = Math.Round(Math.Max(60.0, toPlant.ActiveCapacityPercent - 6.5), 1);
 
         var openSeverities = await _dbContext.ExternalTelemetryAlerts
             .Where(a => !a.IsResolved && a.TargetPlantId == toPlant.Id)
@@ -294,6 +326,7 @@ public class WorkforceController : ControllerBase
             $"{worker.FullName}: {fromPlant.City} → {toPlant.City}, {days} gün{cancelledNote}", order.Reason);
         await KpiCalculator.SaveWithKpisAsync(_dbContext);
         await transaction.CommitAsync();
+        _clock.InvalidateArrivals();
 
         var hydratedOrder = await _dbContext.WorkerTransferOrders
             .Include(o => o.Worker)
@@ -331,32 +364,23 @@ public class WorkforceController : ControllerBase
         if (order == null || order.Worker == null)
             return NotFound(new { error = "Görevlendirme kaydı bulunamadı." });
 
-        if (order.Status == "Completed")
+        if (order.Status is "Completed" or "Recalled")
             return Ok(new { success = true, order });
 
-        if (order.Status != "InTransit")
+        if (order.Status is not ("InTransit" or "OnSite"))
             return BadRequest(new { error = "Yalnızca aktif görevde olan personel ana fabrikasına geri döndürülebilir." });
 
-        var currentPlant = await _dbContext.Plants.FindAsync(order.Worker.CurrentPlantId);
+        var hostPlant = await _dbContext.Plants.FindAsync(order.ToPlantId);
         var homePlant = await _dbContext.Plants.FindAsync(order.Worker.HomePlantId);
+        if (hostPlant == null || homePlant == null)
+            return BadRequest(new { error = "Kaynak veya hedef fabrika geçersiz." });
 
-        if (currentPlant != null && homePlant != null && currentPlant.Id != homePlant.Id)
-        {
-            currentPlant.CurrentWorkerCount = Math.Max(0, currentPlant.CurrentWorkerCount - 1);
-            currentPlant.ActiveCapacityPercent = Math.Round(Math.Min(115.0, currentPlant.ActiveCapacityPercent + 6.5), 1);
-
-            homePlant.CurrentWorkerCount++;
-            homePlant.ActiveCapacityPercent = Math.Round(Math.Max(60.0, homePlant.ActiveCapacityPercent - 5.5), 1);
-        }
-
-        order.Status = "Completed";
-        order.EndDate = DateTime.UtcNow;
-        order.Worker.Status = "Active";
-        order.Worker.CurrentPlantId = order.Worker.HomePlantId;
+        WorkforceMovement.Return(order, order.Worker, hostPlant, homePlant, _clock.Now);
 
         AddAudit(AuditActions.WorkerRecalled, order.Id,
-            $"{order.Worker.FullName} ana fabrikasına döndü ({homePlant?.City})");
+            $"{order.Worker.FullName} ana fabrikasına döndü ({homePlant.City})");
         await KpiCalculator.SaveWithKpisAsync(_dbContext);
+        _clock.InvalidateArrivals();
 
         var state = await _decisionEngine.GetDashboardStateAsync();
         await _hubContext.Clients.All.SendAsync("ReceiveStateUpdate", state);

@@ -16,5 +16,9 @@ public class Worker
     public int SkillScore { get; set; }
     public bool IsMobilityAccepted { get; set; }
     public decimal MobilityAllowanceRate { get; set; }
+    /// <summary>"Active", "InTransit" or "OnAssignment".</summary>
     public string Status { get; set; } = "Active";
+
+    /// <summary>Demo-clock time until which the worker cannot be sent again.</summary>
+    public DateTime? RestUntil { get; set; }
 }

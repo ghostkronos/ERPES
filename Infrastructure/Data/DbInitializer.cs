@@ -11,6 +11,7 @@ public static class DbInitializer
         EnsureUserTable(context);
         EnsureTravelSchema(context);
         EnsureEventSchema(context);
+        EnsureWorkforceSchema(context);
 
         if (context.Plants.Any())
         {
@@ -131,17 +132,13 @@ public static class DbInitializer
     {
         if (context.Database.IsSqlite())
         {
-            bool HasColumn(string table, string column) => context.Database
-                .SqlQueryRaw<int>("""SELECT COUNT(*) AS "Value" FROM pragma_table_info({0}) WHERE name = {1}""", table, column)
-                .AsEnumerable().Single() > 0;
-
             using var transaction = context.Database.BeginTransaction();
-            if (!HasColumn("SimulationStates", "AutoEvents"))
+            if (!HasColumn(context, "SimulationStates", "AutoEvents"))
             {
                 context.Database.ExecuteSqlRaw(
                     """ALTER TABLE "SimulationStates" ADD COLUMN "AutoEvents" INTEGER NOT NULL DEFAULT 0;""");
             }
-            if (!HasColumn("ExternalTelemetryAlerts", "HoldUntil"))
+            if (!HasColumn(context, "ExternalTelemetryAlerts", "HoldUntil"))
             {
                 context.Database.ExecuteSqlRaw("""
                     ALTER TABLE "ExternalTelemetryAlerts" ADD COLUMN "LocationCode" TEXT NULL;
@@ -165,6 +162,52 @@ public static class DbInitializer
                 END $$;
                 """);
         }
+    }
+
+    private static bool HasColumn(ApplicationDbContext context, string table, string column) => context.Database
+        .SqlQueryRaw<int>("""SELECT COUNT(*) AS "Value" FROM pragma_table_info({0}) WHERE name = {1}""", table, column)
+        .AsEnumerable().Single() > 0;
+
+    // Rest periods and the arrival step of staff orders. The live schema is only checked, never altered.
+    private static void EnsureWorkforceSchema(ApplicationDbContext context)
+    {
+        if (context.Database.IsSqlite())
+        {
+            using var transaction = context.Database.BeginTransaction();
+            if (!HasColumn(context, "Workers", "RestUntil"))
+            {
+                context.Database.ExecuteSqlRaw("""ALTER TABLE "Workers" ADD COLUMN "RestUntil" TEXT NULL;""");
+                // These workers were counted at their destination when they were sent.
+                context.Database.ExecuteSqlRaw(
+                    """UPDATE "WorkerTransferOrders" SET "Status" = 'OnSite' WHERE "Status" = 'InTransit'""");
+                context.Database.ExecuteSqlRaw(
+                    """UPDATE "Workers" SET "Status" = 'OnAssignment' WHERE "Status" = 'InTransit'""");
+            }
+            transaction.Commit();
+        }
+        else if (context.Database.IsNpgsql())
+        {
+            context.Database.ExecuteSqlRaw("""
+                DO $$
+                BEGIN
+                    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public'
+                            AND table_name = 'Workers' AND column_name = 'RestUntil') THEN
+                        RAISE EXCEPTION 'Workforce schema is missing. Run Infrastructure/Data/supabase_migration.sql.';
+                    END IF;
+                END $$;
+                """);
+        }
+
+        // The previous release counted a sent worker at the target at once and set no arrival time; it may
+        // have written such orders after the upgrade above. Every order sent now has an arrival time.
+        using var conversion = context.Database.BeginTransaction();
+        context.Database.ExecuteSqlRaw("""
+            UPDATE "Workers" SET "Status" = 'OnAssignment' WHERE "Status" = 'InTransit' AND "Id" IN (
+                SELECT "WorkerId" FROM "WorkerTransferOrders" WHERE "Status" = 'InTransit' AND "ArrivesAt" IS NULL)
+            """);
+        context.Database.ExecuteSqlRaw(
+            """UPDATE "WorkerTransferOrders" SET "Status" = 'OnSite' WHERE "Status" = 'InTransit' AND "ArrivesAt" IS NULL""");
+        conversion.Commit();
     }
 
     private static void SeedBaselineData(ApplicationDbContext context)
