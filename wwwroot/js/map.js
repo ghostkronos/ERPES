@@ -4,14 +4,14 @@
 // 2. HARİTA VE FİLO KATMANLARI
 // ==========================================
 function initMap() {
-    map = L.map('map', { zoomControl: false }).setView([39.75, 28.25], 7);
+    map = L.map('map', { zoomControl: false }).setView(NETWORK_CENTRE, networkZoom());
     // Tile providers must be credited; the library credit is not needed.
     map.attributionControl.setPrefix(false);
     L.control.zoom({ position: 'bottomleft' }).addTo(map);
 
     const esri = (name) => L.layerGroup(['Base', 'Reference'].map(kind => L.tileLayer(
         `https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/${name}_${kind}/MapServer/tile/{z}/{y}/{x}`,
-        { maxZoom: 16, attribution: 'Harita © Esri' })));
+        { maxZoom: 16, attribution: 'Harita © Esri · Yol rotaları © OpenStreetMap' })));
     mapBases = {
         light: esri('World_Light_Gray'),
         dark: esri('World_Dark_Gray'),
@@ -137,6 +137,11 @@ function isMapVisible() {
     return Boolean(map && map.getContainer().offsetParent !== null);
 }
 
+// The whole plant network, from Tekirdağ to Gaziantep.
+const NETWORK_CENTRE = [39.2, 32.2];
+const networkZoom = () => (window.innerWidth < 640 ? 5 : 6);
+const focusNetwork = () => focusMapOn(...NETWORK_CENTRE, networkZoom());
+
 // Passive focus (after an event): never leaves the current page.
 function focusMapOn(lat, lng, zoom = 9) {
     if (!map) return;
@@ -168,30 +173,9 @@ function showOnMap(lat, lng, zoom = 9) {
 // ==========================================
 // 3. TESİS ADI ÇÖZÜMLEYİCİ
 // ==========================================
-function resolvePlantKey(plantObj, fallbackId) {
-    if (plantObj) {
-        const code = (plantObj.code || '').toUpperCase();
-        const city = (plantObj.city || '').toLocaleLowerCase('tr-TR');
-        const name = (plantObj.name || '').toLocaleLowerCase('tr-TR');
-        if (code === 'PLANT-C' || city.includes('izmir') || name.includes('izmir')) return 'PLANT-C';
-        if (code === 'PLANT-B' || city.includes('bursa') || name.includes('bursa')) return 'PLANT-B';
-        if (code === 'PLANT-A' || city.includes('kocaeli') || name.includes('kocaeli')) return 'PLANT-A';
-    }
-    if (currentState && currentState.plants && fallbackId) {
-        const found = currentState.plants.find(p => p.id === fallbackId);
-        if (found) return resolvePlantKey(found, null);
-    }
-    if (fallbackId === 3) return 'PLANT-C';
-    if (fallbackId === 2) return 'PLANT-B';
-    return 'PLANT-A';
-}
-
 function resolvePlantCity(plantObj, fallbackId) {
     if (plantObj?.city) return plantObj.city;
-    const key = resolvePlantKey(plantObj, fallbackId);
-    if (key === 'PLANT-C') return 'İzmir (Çiğli)';
-    if (key === 'PLANT-B') return 'Bursa (Nilüfer)';
-    return 'Kocaeli (Gebze)';
+    return currentState?.plants?.find(p => p.id === fallbackId)?.city || 'Tesis';
 }
 
 // ==========================================
@@ -292,7 +276,7 @@ function renderRadarOnMap(radar) {
                 weight: isMoving ? 3 : 2,
                 opacity: 0.9,
                 dashArray: isMoving ? null : '2, 8'
-            }).bindTooltip(escapeHtml(`${lv.originLocation} ➔ ${lv.destinationLocation}: ${lv.cargoDescription}`), { sticky: true })
+            }).bindTooltip(escapeHtml(`${lv.originLocation} ➔ ${lv.destinationLocation}: ${lv.cargoDescription}${lv.traffic ? ` · ${lv.traffic}` : ''}`), { sticky: true })
                 .addTo(routeLayerGroup);
         }
 

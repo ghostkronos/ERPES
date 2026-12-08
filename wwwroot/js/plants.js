@@ -182,7 +182,7 @@ function assignmentBanner(plant) {
 }
 
 function plantCard(plant) {
-    const plantCode = plant.code || 'PLANT-A';
+    const plantCode = plant.code;
     const activeTab = plantSubTabs[plantCode] || 'vehicles';
     const tabIndex = PLANT_TABS.indexOf(activeTab);
     const moved = plantTabMove?.plantCode === plantCode;

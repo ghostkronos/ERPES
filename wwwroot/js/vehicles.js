@@ -67,6 +67,7 @@ function openVehicleDetailModal(type, code) {
                     <div class="font-semibold text-emerald-400">${escapeHtml(lv.eta)}</div>
                 </div>
             </div>
+            ${lv.traffic ? `<div class="text-xs muted text-center">${escapeHtml(lv.traffic)}</div>` : ''}
         `;
 
         focusBtn.onclick = () => {

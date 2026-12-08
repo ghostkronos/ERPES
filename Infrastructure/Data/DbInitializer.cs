@@ -311,6 +311,7 @@ public static class DbInitializer
         };
 
         context.Workers.AddRange(workers);
+        ExpansionSeed.Add(context);
 
         var kpi = new OperationalKpi
         {
@@ -327,7 +328,7 @@ public static class DbInitializer
         context.OperationalKpis.Add(kpi);
         context.SaveChanges();
 
-        // Advance PostgreSQL SERIAL sequence past explicit Plant IDs (1, 2, 3)
+        // Advance PostgreSQL SERIAL sequence past the explicit Plant IDs
         if (context.Database.IsNpgsql())
         {
             context.Database.ExecuteSqlRaw(

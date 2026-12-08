@@ -68,7 +68,8 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
 
         return await _dbContext.Plants
             .Include(p => p.InventoryItems)
-            .FirstOrDefaultAsync(p => p.Code == "PLANT-A", cancellationToken);
+            .OrderBy(p => p.Id)
+            .FirstOrDefaultAsync(cancellationToken);
     }
 
     private async Task RecomputePlantStatusAsync(Plant? plant, CancellationToken cancellationToken = default)
@@ -118,9 +119,11 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
             .OrderByDescending(i => (i.Quantity - i.SafetyStockThreshold))
             .FirstOrDefaultAsync(cancellationToken);
 
-        int fromPlantId = donorInventory?.PlantId ?? (targetPlant.Id == 2 ? 3 : 2);
-        var donorPlant = await _dbContext.Plants.FindAsync(new object[] { fromPlantId }, cancellationToken);
+        var donorPlant = donorInventory?.Plant
+            ?? await _dbContext.Plants.Where(p => p.Id != targetPlant.Id).OrderBy(p => p.Id)
+                .FirstOrDefaultAsync(cancellationToken);
         if (donorPlant == null) return;
+        int fromPlantId = donorPlant.Id;
         string fromPlantName = donorPlant.Name;
         decimal estimatedFreightCost = CostModel.FreightCost(donorPlant, targetPlant, "ExpressTruck");
         decimal slaPenalty = CostModel.MaterialDelayPenalty(
@@ -181,7 +184,7 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
 
         string materialCode = telemetry.MaterialCode ?? "SENSOR-LIDAR-F2";
 
-        // Pick donor plant that has this material (usually Plant C İzmir for LiDAR, or Plant B Bursa for Chips)
+        // The plant holding most of this material donates it.
         var donorInventory = await _dbContext.InventoryItems
             .Include(i => i.Plant)
             .Where(i => i.MaterialCode == materialCode && i.PlantId != targetPlant.Id)
@@ -191,7 +194,7 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
         var donorPlant = donorInventory?.Plant
             ?? await _dbContext.Plants
                 .Where(p => p.Id != targetPlant.Id)
-                .OrderByDescending(p => p.Code == "PLANT-C")
+                .OrderBy(p => p.Id)
                 .FirstOrDefaultAsync(cancellationToken);
         if (donorPlant == null) return;
 
@@ -449,9 +452,9 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
             donorStock.Quantity = Math.Max(0, donorStock.Quantity - actualQty);
         }
         order.DepartedAt = _clock.Now;
-        order.ArrivesAt = order.DepartedAt + RoutePlanner.TravelTime(
+        order.ArrivesAt = TrafficModel.ArrivalAt(order.DepartedAt.Value, RoutePlanner.TravelTime(
             RoutePlanner.Between(order.FromPlant!, order.ToPlant!),
-            order.TransportMode == "ExpressVan" ? RoutePlanner.VanKmh : RoutePlanner.TruckKmh);
+            order.TransportMode == "ExpressVan" ? RoutePlanner.VanKmh : RoutePlanner.TruckKmh));
 
         var alerts = await _dbContext.ExternalTelemetryAlerts
             .Where(a => a.AssociatedMaterialTransferOrderId == order.Id)
@@ -540,8 +543,8 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
 
             order.Status = "InTransit";
             order.DepartedAt = _clock.Now;
-            order.ArrivesAt = order.DepartedAt + RoutePlanner.TravelTime(
-                RoutePlanner.Between(donorPlant, targetPlant), RoutePlanner.VanKmh);
+            order.ArrivesAt = TrafficModel.ArrivalAt(order.DepartedAt.Value, RoutePlanner.TravelTime(
+                RoutePlanner.Between(donorPlant, targetPlant), RoutePlanner.VanKmh));
             transferredCount++;
             activatedOrders.Add(order);
 
@@ -586,8 +589,8 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
 
         if (transferredCount > 0)
         {
-            string sourceCities = string.Join("/", activatedOrders.Select(o => o.FromPlant?.City ?? "Bursa").Distinct());
-            string targetCity = primaryOrder.ToPlant?.City ?? "Kocaeli";
+            string sourceCities = string.Join("/", activatedOrders.Select(o => o.FromPlant?.City ?? "Diğer tesis").Distinct());
+            string targetCity = primaryOrder.ToPlant?.City ?? "Hedef tesis";
 
             await _hubContext.Clients.All.SendAsync("ReceiveActionApproved", new
             {

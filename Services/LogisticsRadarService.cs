@@ -332,7 +332,7 @@ public class LogisticsRadarService
             list.Insert(0, new LandVehiclePositionDto
             {
                 VehicleCode = $"ACİL-SEVKIYAT-{order.Id}",
-                PlateNumber = fromCode == "PLANT-C" ? "35 ACIL 704" : (fromCode == "PLANT-B" ? "16 ACIL 991" : "41 ACIL 101"),
+                PlateNumber = $"{PlateProvince(order.FromPlant.Code)} ACL {100 + order.Id % 900}",
                 VehicleType = isVan ? "Ekspres Sensör Panelvanı" : "Acil Müdahale Ekspres Tırı",
                 DriverName = isVan ? "Cemil Soylu (Ekspres Ekip)" : "Kadir Özkan (Acil Lojistik)",
                 DriverPhone = isVan ? "+90 532 704 35 41" : "+90 532 991 16 41",
@@ -345,7 +345,9 @@ public class LogisticsRadarService
                 Path = RoutePlanner.Between(order.FromPlant, order.ToPlant),
                 DepartedAt = isProposed ? null : order.DepartedAt,
                 ArrivesAt = isProposed ? null : order.ArrivesAt,
-                SpeedKmh = isProposed ? 0 : (int)(isVan ? RoutePlanner.VanKmh : RoutePlanner.TruckKmh),
+                SpeedKmh = isProposed ? 0 : TrafficSpeed(isVan ? RoutePlanner.VanKmh : RoutePlanner.TruckKmh, simNow),
+                Traffic = TrafficNote(isProposed, order.FromPlant, order.ToPlant,
+                    isVan ? RoutePlanner.VanKmh : RoutePlanner.TruckKmh, simNow),
                 Eta = isProposed ? "Onay Bekliyor" : string.Empty,
                 Status = isProposed ? "Proposed" : "EmergencyActive"
             });
@@ -366,7 +368,7 @@ public class LogisticsRadarService
             list.Insert(0, new LandVehiclePositionDto
             {
                 VehicleCode = $"SERVIS-IK-{first.Id}",
-                PlateNumber = fromCode == "PLANT-C" ? "35 VIP 035" : (fromCode == "PLANT-B" ? "16 VIP 016" : "41 VIP 041"),
+                PlateNumber = $"{PlateProvince(fromCode)} SRV {100 + first.Id % 900}",
                 VehicleType = "Personel Transfer & Mobil Görev Aracı",
                 DriverName = "Sinan Aktaş (Kurumsal Ulaşım)",
                 DriverPhone = "+90 530 444 16 41",
@@ -379,7 +381,8 @@ public class LogisticsRadarService
                 Path = RoutePlanner.Between(first.FromPlant, first.ToPlant),
                 DepartedAt = isProposed ? null : first.DepartedAt,
                 ArrivesAt = isProposed ? null : first.ArrivesAt,
-                SpeedKmh = isProposed ? 0 : (int)RoutePlanner.VanKmh,
+                SpeedKmh = isProposed ? 0 : TrafficSpeed(RoutePlanner.VanKmh, simNow),
+                Traffic = TrafficNote(isProposed, first.FromPlant, first.ToPlant, RoutePlanner.VanKmh, simNow),
                 Eta = isProposed ? "Onay Bekliyor" : string.Empty,
                 Status = isProposed ? "WorkerProposed" : "WorkerShuttle"
             });
@@ -387,6 +390,24 @@ public class LogisticsRadarService
 
         return list;
     }
+
+    private static int TrafficSpeed(double kmh, DateTime simNow) => (int)Math.Round(kmh * TrafficModel.SpeedShare(simNow));
+
+    // A proposal also tells how long the road would take if it left now.
+    private static string TrafficNote(bool isProposed, Plant from, Plant to, double kmh, DateTime simNow)
+    {
+        var note = $"Trafik (simülasyon): {TrafficModel.Level(simNow)}";
+        if (!isProposed) return note;
+        var trip = TrafficModel.ArrivalAt(simNow, RoutePlanner.TravelTime(RoutePlanner.Between(from, to), kmh)) - simNow;
+        return $"{note} · tahmini yol {(int)trip.TotalHours} sa {trip.Minutes} dk";
+    }
+
+    private static string PlateProvince(string plantCode) => plantCode switch
+    {
+        "PLANT-A" => "41", "PLANT-B" => "16", "PLANT-C" => "35", "PLANT-D" => "59",
+        "PLANT-E" => "06", "PLANT-F" => "26", "PLANT-G" => "01", "PLANT-H" => "27",
+        _ => "34"
+    };
 
     // Simulated positions. Fixed company units loop along their corridor; one held by a crisis
     // stands at a point on it; an order's vehicle follows the order's own times.

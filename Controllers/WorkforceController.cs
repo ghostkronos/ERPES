@@ -75,16 +75,7 @@ public class WorkforceController : ControllerBase
         });
     }
 
-    private async Task<Plant?> ResolvePlantAsync(int plantId)
-    {
-        var p = await _dbContext.Plants.FindAsync(plantId);
-        if (p != null) return p;
-
-        if (plantId == 1) return await _dbContext.Plants.FirstOrDefaultAsync(x => x.Code == "PLANT-A");
-        if (plantId == 2) return await _dbContext.Plants.FirstOrDefaultAsync(x => x.Code == "PLANT-B");
-        if (plantId == 3) return await _dbContext.Plants.FirstOrDefaultAsync(x => x.Code == "PLANT-C");
-        return null;
-    }
+    private async Task<Plant?> ResolvePlantAsync(int plantId) => await _dbContext.Plants.FindAsync(plantId);
 
     private void AddAudit(string action, int orderId, string summary, string? reason = null)
     {
@@ -267,8 +258,8 @@ public class WorkforceController : ControllerBase
         order.EstimatedCost = cost;
         order.Status = "InTransit";
         order.DepartedAt = _clock.Now;
-        order.ArrivesAt = order.DepartedAt + RoutePlanner.TravelTime(
-            RoutePlanner.Between(fromPlant, toPlant), RoutePlanner.VanKmh);
+        order.ArrivesAt = TrafficModel.ArrivalAt(order.DepartedAt.Value, RoutePlanner.TravelTime(
+            RoutePlanner.Between(fromPlant, toPlant), RoutePlanner.VanKmh));
         if (proposal == null) _dbContext.WorkerTransferOrders.Add(order);
 
         worker.Status = "InTransit";

@@ -36,8 +36,8 @@ public class AircraftPositionDto : RoutedUnitDto
     public string Route { get; set; } = "Avrupa - Marmara Koridoru";
     public string OriginAirport { get; set; } = "Frankfurt (FRA)";
     public string DestinationAirport { get; set; } = "Sabiha Gökçen (SAW)";
-    public string TargetPlantCode { get; set; } = "PLANT-A";
-    public string TargetPlantName { get; set; } = "Tesis A — Kocaeli Otomotiv Montaj";
+    public string TargetPlantCode { get; set; } = string.Empty;
+    public string TargetPlantName { get; set; } = string.Empty;
     public string PilotOrOperator { get; set; } = "Kargo Uçuş Ekibi";
     public string Eta { get; set; } = "Zamanında (1s 45dk)";
     public string Status { get; set; } = "OnTime";
@@ -63,8 +63,8 @@ public class VesselPositionDto : RoutedUnitDto
     public double Course { get; set; }
     public string OriginPort { get; set; } = string.Empty;
     public string DestinationPort { get; set; } = string.Empty;
-    public string TargetPlantCode { get; set; } = "PLANT-A";
-    public string TargetPlantName { get; set; } = "Tesis A — Kocaeli Otomotiv Montaj";
+    public string TargetPlantCode { get; set; } = string.Empty;
+    public string TargetPlantName { get; set; } = string.Empty;
     public string CaptainOrAgency { get; set; } = "Deniz Acentesi";
     public string CargoManifest { get; set; } = string.Empty;
     public string Eta { get; set; } = string.Empty;
@@ -81,8 +81,10 @@ public class LandVehiclePositionDto : RoutedUnitDto
     public string DriverPhone { get; set; } = string.Empty;
     public string OriginLocation { get; set; } = string.Empty;
     public string DestinationLocation { get; set; } = string.Empty;
-    public string TargetPlantCode { get; set; } = "PLANT-A";
-    public string SourcePlantCode { get; set; } = "PLANT-B";
+    public string TargetPlantCode { get; set; } = string.Empty;
+    public string SourcePlantCode { get; set; } = string.Empty;
+    /// <summary>Simulated traffic note for an order vehicle; null for the fixed fleet.</summary>
+    public string? Traffic { get; set; }
     public string CargoDescription { get; set; } = string.Empty;
     public string QuantityText { get; set; } = string.Empty;
     public double Latitude { get; set; }

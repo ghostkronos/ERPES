@@ -22,11 +22,7 @@ const CRITICAL_STOCK_DAYS = 3.0;
 const MAX_LINE_LOAD_PERCENT = 100;
 
 // Per-plant active tab state: 'vehicles' | 'workers' | 'stock'
-let plantSubTabs = {
-    'PLANT-A': 'vehicles',
-    'PLANT-B': 'vehicles',
-    'PLANT-C': 'vehicles'
-};
+let plantSubTabs = {};
 
 // ==========================================
 // 5. EKRAN GÜNCELLEME (KPI, KARAR MERKEZİ, FABRİKA KARTLARI)

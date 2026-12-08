@@ -1,3 +1,4 @@
+using System.Text.Json;
 using ERPES.ControlTower.Core.Entities;
 
 namespace ERPES.ControlTower.Services;
@@ -5,42 +6,28 @@ namespace ERPES.ControlTower.Services;
 /// <summary>A point on a route and the direction of travel there.</summary>
 public record RoutePoint(double Latitude, double Longitude, double Heading);
 
-/// <summary>Hand-written corridors and the geometry shared by travel times and map positions.</summary>
+/// <summary>Plant-to-plant roads and the geometry shared by travel times and map positions.</summary>
 public static class RoutePlanner
 {
     public const double TruckKmh = 70;
     public const double VanKmh = 85;
     private const double EarthRadiusKm = 6371;
 
-    private static readonly double[][] IzmirToKocaeli =
-    [
-        [38.5020, 27.0250], [38.6500, 27.3800], [39.1200, 27.7200], [39.6484, 27.8826], [40.0200, 28.2200],
-        [40.1800, 28.6000], [40.2500, 29.0600], [40.4800, 29.2500], [40.6800, 29.4600], [40.8028, 29.4307]
-    ];
-
-    private static readonly double[][] IzmirToBursa =
-    [
-        [38.5020, 27.0250], [38.6500, 27.3800], [39.1200, 27.7200], [39.6484, 27.8826], [40.0200, 28.2200],
-        [40.1800, 28.6000], [40.2110, 28.9320]
-    ];
-
-    private static readonly double[][] BursaToKocaeli =
-    [
-        [40.2110, 28.9320], [40.4300, 29.1500], [40.6800, 29.4600], [40.8028, 29.4307]
-    ];
-
-    private static readonly Dictionary<(string From, string To), double[][]> Corridors = new()
-    {
-        [("PLANT-C", "PLANT-A")] = IzmirToKocaeli,
-        [("PLANT-C", "PLANT-B")] = IzmirToBursa,
-        [("PLANT-B", "PLANT-A")] = BursaToKocaeli
-    };
+    // Road geometry for every plant pair, generated once from OSRM (OpenStreetMap data).
+    private static readonly Dictionary<string, double[][]> Roads = LoadRoads();
 
     public static double[][] Between(Plant from, Plant to)
     {
-        if (Corridors.TryGetValue((from.Code, to.Code), out var path)) return path;
-        if (Corridors.TryGetValue((to.Code, from.Code), out var reverse)) return reverse.Reverse().ToArray();
+        if (Roads.TryGetValue($"{from.Code}>{to.Code}", out var path)) return path;
+        if (Roads.TryGetValue($"{to.Code}>{from.Code}", out var reverse)) return reverse.Reverse().ToArray();
         return [[from.Latitude, from.Longitude], [to.Latitude, to.Longitude]];
+    }
+
+    private static Dictionary<string, double[][]> LoadRoads()
+    {
+        using var stream = typeof(RoutePlanner).Assembly.GetManifestResourceStream("road-routes.json")
+            ?? throw new InvalidOperationException("The embedded road routes are missing.");
+        return JsonSerializer.Deserialize<Dictionary<string, double[][]>>(stream)!;
     }
 
     public static TimeSpan TravelTime(double[][] path, double kmh) => TimeSpan.FromHours(LengthKm(path) / kmh);
