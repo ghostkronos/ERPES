@@ -72,7 +72,12 @@ public sealed class RandomEventService : BackgroundService
         using var scope = _scopes.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         var simNow = _clock.Now;
-        var active = await db.ExternalTelemetryAlerts.CountAsync(a => !a.IsResolved || a.HoldUntil > simNow);
-        return active < MaxActiveEvents && _channel.Writer.TryWrite(EventCatalog.RandomEvent());
+        var alerts = await db.ExternalTelemetryAlerts
+            .Where(a => !a.IsResolved || a.HoldUntil > simNow)
+            .ToListAsync();
+        if (alerts.Count >= MaxActiveEvents) return false;
+        var activeHolds = alerts.Where(a => a.HoldUntil > simNow).ToList();
+        var inventory = await db.InventoryItems.AsNoTracking().ToListAsync();
+        return _channel.Writer.TryWrite(EventCatalog.RandomEvent(simNow, activeHolds, inventory));
     }
 }
