@@ -16,6 +16,29 @@ public static class KpiCalculator
 {
     private static bool IsExecuted(string status) => status is "InTransit" or "Delivered" or "Completed";
 
+    /// <summary>What one order counts as saved: nothing unless it was carried out.</summary>
+    public static decimal Saved(string status, decimal preventedPenalty) => IsExecuted(status) ? preventedPenalty : 0;
+
+    /// <summary>What was saved against one alert; null when no order of it can count.</summary>
+    public static decimal? AlertSaved(
+        ExternalTelemetryAlert alert,
+        IReadOnlyDictionary<int, MaterialTransferOrder> materials,
+        IReadOnlyCollection<WorkerTransferOrder> workers)
+    {
+        if (alert.AssociatedMaterialTransferOrderId is int materialId)
+            return materials.TryGetValue(materialId, out var order) && IsExecuted(order.Status)
+                ? order.PreventedPenaltyAmount
+                : null;
+
+        var first = workers.FirstOrDefault(o => o.Id == alert.AssociatedWorkerTransferOrderId);
+        if (first == null) return null;
+        // Orders proposed together answer the same shortage; their savings add up.
+        return workers
+            .Where(o => o.ToPlantId == first.ToPlantId &&
+                (o.CreatedAt - first.CreatedAt).Duration() < TimeSpan.FromSeconds(5))
+            .Sum(o => Saved(o.Status, o.PreventedPenaltyAmount));
+    }
+
     /// <summary>
     /// Saves pending changes and the KPIs derived from them in one transaction, so readers never
     /// see one without the other.
@@ -86,24 +109,10 @@ public static class KpiCalculator
             .ToList();
         var materials = materialOrders.ToDictionary(o => o.Id);
 
-        bool IsCovered(ExternalTelemetryAlert alert)
-        {
-            if (!alert.IsResolved) return false;
-            // Covered in full: what was carried out saves the whole amount at risk. A partial shipment,
-            // a rejected or cancelled proposal or a shorter assignment all fall short.
-            if (alert.AssociatedMaterialTransferOrderId is int materialId)
-                return materials.TryGetValue(materialId, out var order) && IsExecuted(order.Status) &&
-                    order.PreventedPenaltyAmount >= alert.RiskPenaltyAmount;
-
-            var first = workers.FirstOrDefault(o => o.Id == alert.AssociatedWorkerTransferOrderId);
-            if (first == null) return false;
-            // Orders proposed together answer the same shortage; their savings add up.
-            var saved = workers
-                .Where(o => o.ToPlantId == first.ToPlantId && IsExecuted(o.Status) &&
-                    (o.CreatedAt - first.CreatedAt).Duration() < TimeSpan.FromSeconds(5))
-                .Sum(o => o.PreventedPenaltyAmount);
-            return saved >= alert.RiskPenaltyAmount;
-        }
+        // Covered in full: what was carried out saves the whole amount at risk. A partial shipment,
+        // a rejected or cancelled proposal or a shorter assignment all fall short.
+        bool IsCovered(ExternalTelemetryAlert alert) =>
+            alert.IsResolved && AlertSaved(alert, materials, workers) >= alert.RiskPenaltyAmount;
 
         return new DisruptionCoverage(disruptions.Count, disruptions.Count(IsCovered));
     }

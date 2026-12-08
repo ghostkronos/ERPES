@@ -97,6 +97,7 @@ function updateUI(state) {
     renderActiveOperationsSummary(state.materialTransfers || [], state.workerTransfers || []);
 
     refreshAuditLog();
+    refreshReports();
 
     // 6. Genel bakış ve personel sayfası
     renderOverview(state);

@@ -609,6 +609,40 @@ a.row:hover, button.row:hover { background: var(--sunken); }
 .scenario-text { font-size: 12.5px; line-height: 1.55; color: var(--ink-3); }
 
 /* ------------------------------------------------------------------
+   Reports
+   ------------------------------------------------------------------ */
+.chart-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.chart-block { min-width: 0; }
+.chart-wide { grid-column: 1 / -1; }
+.chart-frame { position: relative; height: 220px; margin-top: 12px; }
+.table-scroll { max-width: 100%; overflow-x: auto; }
+.report-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.report-table th, .report-table td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.report-table thead th { font-weight: 500; color: var(--ink-3); white-space: nowrap; }
+.report-table tbody th { font-weight: 500; }
+.report-table .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.report-table .total > * { border-top: 1px solid var(--line-2); border-bottom: 0; font-weight: 500; }
+button:disabled.btn { opacity: 0.45; cursor: default; }
+
+@media (max-width: 900px) { .chart-grid { grid-template-columns: minmax(0, 1fr); } }
+
+/* Printing the reports page gives only the report, black on white in both themes. */
+@media print {
+    html:has([data-page="raporlar"]:not(.hidden)) { background: white; color-scheme: light; }
+    body:has([data-page="raporlar"]:not(.hidden)) { --ink: black; --ink-2: black; --ink-3: dimgray; --line: lightgray; --line-2: gray; color: black; background: white; min-height: 0; overflow: visible; }
+    body:has([data-page="raporlar"]:not(.hidden)) :is(#aura, #toast-container, .skip-link, .app-header, #data-error),
+    [data-page="raporlar"] > :not(.report-card),
+    [data-page="raporlar"] .report-tools { display: none !important; }
+    body:has([data-page="raporlar"]:not(.hidden)) .page-shell { max-width: none; padding: 0; }
+    [data-page="raporlar"] .report-card { margin: 0; padding: 0; border: 0; background: white; box-shadow: none; }
+    [data-page="raporlar"] .rise { animation: none !important; }
+    [data-page="raporlar"] .table-scroll { overflow: visible; }
+    [data-page="raporlar"] .report-table { font-size: 9px; }
+    [data-page="raporlar"] .report-table th, [data-page="raporlar"] .report-table td { padding: 4px; white-space: normal; }
+    [data-page="raporlar"] .report-table tr { break-inside: avoid; }
+}
+
+/* ------------------------------------------------------------------
    Dialogs and notifications
    ------------------------------------------------------------------ */
 .backdrop { background: rgba(10, 12, 24, 0.45); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }

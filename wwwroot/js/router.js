@@ -8,6 +8,7 @@ const PAGES = {
     tesisler: { title: 'Tesisler' },
     personel: { title: 'Personel', needs: 'operator' },
     kayitlar: { title: 'Kayıtlar' },
+    raporlar: { title: 'Raporlar' },
     simulasyon: { title: 'Simülasyon', needs: 'admin' },
     kullanicilar: { title: 'Kullanıcılar', needs: 'admin' }
 };
@@ -92,6 +93,7 @@ function applyRoute() {
     if (key === 'kullanicilar') renderUsers();
     if (key === 'personel') populateMatcherOptions();
     if (key === 'kayitlar') refreshAuditLog();
+    if (key === 'raporlar') openReportsPage();
 }
 
 function navigateTo(key) {

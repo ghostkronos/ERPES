@@ -6,10 +6,10 @@
     <title>ERPES Operasyon Kulesi</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23ffffff'/%3E%3Cpath d='M3 16C7 10 11 8 16 8s9 2 13 8c-4 6-8 8-13 8S7 22 3 16Z' fill='none' stroke='%2314151a' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='4.5' fill='%233550d8'/%3E%3Ccircle cx='16' cy='16' r='2' fill='%2314151a'/%3E%3C/svg%3E">
     <script src="https://cdn.tailwindcss.com"></script>
-    <script src="/js/theme.js?v=31"></script>
+    <script src="/js/theme.js?v=32"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-    <link rel="stylesheet" href="/css/style.css?v=31">
+    <link rel="stylesheet" href="/css/style.css?v=32">
 </head>
 <body class="min-h-screen antialiased">
     <canvas id="aura" aria-hidden="true"></canvas>
@@ -31,6 +31,7 @@
                 <a href="#/tesisler" data-nav="tesisler" class="nav-link">Tesisler</a>
                 <a href="#/personel" data-nav="personel" data-needs="operator" class="nav-link">Personel</a>
                 <a href="#/kayitlar" data-nav="kayitlar" class="nav-link">Kayıtlar</a>
+                <a href="#/raporlar" data-nav="raporlar" class="nav-link">Raporlar</a>
                 <a href="#/simulasyon" data-nav="simulasyon" data-needs="admin" class="nav-link">Simülasyon</a>
                 <a href="#/kullanicilar" data-nav="kullanicilar" data-needs="admin" class="nav-link">Kullanıcılar</a>
                 <span id="nav-indicator" aria-hidden="true"></span>
@@ -391,6 +392,80 @@
                 </div>
             </section>
 
+            <!-- ============ RAPORLAR ============ -->
+            <section data-page="raporlar" class="hidden">
+                <div class="page-head rise" style="--d:0">
+                    <div>
+                        <div class="eyebrow">Raporlar</div>
+                        <h2 class="page-title">Süzün, dışa aktarın, yazdırın</h2>
+                        <p class="page-lead">Aksamalar, sevkiyatlar ve görevlendirmeler. Tarih ve tesis filtresi tabloya ve günlük grafiklere uygulanır.</p>
+                    </div>
+                </div>
+
+                <form id="report-filters" class="surface-card p-5 grid grid-cols-1 sm:grid-cols-3 gap-3 text-[13px] rise" style="--d:1">
+                    <div>
+                        <label for="report-from" class="auth-label">Başlangıç tarihi</label>
+                        <input id="report-from" type="date" class="form-control">
+                    </div>
+                    <div>
+                        <label for="report-to" class="auth-label">Bitiş tarihi</label>
+                        <input id="report-to" type="date" class="form-control">
+                    </div>
+                    <div>
+                        <label for="report-plant" class="auth-label">Tesis</label>
+                        <select id="report-plant" class="form-control"><option value="">Tüm tesisler</option></select>
+                    </div>
+                </form>
+
+                <div class="chart-grid mt-5 rise" style="--d:2">
+                    <div class="surface-card p-5 chart-block chart-wide">
+                        <h3 class="card-title">Tesis iş yükü</h3>
+                        <p class="card-sub">Güncel doluluk oranı; tarih ve tesis filtresinden bağımsızdır</p>
+                        <p class="chart-empty text-[13px] muted py-6 text-center"></p>
+                        <div class="chart-frame hidden"><canvas id="chart-workload" role="img" aria-label="Tesis iş yükü"></canvas></div>
+                        <details class="hidden mt-2 text-xs"><summary class="muted cursor-pointer">Grafik verisi</summary><div class="table-scroll"></div></details>
+                    </div>
+                    <div class="surface-card p-5 chart-block">
+                        <h3 class="card-title">Günlük aksama sayısı</h3>
+                        <p class="card-sub">Seçili filtredeki kayıtlar; gün sınırı UTC</p>
+                        <p class="chart-empty text-[13px] muted py-6 text-center"></p>
+                        <div class="chart-frame hidden"><canvas id="chart-disruptions" role="img" aria-label="Günlük aksama sayısı"></canvas></div>
+                        <details class="hidden mt-2 text-xs"><summary class="muted cursor-pointer">Grafik verisi</summary><div class="table-scroll"></div></details>
+                    </div>
+                    <div class="surface-card p-5 chart-block">
+                        <h3 class="card-title">Günlük önlenen ceza</h3>
+                        <p class="card-sub">Aksamanın kaydedildiği güne göre</p>
+                        <p class="chart-empty text-[13px] muted py-6 text-center"></p>
+                        <div class="chart-frame hidden"><canvas id="chart-savings" role="img" aria-label="Günlük önlenen ceza"></canvas></div>
+                        <details class="hidden mt-2 text-xs"><summary class="muted cursor-pointer">Grafik verisi</summary><div class="table-scroll"></div></details>
+                    </div>
+                </div>
+
+                <div class="surface-card report-card p-5 mt-5 rise" style="--d:3">
+                    <div class="report-tools flex flex-wrap items-center justify-between gap-3 mb-3">
+                        <div class="seg even" role="group" aria-label="Rapor türü" style="--n:3;--i:0">
+                            <span class="seg-pill" aria-hidden="true"></span>
+                            <button type="button" data-report-tab="disruptions" aria-pressed="true" onclick="setReportTab('disruptions')">Aksamalar</button>
+                            <button type="button" data-report-tab="transfers" aria-pressed="false" onclick="setReportTab('transfers')">Sevkiyatlar</button>
+                            <button type="button" data-report-tab="mobility" aria-pressed="false" onclick="setReportTab('mobility')">Personel</button>
+                        </div>
+                        <div class="flex gap-2">
+                            <button id="report-csv" type="button" onclick="exportReportCsv()" class="btn btn-secondary" disabled>
+                                <i class="fa-solid fa-file-csv" aria-hidden="true"></i> CSV indir
+                            </button>
+                            <button id="report-print" type="button" onclick="window.print()" class="btn btn-secondary" disabled>
+                                <i class="fa-solid fa-print" aria-hidden="true"></i> Yazdır
+                            </button>
+                        </div>
+                    </div>
+                    <div class="pb-3 mb-3 border-b border-white/[0.08]">
+                        <h3 id="report-title" class="card-title">Aksama raporu</h3>
+                        <p id="report-description" class="card-sub"></p>
+                    </div>
+                    <div id="report-table" class="min-w-0"></div>
+                </div>
+            </section>
+
             <!-- ============ SİMÜLASYON ============ -->
             <section data-page="simulasyon" data-needs="admin" class="hidden space-y-5">
                 <div class="page-head rise" style="--d:0">
@@ -613,20 +688,21 @@
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.0/signalr.min.js"></script>
     <!-- Classic scripts sharing one global scope; app.js holds state and boots, router.js runs last. -->
-    <script src="/js/session.js?v=31"></script>
-    <script src="/js/core.js?v=31"></script>
-    <script src="/js/ambient.js?v=31"></script>
-    <script src="/js/map.js?v=31"></script>
-    <script src="/js/demo.js?v=31"></script>
-    <script src="/js/plants.js?v=31"></script>
-    <script src="/js/vehicles.js?v=31"></script>
-    <script src="/js/operations.js?v=31"></script>
-    <script src="/js/actions.js?v=31"></script>
-    <script src="/js/workforce.js?v=31"></script>
-    <script src="/js/overview.js?v=31"></script>
-    <script src="/js/audit.js?v=31"></script>
-    <script src="/js/app.js?v=31"></script>
-    <script src="/js/account.js?v=31"></script>
-    <script src="/js/router.js?v=31"></script>
+    <script src="/js/session.js?v=32"></script>
+    <script src="/js/core.js?v=32"></script>
+    <script src="/js/ambient.js?v=32"></script>
+    <script src="/js/map.js?v=32"></script>
+    <script src="/js/demo.js?v=32"></script>
+    <script src="/js/plants.js?v=32"></script>
+    <script src="/js/vehicles.js?v=32"></script>
+    <script src="/js/operations.js?v=32"></script>
+    <script src="/js/actions.js?v=32"></script>
+    <script src="/js/workforce.js?v=32"></script>
+    <script src="/js/overview.js?v=32"></script>
+    <script src="/js/audit.js?v=32"></script>
+    <script src="/js/reports.js?v=32"></script>
+    <script src="/js/app.js?v=32"></script>
+    <script src="/js/account.js?v=32"></script>
+    <script src="/js/router.js?v=32"></script>
 </body>
 </html>
