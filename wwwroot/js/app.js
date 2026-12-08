@@ -7,6 +7,8 @@ let vesselLayerGroup;
 let aircraftLayerGroup;
 let trafficLayerGroup;
 let showAirTraffic = true; // live cargo flights outside the company fleet
+let liveVesselLayerGroup;
+let showLiveVessels = true; // live AIS ships outside the company fleet
 let routeLayerGroup;
 
 let plantMarkers = {};
@@ -147,6 +149,10 @@ async function fetchRadar() {
             document.getElementById('flight-source').textContent =
                 (radar.flightDataSource || '').replace(/ \(kaynak: adsb\.fi\)|: adsb\.fi$/, '');
             if (vesselCountEl) vesselCountEl.innerText = (radar.vessels || []).length;
+            document.getElementById('live-ship-count').innerText = (radar.liveVessels || []).length;
+            // The credit link beside it already names the service.
+            document.getElementById('vessel-source').textContent = (radar.liveVesselStatus || 'Canlı gemi verisi yok')
+                .replace(/ \(kaynak: Open Waters AIS\)|: Open Waters AIS$/, '');
             if (sourceBadgeEl) {
                 const totalVehicles = (radar.landVehicles || []).length + companyFlights.length + (radar.vessels || []).length;
                 sourceBadgeEl.innerText = `Şirket filosu: ${totalVehicles} araç`;

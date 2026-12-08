@@ -234,6 +234,45 @@ function openVehicleDetailModal(type, code) {
             closeVehicleDetailModal();
             showOnMap(v.latitude, v.longitude, 9);
         };
+    } else if (type === 'live-sea') {
+        // A live ship has AIS data only: no load, plant or ETA.
+        const v = (currentRadar?.liveVessels || []).find(x => x.mmsi === code);
+        if (!v) return;
+        unit = v;
+
+        iconBox.className = 'w-10 h-10 rounded-xl bg-blue-500/20 border border-blue-500/40 flex items-center justify-center text-blue-300 text-lg';
+        iconEl.className = 'fa-solid fa-ship';
+        catEl.className = 'text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded bg-blue-950 text-blue-300 border border-blue-700';
+        catEl.innerText = 'CANLI GEMİ';
+        titleEl.innerText = v.vesselName || `MMSI ${v.mmsi}`;
+
+        const number = (value, suffix) => (value == null ? '—' : `${Number(value)}${suffix}`);
+        // AIS time is real time, not the demo clock.
+        const minutes = Math.max(0, Math.floor((Date.now() - Date.parse(v.seenAt)) / 60000));
+        const seen = Number.isNaN(minutes) ? '—'
+            : minutes < 1 ? 'Az önce'
+            : minutes < 60 ? `${minutes} dk önce`
+            : `${Math.floor(minutes / 60)} sa ${minutes % 60} dk önce`;
+        const facts = [
+            ['Gemi adı', v.vesselName || '—'],
+            ['MMSI', v.mmsi || '—'],
+            ['Bayrak', v.flag || '—'],
+            ['Uzunluk', number(v.lengthMeters, ' m')],
+            ['Hız', number(v.speedKnots, ' kn')],
+            ['Rota açısı', number(v.course, '°')],
+            ['Bildirilen varış', v.destination || '—'],
+            ['Son görülme', seen]
+        ];
+        bodyEl.innerHTML = `
+            <dl class="grid grid-cols-2 gap-3 bg-zinc-950 p-3 rounded-xl border border-zinc-800">
+                ${facts.map(([label, value]) => `<div class="min-w-0"><dt class="text-xs text-zinc-400">${label}</dt><dd class="font-semibold text-white font-mono break-words">${escapeHtml(value)}</dd></div>`).join('')}
+            </dl>
+            <p class="text-xs text-zinc-400 leading-relaxed">Açık AIS verisi; varış bilgisi geminin kendi bildirimidir. Şirket filosuna ait değildir.</p>`;
+
+        focusBtn.onclick = () => {
+            closeVehicleDetailModal();
+            showOnMap(v.latitude, v.longitude, 9);
+        };
     }
 
     if (unit) {

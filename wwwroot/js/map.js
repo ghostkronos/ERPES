@@ -41,6 +41,7 @@ function initMap() {
     vesselLayerGroup = L.layerGroup().addTo(map);
     aircraftLayerGroup = L.layerGroup().addTo(map);
     trafficLayerGroup = L.layerGroup().addTo(map);
+    liveVesselLayerGroup = L.layerGroup().addTo(map);
     overlayLayerGroup = L.layerGroup().addTo(map);
     eventLayerGroup = L.layerGroup().addTo(map);
 
@@ -136,6 +137,7 @@ function setMapFilter(filter) {
     if ((filter === 'all' || filter === 'vessels') && vesselLayerGroup) vesselLayerGroup.addTo(map);
     if ((filter === 'all' || filter === 'aircraft') && aircraftLayerGroup) aircraftLayerGroup.addTo(map);
     applyTrafficVisibility();
+    applyLiveVesselVisibility();
     selectUnitRoute(null);
 }
 
@@ -164,6 +166,19 @@ function toggleAirTraffic() {
     showAirTraffic = !showAirTraffic;
     document.getElementById('traffic-toggle').setAttribute('aria-pressed', String(showAirTraffic));
     applyTrafficVisibility();
+}
+
+function applyLiveVesselVisibility() {
+    if (!map || !liveVesselLayerGroup) return;
+    const visible = showLiveVessels && (activeRadarFilter === 'all' || activeRadarFilter === 'vessels');
+    if (visible) liveVesselLayerGroup.addTo(map);
+    else map.removeLayer(liveVesselLayerGroup);
+}
+
+function toggleLiveVessels() {
+    showLiveVessels = !showLiveVessels;
+    document.getElementById('ship-toggle').setAttribute('aria-pressed', String(showLiveVessels));
+    applyLiveVesselVisibility();
 }
 
 // Focus requested while the map was on a hidden page; applied when it becomes visible.
@@ -223,6 +238,8 @@ const MAP_ICONS = {
     truck: '<path d="M2 6h12v10H2zM14 10h4l3 3v3h-7z"/><circle cx="6" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/>',
     van: '<path d="M3 17V7h12l5 5v5z"/><path d="M8 7v5h12M13 7v5"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="16" cy="17.5" r="1.8"/>',
     ship: '<path d="M3 14h18l-2.5 5h-13z"/><path d="M6 14v-4h12v4M10 10V6h4v4"/>',
+    // Top view of a hull, bow up, so it can be rotated to the course.
+    liveShip: '<path class="solid" d="M12 2c3 3 5 6 5 9v10H7V11c0-3 2-6 5-9z"/>',
     event: '<path d="M12 4 21 20H3z"/><path d="M12 10v4M12 17v.5"/>',
     plane: '<path class="solid" d="M12 2c.8 0 1.4.8 1.4 2v5l8 4.6v2l-8-2.4v4.6l2.4 1.8V21l-3.8-1-3.8 1v-1.4l2.4-1.8v-4.6l-8 2.4v-2l8-4.6V4c0-1.2.6-2 1.4-2z"/>'
 };
@@ -377,6 +394,22 @@ function drawRadarUnits(radar) {
         m.bindTooltip(`${escapeHtml(callsign)} · ${escapeHtml(a.eta)}`, { direction: 'top', offset: [0, -6] });
         m.on('click', () => openVehicleDetailModal('air', callsign));
         trackUnit(m, a, true);
+    });
+
+    // 4. Live AIS ships: bare glyph in ink, like live flights. Never affected, no route or motion.
+    liveVesselLayerGroup.clearLayers();
+    (onlyAffected ? [] : radar.liveVessels || []).forEach(v => {
+        const icon = L.divIcon({
+            className: '',
+            // "plane" is the shared bare-glyph marker style, including its zoom detail.
+            html: `<div class="plane" style="--c:var(--ink);transform:rotate(${Number(v.course) || 0}deg)">${mapSvg('liveShip')}</div>`,
+            iconSize: [22, 22],
+            iconAnchor: [11, 11]
+        });
+
+        const m = L.marker([v.latitude, v.longitude], { icon }).addTo(liveVesselLayerGroup);
+        m.bindTooltip(escapeHtml(v.vesselName || `MMSI ${v.mmsi}`), { direction: 'top', offset: [0, -6] });
+        m.on('click', () => openVehicleDetailModal('live-sea', v.mmsi));
     });
 
     document.getElementById('live-affected-count').textContent =

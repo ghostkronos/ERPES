@@ -67,6 +67,9 @@ builder.Services.AddHttpClient(LiveCargoFeed.ClientName, client =>
     client.DefaultRequestHeaders.UserAgent.ParseAdd("ERPES-ControlTower/1.0");
 });
 builder.Services.AddSingleton<LiveCargoFeed>();
+// The User-Agent carries the configured contact, so the feed sets it per request.
+builder.Services.AddHttpClient(LiveVesselFeed.ClientName, client => client.Timeout = TimeSpan.FromSeconds(5));
+builder.Services.AddSingleton<LiveVesselFeed>();
 builder.Services.AddSingleton<SimClock>();
 builder.Services.AddScoped<LogisticsRadarService>();
 builder.Services.AddScoped<IPrescriptiveDecisionEngine, PrescriptiveDecisionEngine>();

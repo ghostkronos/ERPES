@@ -11,6 +11,24 @@ public class LogisticsRadarDto
     public List<LandVehiclePositionDto> LandVehicles { get; set; } = new();
     /// <summary>Holds that have not ended yet.</summary>
     public List<RadarEventDto> Events { get; set; } = new();
+    /// <summary>Real cargo vessels from AIS, for display only; never part of Vessels.</summary>
+    public List<LiveVesselDto> LiveVessels { get; set; } = new();
+    public string LiveVesselStatus { get; set; } = string.Empty;
+}
+
+public class LiveVesselDto
+{
+    public string Mmsi { get; set; } = string.Empty;
+    public string VesselName { get; set; } = string.Empty;
+    public string Flag { get; set; } = string.Empty;
+    public double Latitude { get; set; }
+    public double Longitude { get; set; }
+    public double SpeedKnots { get; set; }
+    public double Course { get; set; }
+    public string Destination { get; set; } = string.Empty;
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.Never)]
+    public double? LengthMeters { get; set; }
+    public DateTime SeenAt { get; set; }
 }
 
 public record RadarEventDto(int AlertId, string LocationCode, string LocationName, double Latitude, double Longitude,

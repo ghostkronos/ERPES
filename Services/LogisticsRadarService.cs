@@ -8,13 +8,16 @@ namespace ERPES.ControlTower.Services;
 public class LogisticsRadarService
 {
     private readonly LiveCargoFeed _cargoFeed;
+    private readonly LiveVesselFeed _vesselFeed;
     private readonly IServiceScopeFactory _scopeFactory;
 
     private readonly SimClock _clock;
 
-    public LogisticsRadarService(LiveCargoFeed cargoFeed, IServiceScopeFactory scopeFactory, SimClock clock)
+    public LogisticsRadarService(LiveCargoFeed cargoFeed, LiveVesselFeed vesselFeed,
+        IServiceScopeFactory scopeFactory, SimClock clock)
     {
         _clock = clock;
+        _vesselFeed = vesselFeed;
         _cargoFeed = cargoFeed;
         _scopeFactory = scopeFactory;
     }
@@ -53,7 +56,10 @@ public class LogisticsRadarService
             })
             .ToList();
 
+        // Both feeds start together, so a first load waits for the slower one only.
+        var vesselTask = _vesselFeed.GetAsync();
         var (liveFlights, flightSourceStatus) = await _cargoFeed.GetAsync();
+        var (liveVessels, liveVesselStatus) = await vesselTask;
         var aircraft = FleetCatalog.Aircraft.Select(spec => Flight(spec, holds, simNow, events)).ToList();
         aircraft.AddRange(liveFlights);
         var vessels = FleetCatalog.Ships.Select(spec => Vessel(spec, holds, simNow, events)).ToList();
@@ -71,7 +77,9 @@ public class LogisticsRadarService
             Aircraft = aircraft,
             Vessels = vessels,
             LandVehicles = landVehicles,
-            Events = events
+            Events = events,
+            LiveVessels = liveVessels.ToList(),
+            LiveVesselStatus = liveVesselStatus
         };
     }
 
