@@ -7,4 +7,6 @@ public class SimulationState
     public DateTime AnchorRealUtc { get; set; }
     public DateTime AnchorSimUtc { get; set; }
     public int Speed { get; set; }
+    /// <summary>Whether random events are generated.</summary>
+    public bool AutoEvents { get; set; }
 }

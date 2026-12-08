@@ -10,6 +10,7 @@ public static class DbInitializer
         context.Database.EnsureCreated();
         EnsureUserTable(context);
         EnsureTravelSchema(context);
+        EnsureEventSchema(context);
 
         if (context.Plants.Any())
         {
@@ -119,6 +120,47 @@ public static class DbInitializer
                     END IF;
                     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
                         REVOKE ALL ON TABLE public."SimulationStates" FROM authenticated;
+                    END IF;
+                END $$;
+                """);
+        }
+    }
+
+    // Hold windows and the automatic-event switch. The live schema is only checked, never altered.
+    private static void EnsureEventSchema(ApplicationDbContext context)
+    {
+        if (context.Database.IsSqlite())
+        {
+            bool HasColumn(string table, string column) => context.Database
+                .SqlQueryRaw<int>("""SELECT COUNT(*) AS "Value" FROM pragma_table_info({0}) WHERE name = {1}""", table, column)
+                .AsEnumerable().Single() > 0;
+
+            using var transaction = context.Database.BeginTransaction();
+            if (!HasColumn("SimulationStates", "AutoEvents"))
+            {
+                context.Database.ExecuteSqlRaw(
+                    """ALTER TABLE "SimulationStates" ADD COLUMN "AutoEvents" INTEGER NOT NULL DEFAULT 0;""");
+            }
+            if (!HasColumn("ExternalTelemetryAlerts", "HoldUntil"))
+            {
+                context.Database.ExecuteSqlRaw("""
+                    ALTER TABLE "ExternalTelemetryAlerts" ADD COLUMN "LocationCode" TEXT NULL;
+                    ALTER TABLE "ExternalTelemetryAlerts" ADD COLUMN "HoldFrom" TEXT NULL;
+                    ALTER TABLE "ExternalTelemetryAlerts" ADD COLUMN "HoldUntil" TEXT NULL;
+                    """);
+            }
+            transaction.Commit();
+        }
+        else if (context.Database.IsNpgsql())
+        {
+            context.Database.ExecuteSqlRaw("""
+                DO $$
+                BEGIN
+                    IF (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = 'public' AND (
+                            (table_name = 'SimulationStates' AND column_name = 'AutoEvents') OR
+                            (table_name = 'ExternalTelemetryAlerts'
+                                AND column_name IN ('LocationCode', 'HoldFrom', 'HoldUntil')))) < 4 THEN
+                        RAISE EXCEPTION 'Event schema is missing. Run Infrastructure/Data/supabase_migration.sql.';
                     END IF;
                 END $$;
                 """);

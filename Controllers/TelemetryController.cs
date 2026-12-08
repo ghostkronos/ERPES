@@ -5,6 +5,7 @@ using ERPES.ControlTower.Core.DTOs;
 using ERPES.ControlTower.Core.Entities;
 using ERPES.ControlTower.Infrastructure.Data;
 using ERPES.ControlTower.Infrastructure.Security;
+using ERPES.ControlTower.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -40,6 +41,11 @@ public class TelemetryController : ControllerBase
                 ? StatusCode(StatusCodes.Status403Forbidden, new { error = "Bu işlem için yetkiniz yok." })
                 : Unauthorized(new { error = "Geçerli bir API anahtarı gerekiyor." });
         }
+
+        if (payload.LocationCode != null && FleetCatalog.Location(payload.LocationCode) == null)
+            return BadRequest(new { error = "Bilinmeyen konum kodu." });
+        if (payload.LocationCode != null && !EventCatalog.HoldsSomeone(payload))
+            return BadRequest(new { error = "Uçak arızası için bu havalimanını kullanan bir uçuş kodu gerekiyor." });
 
         _logger.LogInformation("Telemetry payload queued: Source={Source}, Event={Event}",
             payload.SourceType, payload.EventType);

@@ -24,6 +24,11 @@ public class ExternalTelemetryAlert
     public int? AssociatedMaterialTransferOrderId { get; set; }
     public int? AssociatedWorkerTransferOrderId { get; set; }
 
+    /// <summary>Fleet catalog place where units wait between the two demo-clock times.</summary>
+    public string? LocationCode { get; set; }
+    public DateTime? HoldFrom { get; set; }
+    public DateTime? HoldUntil { get; set; }
+
     public bool IsResolved { get; set; } = false;
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }

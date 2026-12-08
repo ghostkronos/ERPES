@@ -16,11 +16,14 @@ public static class RoutePlanner
     // Road geometry for every plant pair, generated once from OSRM (OpenStreetMap data).
     private static readonly Dictionary<string, double[][]> Roads = LoadRoads();
 
-    public static double[][] Between(Plant from, Plant to)
+    public static double[][] Between(Plant from, Plant to) =>
+        Road(from.Code, to.Code) ?? [[from.Latitude, from.Longitude], [to.Latitude, to.Longitude]];
+
+    /// <summary>The stored road between two plant codes, or null.</summary>
+    public static double[][]? Road(string from, string to)
     {
-        if (Roads.TryGetValue($"{from.Code}>{to.Code}", out var path)) return path;
-        if (Roads.TryGetValue($"{to.Code}>{from.Code}", out var reverse)) return reverse.Reverse().ToArray();
-        return [[from.Latitude, from.Longitude], [to.Latitude, to.Longitude]];
+        if (Roads.TryGetValue($"{from}>{to}", out var path)) return path;
+        return Roads.TryGetValue($"{to}>{from}", out var reverse) ? reverse.Reverse().ToArray() : null;
     }
 
     private static Dictionary<string, double[][]> LoadRoads()
@@ -54,9 +57,9 @@ public static class RoutePlanner
         return new RoutePoint(path[0][0], path[0][1], 0);
     }
 
-    private static double LengthKm(double[][] path) => path.Zip(path.Skip(1), DistanceKm).Sum();
+    public static double LengthKm(double[][] path) => path.Zip(path.Skip(1), DistanceKm).Sum();
 
-    private static double DistanceKm(double[] a, double[] b)
+    public static double DistanceKm(double[] a, double[] b)
     {
         static double Radians(double degrees) => degrees * Math.PI / 180;
         var latitude = Math.Sin(Radians(b[0] - a[0]) / 2);

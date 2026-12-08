@@ -171,6 +171,12 @@ ALTER TABLE "WorkerTransferOrders" ADD COLUMN IF NOT EXISTS "ArrivesAt" TIMESTAM
 -- Eski kodla onaylanan sevkiyatların stoku onay anında eklenmişti.
 UPDATE "MaterialTransferOrders" SET "Status" = 'Delivered' WHERE "Status" = 'InTransit' AND "ArrivesAt" IS NULL;
 
+-- 9c. KONUMA BAĞLI BEKLEMELER VE OTOMATİK OLAYLAR
+ALTER TABLE "ExternalTelemetryAlerts" ADD COLUMN IF NOT EXISTS "LocationCode" VARCHAR(40) NULL;
+ALTER TABLE "ExternalTelemetryAlerts" ADD COLUMN IF NOT EXISTS "HoldFrom" TIMESTAMPTZ NULL;
+ALTER TABLE "ExternalTelemetryAlerts" ADD COLUMN IF NOT EXISTS "HoldUntil" TIMESTAMPTZ NULL;
+ALTER TABLE "SimulationStates" ADD COLUMN IF NOT EXISTS "AutoEvents" BOOLEAN NOT NULL DEFAULT FALSE;
+
 -- 10. HERKESE AÇIK API ERİŞİMİNİ KAPAT
 -- Uygulama tablo sahibi (postgres) olarak bağlanır; anon ve authenticated rollerinin
 -- hiçbir tabloya erişmesi gerekmez. Sonradan açılan tablolar da otomatik açılmaz.

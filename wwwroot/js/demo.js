@@ -5,6 +5,8 @@ const SPEED_LABELS = { 0: 'Durduruldu' };
 
 let demoClock = { sim: Date.now(), at: performance.now(), speed: 0 };
 let movingUnits = [];
+let lastBoundaryRefresh = 0;
+let autoEvents = null; // unknown until the first clock reading
 
 function demoNow() {
     return demoClock.sim + (performance.now() - demoClock.at) * demoClock.speed;
@@ -16,7 +18,36 @@ function syncDemoClock(clock) {
     document.querySelectorAll('[data-speed]').forEach(button => {
         button.setAttribute('aria-pressed', String(Number(button.dataset.speed) === demoClock.speed));
     });
+    if (typeof clock.autoEvents === 'boolean') {
+        autoEvents = clock.autoEvents;
+        renderAutoEvents();
+    }
     renderDemoTime();
+}
+
+// On/off indicator and switch on the simulation page.
+function renderAutoEvents() {
+    const state = document.getElementById('auto-events-state');
+    const button = document.getElementById('auto-events-toggle');
+    if (!state || !button) return;
+    state.textContent = autoEvents ? 'Açık' : 'Kapalı';
+    state.className = autoEvents ? 'badge badge-success' : 'badge';
+    button.textContent = autoEvents ? 'Kapat' : 'Aç';
+    button.setAttribute('aria-pressed', String(autoEvents));
+    button.disabled = false;
+}
+
+function toggleAutoEvents() {
+    if (autoEvents !== null) changeDemoClock({ autoEvents: !autoEvents });
+}
+
+// A demo-time duration as short Turkish text.
+function formatDemoSpan(ms) {
+    const total = Math.max(1, Math.round(ms / 60000));
+    const days = Math.floor(total / 1440);
+    const hours = Math.floor(total % 1440 / 60);
+    if (days > 0) return `${days} gün ${hours} sa`;
+    return hours > 0 ? `${hours} sa ${total % 60} dk` : `${total} dk`;
 }
 
 function renderDemoTime() {
@@ -28,8 +59,7 @@ function renderDemoTime() {
 }
 
 // Position and direction after the given share (0..1) of the route length.
-function pointOnPath(path, share) {
-    const lengths = path.slice(1).map((point, i) => map.distance(path[i], point));
+function pointOnPath(path, lengths, share) {
     let remaining = lengths.reduce((sum, length) => sum + length, 0) * share;
     let i = 0;
     while (i < lengths.length - 1 && remaining > lengths[i]) remaining -= lengths[i++];
@@ -47,20 +77,47 @@ function pointOnPath(path, share) {
 // `loops` marks the fixed corridors, which start over; an order's vehicle stops at its destination.
 function trackUnit(marker, unit, loops = false) {
     if (!unit.path || !unit.departedAt || !unit.arrivesAt) return;
-    movingUnits.push({ marker, path: unit.path, from: Date.parse(unit.departedAt), to: Date.parse(unit.arrivesAt), loops });
+    const hold = unit.holdShare != null && unit.heldFrom && unit.heldUntil
+        ? { from: Date.parse(unit.heldFrom), until: Date.parse(unit.heldUntil), share: Number(unit.holdShare) }
+        : null;
+    const lengths = unit.path.slice(1).map((point, i) => map.distance(unit.path[i], point));
+    const to = Date.parse(unit.arrivesAt);
+    // When the hold ends or the trip is over, only the server knows what comes next.
+    const now = demoNow();
+    const refreshAt = Math.min(...[hold?.until, to].filter(time => time > now));
+    movingUnits.push({ marker, path: unit.path, lengths, from: Date.parse(unit.departedAt), to, hold, loops, refreshAt });
+}
+
+// Share of the route covered at `now`. A held unit stands at its hold point, arrives late by
+// the hold duration and never wraps: the next radar refresh restarts it.
+function shareAt({ from, to, hold, loops }, now) {
+    if (!hold) {
+        const share = Math.max(0, (now - from) / (to - from));
+        return loops ? share % 1 : Math.min(1, share);
+    }
+    if (now >= hold.from && now < hold.until) return hold.share;
+    const stopped = hold.until - hold.from;
+    const travel = Math.max(1, to - from - stopped);
+    const moved = now - from - (now >= hold.until ? stopped : 0);
+    return Math.min(1, Math.max(0, moved / travel));
 }
 
 function moveUnits() {
     if (!isMapVisible()) return;
     const now = demoNow();
     movingUnits.forEach(unit => {
-        let share = Math.max(0, (now - unit.from) / (unit.to - unit.from));
-        share = unit.loops ? share % 1 : Math.min(1, share);
-        const { position, heading } = pointOnPath(unit.path, share);
+        const { position, heading } = pointOnPath(unit.path, unit.lengths, shareAt(unit, now));
         unit.marker.setLatLng(position);
         const plane = unit.marker.getElement()?.querySelector('.plane');
         if (plane) plane.style.transform = `rotate(${heading}deg)`;
     });
+
+    // With active events a unit could drive through its next hold before the periodic refresh.
+    if (currentRadar?.events?.length && performance.now() - lastBoundaryRefresh > 3000
+        && movingUnits.some(unit => now >= unit.refreshAt)) {
+        lastBoundaryRefresh = performance.now();
+        fetchRadar();
+    }
 }
 
 function toggleDemoPanel(force) {
@@ -78,7 +135,7 @@ async function changeDemoClock(change) {
             body: JSON.stringify(change)
         });
         if (!res.ok) {
-            showToast('Demo Saati Değiştirilemedi', await readApiError(res, 'İşlem tamamlanamadı.'), 'critical');
+            showToast('autoEvents' in change ? 'Rastgele Olay Ayarı Değiştirilemedi' : 'Demo Saati Değiştirilemedi', await readApiError(res, 'İşlem tamamlanamadı.'), 'critical');
             return;
         }
         syncDemoClock(await res.json());
@@ -95,5 +152,8 @@ function jumpDemoClock() {
 
 document.addEventListener('DOMContentLoaded', () => {
     setInterval(moveUnits, 250);
-    setInterval(renderDemoTime, 1000);
+    setInterval(() => {
+        renderDemoTime();
+        renderEventList();
+    }, 1000);
 });

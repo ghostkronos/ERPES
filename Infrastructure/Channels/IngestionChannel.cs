@@ -27,6 +27,14 @@ public class IngestionChannel
     /// </summary>
     public SemaphoreSlim ProcessingLock { get; } = new(1, 1);
 
+    private int _epoch;
+
+    /// <summary>Counts resets: an event taken from the queue before one ends is discarded.</summary>
+    public int Epoch => Volatile.Read(ref _epoch);
+
+    /// <summary>Call under <see cref="ProcessingLock"/> once a reset has committed.</summary>
+    public void StartNewEpoch() => Interlocked.Increment(ref _epoch);
+
     /// <summary>
     /// Runs a mutation while holding <see cref="ProcessingLock"/>. The lock is not reentrant.
     /// </summary>

@@ -9,7 +9,12 @@ public class LogisticsRadarDto
     public List<AircraftPositionDto> Aircraft { get; set; } = new();
     public List<VesselPositionDto> Vessels { get; set; } = new();
     public List<LandVehiclePositionDto> LandVehicles { get; set; } = new();
+    /// <summary>Holds that have not ended yet.</summary>
+    public List<RadarEventDto> Events { get; set; } = new();
 }
+
+public record RadarEventDto(int AlertId, string LocationCode, string LocationName, double Latitude, double Longitude,
+    string EventType, string Title, string Severity, DateTime HoldFrom, DateTime HoldUntil, List<string> AffectedUnitCodes);
 
 /// <summary>
 /// A unit on a known route. The client moves it between the two demo-clock times; without times it stands still.
@@ -20,6 +25,13 @@ public abstract class RoutedUnitDto
     public double[][]? Path { get; set; }
     public DateTime? DepartedAt { get; set; }
     public DateTime? ArrivesAt { get; set; }
+
+    /// <summary>Where on the path (share of its length) the unit stands between HeldFrom and HeldUntil.</summary>
+    public double? HoldShare { get; set; }
+    public DateTime? HeldFrom { get; set; }
+    public DateTime? HeldUntil { get; set; }
+    /// <summary>Held now, or going to be on this trip.</summary>
+    public bool IsAffected { get; set; }
 }
 
 public class AircraftPositionDto : RoutedUnitDto

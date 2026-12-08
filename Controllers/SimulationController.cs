@@ -68,7 +68,8 @@ public class SimulationController : ControllerBase
         {
             target = realNow;
         }
-        var next = new ClockReading(realNow, target, dto.Speed ?? _clock.Current.Speed);
+        var next = new ClockReading(realNow, target, dto.Speed ?? _clock.Current.Speed,
+            dto.AutoEvents ?? _clock.Current.AutoEvents);
 
         await using var transaction = await _dbContext.Database.BeginTransactionAsync();
         if (dto.ResetToNow) await SimClock.ShiftTravellingOrdersAsync(_dbContext, realNow - simNow);
@@ -77,9 +78,11 @@ public class SimulationController : ControllerBase
         row.AnchorRealUtc = next.AnchorRealUtc;
         row.AnchorSimUtc = next.AnchorSimUtc;
         row.Speed = next.Speed;
+        row.AutoEvents = next.AutoEvents;
+        var events = dto.AutoEvents is null ? "" : $" Otomatik olaylar {(next.AutoEvents ? "açık" : "kapalı")}.";
         _dbContext.AuditEntries.Add(AuditEntry.By(User.GetActor(), AuditActions.ClockChanged,
-            dto.ResetToNow ? $"Demo saati bugüne döndürüldü (hız {next.Speed}×)."
-                : $"Demo saati: {next.AnchorSimUtc:dd.MM.yyyy HH:mm} UTC, hız {next.Speed}×."));
+            (dto.ResetToNow ? $"Demo saati bugüne döndürüldü (hız {next.Speed}×)."
+                : $"Demo saati: {next.AnchorSimUtc:dd.MM.yyyy HH:mm} UTC, hız {next.Speed}×.") + events));
         await _dbContext.SaveChangesAsync();
         await transaction.CommitAsync();
 

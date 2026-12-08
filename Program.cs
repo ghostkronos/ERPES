@@ -72,6 +72,7 @@ builder.Services.AddScoped<LogisticsRadarService>();
 builder.Services.AddScoped<IPrescriptiveDecisionEngine, PrescriptiveDecisionEngine>();
 builder.Services.AddHostedService<BackgroundQueueService>();
 builder.Services.AddHostedService<ArrivalService>();
+builder.Services.AddHostedService<RandomEventService>();
 
 // 6. Cookie authentication, roles, login rate limit (same-origin app: no CORS)
 builder.Services.AddErpesSecurity(builder.Configuration);

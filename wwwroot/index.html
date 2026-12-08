@@ -6,10 +6,10 @@
     <title>ERPES Operasyon Kulesi</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23ffffff'/%3E%3Cpath d='M3 16C7 10 11 8 16 8s9 2 13 8c-4 6-8 8-13 8S7 22 3 16Z' fill='none' stroke='%2314151a' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='4.5' fill='%233550d8'/%3E%3Ccircle cx='16' cy='16' r='2' fill='%2314151a'/%3E%3C/svg%3E">
     <script src="https://cdn.tailwindcss.com"></script>
-    <script src="/js/theme.js?v=29"></script>
+    <script src="/js/theme.js?v=30"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-    <link rel="stylesheet" href="/css/style.css?v=29">
+    <link rel="stylesheet" href="/css/style.css?v=30">
 </head>
 <body class="min-h-screen antialiased">
     <canvas id="aura" aria-hidden="true"></canvas>
@@ -146,7 +146,8 @@
 
             <!-- ============ CANLI HARİTA ============ -->
             <section data-page="harita" class="hidden">
-                <div data-map-slot>
+                <div class="map-page">
+                <div class="min-w-0" data-map-slot>
                     <!-- One map instance; the router moves it between the overview and the map page. -->
                     <div id="map-shell" class="surface-card">
                         <div class="card-head">
@@ -165,6 +166,8 @@
                                 </div>
                                 <button id="traffic-toggle" type="button" aria-pressed="true" onclick="toggleAirTraffic()" class="chip"
                                         title="Canlı kargo uçuşlarını göster veya gizle">Canlı kargo <em id="live-traffic-count">0</em></button>
+                                <button id="affected-toggle" type="button" aria-pressed="false" onclick="toggleOnlyAffected()" class="chip"
+                                        title="Yalnız olaydan etkilenen araçları göster">Yalnız etkilenen <em id="live-affected-count">0</em></button>
                             </div>
                         </div>
 
@@ -204,6 +207,10 @@
                                 <button type="button" data-base="plain" aria-pressed="true" onclick="setMapBase('plain')">Sade</button>
                                 <button type="button" data-base="road" aria-pressed="false" onclick="setMapBase('road')">Karayolu</button>
                             </div>
+                            <div class="base-switch scope-switch" role="group" aria-label="Harita kapsamı">
+                                <button type="button" onclick="focusNetwork()">Türkiye</button>
+                                <button type="button" onclick="showWholeFleet()">Dünya</button>
+                            </div>
                         </div>
 
                         <div class="legend">
@@ -212,11 +219,23 @@
                             <span style="--c:var(--sea)"><i data-map-icon="ship"></i>Şirket gemisi</span>
                             <span style="--c:var(--air)"><i data-map-icon="plane"></i>Şirket kargo uçağı</span>
                             <span style="--c:var(--ink)"><i data-map-icon="plane"></i>Canlı kargo uçuşu</span>
+                            <span style="--c:var(--bad)"><i data-map-icon="event"></i>Olay noktası</span>
                             <span class="hint">Ayrıntı için simgelere tıklayın · Yakınlaştırma: Ctrl + kaydırma</span>
                             <span class="source"><span id="flight-source">Canlı uçuş verisi alınıyor</span> ·
                                 <a href="https://adsb.fi" target="_blank" rel="noopener noreferrer">adsb.fi</a></span>
                         </div>
                     </div>
+                </div>
+                <aside class="surface-card min-w-0" aria-labelledby="event-list-title">
+                    <div class="card-head">
+                        <div>
+                            <h2 id="event-list-title" class="card-title">Olaylar</h2>
+                            <p class="card-sub">Süreler demo saatine göredir</p>
+                        </div>
+                        <span id="event-count" class="text-xs font-mono muted">0</span>
+                    </div>
+                    <div id="event-list" class="event-list"><div class="skeleton" aria-hidden="true"></div></div>
+                </aside>
                 </div>
             </section>
 
@@ -401,6 +420,17 @@
 
                 <div class="surface-card p-5 flex flex-wrap items-center justify-between gap-3 rise" style="--d:2">
                     <div>
+                        <h3 class="font-semibold text-sm text-white">Rastgele Olaylar</h3>
+                        <p class="text-xs text-zinc-400 mt-0.5">Açıkken olaylar kendiliğinden oluşur ve etkilenen araçlar bekler. Ayar herkes için ortaktır.</p>
+                    </div>
+                    <div class="flex items-center gap-3">
+                        <span id="auto-events-state" class="badge" role="status">—</span>
+                        <button id="auto-events-toggle" type="button" aria-pressed="false" onclick="toggleAutoEvents()" class="btn btn-secondary" disabled>Aç</button>
+                    </div>
+                </div>
+
+                <div class="surface-card p-5 flex flex-wrap items-center justify-between gap-3 rise" style="--d:3">
+                    <div>
                         <h3 class="font-semibold text-sm text-white">Sistemi Sıfırla</h3>
                         <p class="text-xs text-zinc-400 mt-0.5">Tüm fabrikaları, stokları ve kadroları başlangıç durumuna döndürür. Kullanıcı hesapları korunur.</p>
                     </div>
@@ -577,20 +607,20 @@
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.0/signalr.min.js"></script>
     <!-- Classic scripts sharing one global scope; app.js holds state and boots, router.js runs last. -->
-    <script src="/js/session.js?v=29"></script>
-    <script src="/js/core.js?v=29"></script>
-    <script src="/js/ambient.js?v=29"></script>
-    <script src="/js/map.js?v=29"></script>
-    <script src="/js/demo.js?v=29"></script>
-    <script src="/js/plants.js?v=29"></script>
-    <script src="/js/vehicles.js?v=29"></script>
-    <script src="/js/operations.js?v=29"></script>
-    <script src="/js/actions.js?v=29"></script>
-    <script src="/js/workforce.js?v=29"></script>
-    <script src="/js/overview.js?v=29"></script>
-    <script src="/js/audit.js?v=29"></script>
-    <script src="/js/app.js?v=29"></script>
-    <script src="/js/account.js?v=29"></script>
-    <script src="/js/router.js?v=29"></script>
+    <script src="/js/session.js?v=30"></script>
+    <script src="/js/core.js?v=30"></script>
+    <script src="/js/ambient.js?v=30"></script>
+    <script src="/js/map.js?v=30"></script>
+    <script src="/js/demo.js?v=30"></script>
+    <script src="/js/plants.js?v=30"></script>
+    <script src="/js/vehicles.js?v=30"></script>
+    <script src="/js/operations.js?v=30"></script>
+    <script src="/js/actions.js?v=30"></script>
+    <script src="/js/workforce.js?v=30"></script>
+    <script src="/js/overview.js?v=30"></script>
+    <script src="/js/audit.js?v=30"></script>
+    <script src="/js/app.js?v=30"></script>
+    <script src="/js/account.js?v=30"></script>
+    <script src="/js/router.js?v=30"></script>
 </body>
 </html>

@@ -15,6 +15,8 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
     private readonly IngestionChannel _ingestionChannel;
     private readonly ILogger<PrescriptiveDecisionEngine> _logger;
     private readonly SimClock _clock;
+    // Set once the event being processed has its hold on an alert.
+    private bool _holdStored;
 
     public PrescriptiveDecisionEngine(
         ApplicationDbContext dbContext,
@@ -36,7 +38,13 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
         _logger.LogInformation("Processing incoming telemetry: Source={Source}, Event={Event}, Code={Code}",
             telemetry.SourceType, eventType, telemetry.TransportCode ?? telemetry.MaterialCode);
 
-        if (telemetry.SourceType == "MarineLogistics" || eventType.Contains("Port") || eventType.Contains("Customs"))
+        _holdStored = false;
+        // A place without a plant is a pure hold: no proposal and no plant status change.
+        if (telemetry.LocationCode != null && telemetry.TargetPlantId == null)
+        {
+            await HandleHoldAsync(telemetry, cancellationToken);
+        }
+        else if (telemetry.SourceType == "MarineLogistics" || eventType.Contains("Port") || eventType.Contains("Customs"))
         {
             await HandleLogisticsDelayAsync(telemetry, cancellationToken);
         }
@@ -48,13 +56,57 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
         {
             await HandleWorkforceBottleneckAsync(telemetry, cancellationToken);
         }
-        else
+        else if (telemetry.LocationCode == null)
         {
             await HandleGenericTelemetryAsync(telemetry, cancellationToken);
         }
 
+        // A handler that stores no alert of its own (staff event, unknown plant, no stock) must not lose the hold.
+        if (telemetry.LocationCode != null && !_holdStored)
+        {
+            await HandleHoldAsync(telemetry, cancellationToken);
+        }
+
         var updatedState = await GetDashboardStateAsync();
         await _hubContext.Clients.All.SendAsync("ReceiveStateUpdate", updatedState, cancellationToken);
+    }
+
+    private void ApplyHold(ExternalTelemetryAlert alert, TelemetryDto telemetry)
+    {
+        if (telemetry.LocationCode == null) return;
+        var hours = telemetry.HoldHours
+            ?? (telemetry.DelayHours > 0 ? Math.Min(telemetry.DelayHours, TelemetryDto.MaxHoldHours) : 24);
+        alert.LocationCode = telemetry.LocationCode;
+        alert.HoldFrom = _clock.Now;
+        alert.HoldUntil = alert.HoldFrom.Value.AddHours(hours);
+        _holdStored = true;
+    }
+
+    private async Task HandleHoldAsync(TelemetryDto telemetry, CancellationToken cancellationToken)
+    {
+        // Ingest checks the code; anything else queued with an unknown one is dropped.
+        var location = FleetCatalog.Location(telemetry.LocationCode);
+        if (location == null) return;
+
+        var alert = new ExternalTelemetryAlert
+        {
+            SourceType = telemetry.SourceType,
+            EventType = telemetry.EventType,
+            TransportCode = telemetry.TransportCode,
+            Severity = telemetry.Severity,
+            Title = $"{EventCatalog.TitleFor(telemetry.EventType)}: {location.Name}",
+            Description = telemetry.Description ?? $"{location.Name} noktasından geçen birimler bekleyecek.",
+            ActionSuggestion = "Birimler bekleme bitince yola devam eder; transfer önerisi yoktur.",
+            CreatedAt = DateTime.UtcNow
+        };
+        ApplyHold(alert, telemetry);
+        alert.DelayHours = (int)(alert.HoldUntil!.Value - alert.HoldFrom!.Value).TotalHours;
+
+        _dbContext.ExternalTelemetryAlerts.Add(alert);
+        await KpiCalculator.SaveWithKpisAsync(_dbContext, cancellationToken);
+        // The arrival service closes the alert once the hold is over.
+        _clock.InvalidateArrivals();
+        await _hubContext.Clients.All.SendAsync("ReceiveTelemetryAlert", alert, cancellationToken);
     }
 
     private async Task<Plant?> ResolveTargetPlantAsync(int? requestedId, CancellationToken cancellationToken)
@@ -169,6 +221,7 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
         };
 
         targetPlant.Status = "Critical";
+        ApplyHold(alert, telemetry);
         _dbContext.ExternalTelemetryAlerts.Add(alert);
         await KpiCalculator.SaveWithKpisAsync(_dbContext, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
@@ -248,6 +301,7 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
         };
 
         targetPlant.Status = "Warning";
+        ApplyHold(alert, telemetry);
         _dbContext.ExternalTelemetryAlerts.Add(alert);
         await KpiCalculator.SaveWithKpisAsync(_dbContext, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
@@ -793,6 +847,7 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
             DbInitializer.ResetToBaseline(_dbContext, AuditEntry.By(actor, AuditActions.SystemReset,
                 "Tesisler, stoklar, kadrolar ve emirler başlangıç durumuna döndürüldü."), clock.ToRow());
             _clock.Publish(clock);
+            _ingestionChannel.StartNewEpoch();
         }
         finally
         {

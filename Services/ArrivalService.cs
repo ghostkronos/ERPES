@@ -8,8 +8,9 @@ using Microsoft.EntityFrameworkCore;
 namespace ERPES.ControlTower.Services;
 
 /// <summary>
-/// Credits material shipments to their destination once the demo clock reaches their arrival time.
-/// The database is read only when an order or the clock changed, or the next arrival is due.
+/// Credits material shipments to their destination once the demo clock reaches their arrival time, and
+/// closes hold alerts whose window has passed. The database is read only when an order, a hold or the
+/// clock changed, or the next arrival or hold end is due.
 /// </summary>
 public sealed class ArrivalService : BackgroundService
 {
@@ -42,7 +43,7 @@ public sealed class ArrivalService : BackgroundService
             if (!_clock.TakeArrivalsChanged() && !(nextDue <= _clock.Now)) continue;
             try
             {
-                nextDue = await _channel.RunExclusiveAsync(DeliverDueAsync);
+                nextDue = await _channel.RunExclusiveAsync(ProcessDueAsync);
             }
             catch (Exception ex)
             {
@@ -51,6 +52,35 @@ public sealed class ArrivalService : BackgroundService
                 await Task.Delay(RetryDelay, stoppingToken);
             }
         }
+    }
+
+    private async Task<DateTime?> ProcessDueAsync()
+    {
+        var arrival = await DeliverDueAsync();
+        var holdEnd = await CloseExpiredHoldsAsync();
+        return holdEnd == null || arrival < holdEnd ? arrival : holdEnd;
+    }
+
+    /// <summary>Closes hold alerts that have no proposal to decide, and returns the next hold end.</summary>
+    private async Task<DateTime?> CloseExpiredHoldsAsync()
+    {
+        using var scope = _scopes.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+
+        var open = await db.ExternalTelemetryAlerts
+            .Where(a => !a.IsResolved && a.HoldUntil != null &&
+                a.AssociatedMaterialTransferOrderId == null && a.AssociatedWorkerTransferOrderId == null)
+            .ToListAsync();
+        var now = _clock.Now;
+        var expired = open.Where(a => a.HoldUntil <= now).ToList();
+        if (expired.Count > 0)
+        {
+            expired.ForEach(a => a.IsResolved = true);
+            await KpiCalculator.SaveWithKpisAsync(db);
+            var engine = scope.ServiceProvider.GetRequiredService<IPrescriptiveDecisionEngine>();
+            await _hub.Clients.All.SendAsync("ReceiveStateUpdate", await engine.GetDashboardStateAsync());
+        }
+        return open.Except(expired).Min(a => a.HoldUntil);
     }
 
     /// <summary>Delivers every due shipment and returns the next arrival time, if any.</summary>

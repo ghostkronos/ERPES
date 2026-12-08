@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore;
 namespace ERPES.ControlTower.Services;
 
 /// <summary>An immutable clock setting, so readers never see a half-changed one.</summary>
-public sealed record ClockReading(DateTime AnchorRealUtc, DateTime AnchorSimUtc, int Speed)
+public sealed record ClockReading(DateTime AnchorRealUtc, DateTime AnchorSimUtc, int Speed, bool AutoEvents = false)
 {
     public DateTime At(DateTime realUtc) => AnchorSimUtc + (realUtc - AnchorRealUtc) * Speed;
 
@@ -19,7 +19,8 @@ public sealed record ClockReading(DateTime AnchorRealUtc, DateTime AnchorSimUtc,
     {
         AnchorRealUtc = AnchorRealUtc,
         AnchorSimUtc = AnchorSimUtc,
-        Speed = Speed
+        Speed = Speed,
+        AutoEvents = AutoEvents
     };
 }
 
@@ -64,11 +65,11 @@ public sealed class SimClock
             return;
         }
 
-        var reading = new ClockReading(row.AnchorRealUtc, row.AnchorSimUtc, row.Speed);
+        var reading = new ClockReading(row.AnchorRealUtc, row.AnchorSimUtc, row.Speed, row.AutoEvents);
         var drift = reading.At(DateTime.UtcNow) - DateTime.UtcNow;
         if (drift > MaxDrift)
         {
-            reading = ClockReading.StartingNow(row.Speed);
+            reading = ClockReading.StartingNow(row.Speed) with { AutoEvents = row.AutoEvents };
             await ShiftTravellingOrdersAsync(db, -drift);
             row.AnchorRealUtc = reading.AnchorRealUtc;
             row.AnchorSimUtc = reading.AnchorSimUtc;
@@ -77,7 +78,10 @@ public sealed class SimClock
         Publish(reading);
     }
 
-    /// <summary>Moves travelling orders along with the clock so their progress stays the same. Caller saves.</summary>
+    /// <summary>
+    /// Moves travelling orders and hold windows along with the clock, so progress and remaining waits stay
+    /// the same (expired windows too, or going back would revive them). Caller saves.
+    /// </summary>
     public static async Task ShiftTravellingOrdersAsync(ApplicationDbContext db, TimeSpan shift)
     {
         foreach (var order in await db.MaterialTransferOrders.Where(o => o.Status == "InTransit").ToListAsync())
@@ -89,6 +93,11 @@ public sealed class SimClock
         {
             order.DepartedAt += shift;
             order.ArrivesAt += shift;
+        }
+        foreach (var alert in await db.ExternalTelemetryAlerts.Where(a => a.HoldUntil != null).ToListAsync())
+        {
+            alert.HoldFrom += shift;
+            alert.HoldUntil += shift;
         }
     }
 }

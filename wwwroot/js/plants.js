@@ -63,12 +63,12 @@ function vehicleRow(type, code, icon, colour, title, cargo, eta, alert) {
 
 function fleetList(fleet) {
     const land = fleet.land.map(v => vehicleRow('land', v.vehicleCode,
-        v.status.startsWith('Worker') ? 'fa-van-shuttle' : 'fa-truck-fast', 'var(--ok)',
-        `${v.plateNumber} · ${v.vehicleType}`, `${v.cargoDescription} (${v.quantityText})`, v.eta, false));
+        isShuttleUnit(v) ? 'fa-van-shuttle' : 'fa-truck-fast', 'var(--ok)',
+        `${v.plateNumber} · ${v.vehicleType}`, `${v.cargoDescription} (${v.quantityText})`, v.eta, isAffectedUnit(v)));
     const air = fleet.air.map(a => vehicleRow('air', a.callsign, 'fa-plane-up', 'var(--air)',
-        a.callsign, a.cargoType, a.eta, a.status === 'Critical'));
+        a.callsign, a.cargoType, a.eta, isAffectedUnit(a)));
     const sea = fleet.sea.map(v => vehicleRow('sea', v.mmsi, 'fa-ship', 'var(--sea)',
-        v.vesselName, v.cargoManifest, v.eta, v.status === 'StrikeAlert'));
+        v.vesselName, v.cargoManifest, v.eta, isAffectedUnit(v)));
     return `
         <div class="text-[11px] muted flex justify-between pb-1">
             <span>Ayrıntı için araca tıklayın</span>

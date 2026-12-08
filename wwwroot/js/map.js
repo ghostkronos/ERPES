@@ -41,6 +41,12 @@ function initMap() {
     vesselLayerGroup = L.layerGroup().addTo(map);
     aircraftLayerGroup = L.layerGroup().addTo(map);
     trafficLayerGroup = L.layerGroup().addTo(map);
+    overlayLayerGroup = L.layerGroup().addTo(map);
+    eventLayerGroup = L.layerGroup().addTo(map);
+
+    map.on('zoomend', updateMapDetail);
+    map.on('click', () => selectUnitRoute(null));
+    updateMapDetail();
 
     // Ensure full map tile canvas renders without any dark bottom strip on flex/grid resize
     [100, 350, 800, 1500].forEach(delay => {
@@ -51,6 +57,21 @@ function initMap() {
     // The map card also changes height with the side column and the page layout.
     new ResizeObserver(() => map.invalidateSize()).observe(map.getContainer());
     map.on('popupopen', centrePopup);
+}
+
+let overlayLayerGroup = null; // corridors, affected and selected routes
+let eventLayerGroup = null;
+let onlyAffected = false;
+let selectedUnitCode = null;
+
+// Marker detail follows the zoom: dots on the world view, name tags only up close (style.css).
+function updateMapDetail() {
+    const zoom = map.getZoom();
+    const detail = zoom <= 4 ? 'far' : zoom < 6 ? 'mid' : 'near';
+    const container = map.getContainer();
+    if (container.dataset.detail === detail) return;
+    container.dataset.detail = detail;
+    drawRouteOverlays();
 }
 
 // Limits a popup to the map height and moves the map so the popup sits in the middle.
@@ -115,6 +136,21 @@ function setMapFilter(filter) {
     if ((filter === 'all' || filter === 'vessels') && vesselLayerGroup) vesselLayerGroup.addTo(map);
     if ((filter === 'all' || filter === 'aircraft') && aircraftLayerGroup) aircraftLayerGroup.addTo(map);
     applyTrafficVisibility();
+    selectUnitRoute(null);
+}
+
+function toggleOnlyAffected() {
+    onlyAffected = !onlyAffected;
+    document.getElementById('affected-toggle').setAttribute('aria-pressed', String(onlyAffected));
+    drawRadarUnits(currentRadar);
+}
+
+// The whole fleet with its routes, wherever it is.
+function showWholeFleet() {
+    const points = [...(currentState?.plants || []).map(p => [p.latitude, p.longitude])];
+    [currentRadar?.landVehicles, currentRadar?.vessels, (currentRadar?.aircraft || []).filter(a => a.isCompanyFleet)]
+        .forEach(units => (units || []).forEach(u => points.push(...(u.path || [[u.latitude, u.longitude]]))));
+    if (map && points.length > 0) map.fitBounds(points, { padding: [24, 24] });
 }
 
 function applyTrafficVisibility() {
@@ -187,6 +223,7 @@ const MAP_ICONS = {
     truck: '<path d="M2 6h12v10H2zM14 10h4l3 3v3h-7z"/><circle cx="6" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/>',
     van: '<path d="M3 17V7h12l5 5v5z"/><path d="M8 7v5h12M13 7v5"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="16" cy="17.5" r="1.8"/>',
     ship: '<path d="M3 14h18l-2.5 5h-13z"/><path d="M6 14v-4h12v4M10 10V6h4v4"/>',
+    event: '<path d="M12 4 21 20H3z"/><path d="M12 10v4M12 17v.5"/>',
     plane: '<path class="solid" d="M12 2c.8 0 1.4.8 1.4 2v5l8 4.6v2l-8-2.4v4.6l2.4 1.8V21l-3.8-1-3.8 1v-1.4l2.4-1.8v-4.6l-8 2.4v-2l8-4.6V4c0-1.2.6-2 1.4-2z"/>'
 };
 
@@ -254,20 +291,38 @@ function renderPlantMarkers(plants) {
     });
 }
 
+// Aircraft "Critical", vessel "StrikeAlert" and land "Delayed" are the affected statuses.
+const AFFECTED_STATUSES = ['Critical', 'StrikeAlert', 'Delayed'];
+const isAffectedUnit = (unit) => Boolean(unit.isAffected) || AFFECTED_STATUSES.includes(unit.status);
+const unitCode = (unit) => unit.callsign || unit.mmsi || unit.vehicleCode;
+// A delayed order vehicle loses its order status, so the code prefix identifies it too.
+const isShuttleUnit = (lv) => lv.status.startsWith('Worker') || lv.vehicleCode.startsWith('SERVIS-');
+const isOrderUnit = (lv) => isShuttleUnit(lv) || lv.status === 'Proposed' || lv.status === 'EmergencyActive'
+    || lv.vehicleCode.startsWith('ACİL-');
+
 function renderRadarOnMap(radar) {
     if (!radar || !vesselLayerGroup || !aircraftLayerGroup || !landLayerGroup || !routeLayerGroup) return;
     syncDemoClock(radar.clock);
+    drawRadarUnits(radar);
+}
+
+// Redraws from a radar reading without touching the demo clock (used by the map toggles).
+function drawRadarUnits(radar) {
+    if (!radar || !landLayerGroup) return;
     movingUnits = [];
+    const shown = (unit) => !onlyAffected || isAffectedUnit(unit);
+    const tag = (text) => `<span class="map-tag">${escapeHtml(text)}</span>`;
 
     // 1. Kara Taşıma Araçları
     landLayerGroup.clearLayers();
     routeLayerGroup.clearLayers();
-    (radar.landVehicles || []).forEach(lv => {
-        const isShuttle = lv.status === 'WorkerShuttle' || lv.status === 'WorkerProposed';
+    (radar.landVehicles || []).filter(shown).forEach(lv => {
+        const isShuttle = isShuttleUnit(lv);
         const isProposed = lv.status === 'Proposed' || lv.status === 'WorkerProposed';
-        const isOrder = isShuttle || isProposed || lv.status === 'EmergencyActive';
+        const isOrder = isOrderUnit(lv);
         const isMoving = isOrder && !isProposed;
-        const colour = !isMoving ? 'var(--ok)' : isShuttle ? 'var(--staff)' : 'var(--accent)';
+        const affected = isAffectedUnit(lv);
+        const colour = affected ? 'var(--bad)' : !isMoving ? 'var(--ok)' : isShuttle ? 'var(--staff)' : 'var(--accent)';
 
         // Only order routes are drawn; the fixed fleet would clutter the map.
         if (isOrder && lv.path) {
@@ -280,7 +335,8 @@ function renderRadarOnMap(radar) {
                 .addTo(routeLayerGroup);
         }
 
-        const icon = unitIcon(isShuttle ? 'van' : 'truck', colour, isMoving ? 'moving' : '');
+        const state = affected ? 'alert' : isMoving ? 'moving' : '';
+        const icon = unitIcon(isShuttle ? 'van' : 'truck', colour, state, affected ? tag(lv.plateNumber) : '');
         const m = L.marker([lv.latitude, lv.longitude], { icon }).addTo(landLayerGroup);
         m.bindTooltip(`${escapeHtml(lv.plateNumber)} · ${escapeHtml(lv.eta)}`, { direction: 'top', offset: [0, -8] });
         m.on('click', () => openVehicleDetailModal('land', lv.vehicleCode));
@@ -289,10 +345,9 @@ function renderRadarOnMap(radar) {
 
     // 2. Deniz Konteyner Gemileri
     vesselLayerGroup.clearLayers();
-    (radar.vessels || []).forEach(v => {
-        const isStrike = v.status === 'StrikeAlert';
-        const label = isStrike ? `<span class="map-tag">${escapeHtml(v.vesselName)}</span>` : '';
-        const icon = unitIcon('ship', 'var(--sea)', isStrike ? 'alert' : '', label);
+    (radar.vessels || []).filter(shown).forEach(v => {
+        const affected = isAffectedUnit(v);
+        const icon = unitIcon('ship', affected ? 'var(--bad)' : 'var(--sea)', affected ? 'alert' : '', affected ? tag(v.vesselName) : '');
 
         const m = L.marker([v.latitude, v.longitude], { icon }).addTo(vesselLayerGroup);
         m.bindTooltip(`${escapeHtml(v.vesselName)} · ${escapeHtml(v.eta)}`, { direction: 'top', offset: [0, -8] });
@@ -303,18 +358,17 @@ function renderRadarOnMap(radar) {
     // 3. Hava Kargo Uçakları
     aircraftLayerGroup.clearLayers();
     trafficLayerGroup.clearLayers();
-    (radar.aircraft || []).forEach(a => {
+    (radar.aircraft || []).filter(shown).forEach(a => {
         const callsign = a.callsign || '';
-        const isCrit = a.status === 'Critical';
+        const affected = isAffectedUnit(a);
         const isCargo = Boolean(a.isCompanyFleet);
 
-        const colour = isCrit ? 'var(--bad)' : isCargo ? 'var(--air)' : 'var(--ink)';
-        const label = isCrit ? `<span class="map-tag">${escapeHtml(callsign)}</span>` : '';
+        const colour = affected ? 'var(--bad)' : isCargo ? 'var(--air)' : 'var(--ink)';
 
         const icon = L.divIcon({
             className: '',
             html: `<div class="plane" style="--c:${colour};transform:rotate(${Number(a.heading) || 0}deg)">
-                    ${mapSvg('plane')}</div>${label}`,
+                    ${mapSvg('plane')}</div>${affected ? tag(callsign) : ''}`,
             iconSize: [22, 22],
             iconAnchor: [11, 11]
         });
@@ -324,4 +378,119 @@ function renderRadarOnMap(radar) {
         m.on('click', () => openVehicleDetailModal('air', callsign));
         trackUnit(m, a, true);
     });
+
+    document.getElementById('live-affected-count').textContent =
+        [...(radar.landVehicles || []), ...(radar.vessels || []), ...(radar.aircraft || [])].filter(isAffectedUnit).length;
+    drawRouteOverlays();
+    drawEventMarkers();
+    renderEventList();
+    moveUnits();
+}
+
+function selectUnitRoute(code) {
+    selectedUnitCode = code;
+    drawRouteOverlays();
+}
+
+// Fixed-fleet routes appear on the world view, for affected units under their filter and for
+// the unit last opened.
+function drawRouteOverlays() {
+    if (!overlayLayerGroup) return;
+    overlayLayerGroup.clearLayers();
+    const far = map.getContainer().dataset.detail === 'far';
+    [['land', 'landVehicles'], ['vessels', 'vessels'], ['aircraft', 'aircraft']].forEach(([filter, key]) => {
+        if (activeRadarFilter !== 'all' && activeRadarFilter !== filter) return;
+        (currentRadar?.[key] || []).forEach(unit => {
+            if (!unit.path) return;
+            const selected = unitCode(unit) === selectedUnitCode;
+            const affected = isAffectedUnit(unit);
+            if (!selected && !(onlyAffected ? affected : far)) return;
+            L.polyline(unit.path, {
+                className: affected ? 'route-affected' : `route-${filter}`,
+                weight: selected ? 3 : 1.5,
+                opacity: selected ? 0.9 : 0.45,
+                interactive: false
+            }).addTo(overlayLayerGroup);
+        });
+    });
+}
+
+// ==========================================
+// OLAYLAR (haritadaki olay noktaları ve listesi)
+// ==========================================
+function activeEvents() {
+    const now = demoNow();
+    return (currentRadar?.events || []).filter(e => !(Date.parse(e.holdUntil) <= now));
+}
+
+const eventTone = (event) => (event.severity === 'Critical' ? 'critical' : 'warning');
+
+// One marker per location; its tooltip lists every event there.
+function drawEventMarkers() {
+    if (!eventLayerGroup) return;
+    eventLayerGroup.clearLayers();
+    const places = new Map();
+    activeEvents().forEach(e => {
+        const key = e.locationCode || `${e.latitude},${e.longitude}`;
+        if (!places.has(key)) places.set(key, []);
+        places.get(key).push(e);
+    });
+    places.forEach(events => {
+        const first = events[0];
+        const critical = events.some(e => eventTone(e) === 'critical');
+        const icon = L.divIcon({
+            className: '',
+            html: `<div class="event-mark" style="--c:var(${critical ? '--bad' : '--warn'})">${mapSvg('event')}</div>`,
+            iconSize: [22, 22],
+            iconAnchor: [11, 11]
+        });
+        L.marker([first.latitude, first.longitude], { icon, zIndexOffset: 400 })
+            .bindTooltip(`<strong>${escapeHtml(first.locationName)}</strong><br>${events.map(e => escapeHtml(cleanTitle(e.title))).join('<br>')}`,
+                { direction: 'top', offset: [0, -10] })
+            .on('click', () => focusMapOn(first.latitude, first.longitude, 7))
+            .addTo(eventLayerGroup);
+    });
+}
+
+function eventTimeText(event, now) {
+    const from = Date.parse(event.holdFrom);
+    const until = Date.parse(event.holdUntil);
+    if (from > now) return `${formatDemoSpan(from - now)} sonra başlar`;
+    return until ? `${formatDemoSpan(until - now)} kaldı` : 'Sürüyor';
+}
+
+let eventListHtml = '';
+
+function renderEventList() {
+    const list = document.getElementById('event-list');
+    if (!list || !currentRadar) return;
+    const now = demoNow();
+    const events = activeEvents();
+    document.getElementById('event-count').textContent = events.length;
+    const html = events.length === 0
+        ? stateBlock('fa-circle-check', 'Aktif olay yok',
+            'Hiçbir araç olay nedeniyle beklemiyor.<span data-needs="admin"> Rastgele olayları <a href="#/simulasyon" class="text-sky-400">Simülasyon</a> sayfasından açabilirsiniz.</span>',
+            'text-emerald-400')
+        : events.map(e => `
+            <button type="button" class="item-card event-item" data-tone="${eventTone(e)}" onclick="focusEvent(${escapeAttrArg(e.alertId)})">
+                <span class="block text-[13px] font-medium">${escapeHtml(cleanTitle(e.title))}</span>
+                <span class="block text-xs muted mt-0.5">${escapeHtml(e.locationName)}</span>
+                <span class="flex justify-between gap-2 text-xs muted mt-1.5">
+                    <span class="font-mono tabular-nums">${eventTimeText(e, now)}</span>
+                    <span>${(e.affectedUnitCodes || []).length} araç etkileniyor</span>
+                </span>
+            </button>`).join('');
+    if (html === eventListHtml) return;
+    eventListHtml = html;
+    const focused = list.contains(document.activeElement) ? document.activeElement.getAttribute('onclick') : null;
+    list.innerHTML = html;
+    findByHandler(focused, list)?.focus({ preventScroll: true });
+}
+
+function focusEvent(alertId) {
+    const event = (currentRadar?.events || []).find(e => String(e.alertId) === alertId);
+    if (!event) return;
+    // On narrow screens the list sits below the map.
+    document.getElementById('map-shell').scrollIntoView({ block: 'nearest' });
+    showOnMap(event.latitude, event.longitude, 7);
 }
