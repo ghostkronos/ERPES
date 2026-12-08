@@ -3,6 +3,7 @@ namespace ERPES.ControlTower.Core.DTOs;
 public class LogisticsRadarDto
 {
     public DateTime Timestamp { get; set; } = DateTime.UtcNow;
+    public ClockDto? Clock { get; set; }
     public string FlightDataSource { get; set; } = "Hava Kargo Gözetim Radarı";
     public string MarineDataSource { get; set; } = "Deniz Lojistik Gözetim Radarı";
     public List<AircraftPositionDto> Aircraft { get; set; } = new();
@@ -10,7 +11,18 @@ public class LogisticsRadarDto
     public List<LandVehiclePositionDto> LandVehicles { get; set; } = new();
 }
 
-public class AircraftPositionDto
+/// <summary>
+/// A unit on a known route. The client moves it between the two demo-clock times; without times it stands still.
+/// </summary>
+public abstract class RoutedUnitDto
+{
+    /// <summary>Latitude/longitude pairs; null for live traffic.</summary>
+    public double[][]? Path { get; set; }
+    public DateTime? DepartedAt { get; set; }
+    public DateTime? ArrivesAt { get; set; }
+}
+
+public class AircraftPositionDto : RoutedUnitDto
 {
     public string Icao24 { get; set; } = string.Empty;
     public string Callsign { get; set; } = string.Empty;
@@ -40,7 +52,7 @@ public class AircraftPositionDto
     public string Registration { get; set; } = string.Empty;
 }
 
-public class VesselPositionDto
+public class VesselPositionDto : RoutedUnitDto
 {
     public string Mmsi { get; set; } = string.Empty;
     public string VesselName { get; set; } = string.Empty;
@@ -60,7 +72,7 @@ public class VesselPositionDto
     public int DelayHours { get; set; } = 0;
 }
 
-public class LandVehiclePositionDto
+public class LandVehiclePositionDto : RoutedUnitDto
 {
     public string VehicleCode { get; set; } = string.Empty;
     public string PlateNumber { get; set; } = string.Empty;

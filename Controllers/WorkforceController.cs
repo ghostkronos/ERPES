@@ -24,6 +24,7 @@ public class WorkforceController : ControllerBase
     private readonly IWebHostEnvironment _env;
     private readonly ILogger<WorkforceController> _logger;
     private readonly IngestionChannel _ingestionChannel;
+    private readonly SimClock _clock;
 
     public WorkforceController(
         ApplicationDbContext dbContext,
@@ -32,8 +33,10 @@ public class WorkforceController : ControllerBase
         IConfiguration configuration,
         IWebHostEnvironment env,
         ILogger<WorkforceController> logger,
-        IngestionChannel ingestionChannel)
+        IngestionChannel ingestionChannel,
+        SimClock clock)
     {
+        _clock = clock;
         _ingestionChannel = ingestionChannel;
         _dbContext = dbContext;
         _decisionEngine = decisionEngine;
@@ -263,6 +266,9 @@ public class WorkforceController : ControllerBase
         order.EndDate = DateTime.UtcNow.AddDays(days);
         order.EstimatedCost = cost;
         order.Status = "InTransit";
+        order.DepartedAt = _clock.Now;
+        order.ArrivesAt = order.DepartedAt + RoutePlanner.TravelTime(
+            RoutePlanner.Between(fromPlant, toPlant), RoutePlanner.VanKmh);
         if (proposal == null) _dbContext.WorkerTransferOrders.Add(order);
 
         worker.Status = "InTransit";

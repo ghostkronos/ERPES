@@ -10,7 +10,6 @@ let showAirTraffic = true; // live cargo flights outside the company fleet
 let routeLayerGroup;
 
 let plantMarkers = {};
-let activeTruckTimers = [];
 
 let currentState = null;
 let currentRadar = null;
@@ -89,7 +88,6 @@ function updateUI(state) {
         setTimeout(() => map.invalidateSize(), 50);
     }
     renderPlantMarkers(state.plants || []);
-    renderActiveRoutes(state.materialTransfers || [], state.workerTransfers || []);
 
     // 3. Fabrika Bazlı Kaynak, Taşıma Filosu ve İşçi Listesi Kartları
     renderPlantCards(state.plants || []);
@@ -200,6 +198,16 @@ function setupLiveStream() {
         if (!payload?.message) return;
         playAlertTone('success');
         showToast('Karar onaylandı', cleanTitle(payload.message), 'success');
+    });
+
+    connection.on('ReceiveDelivery', (payload) => {
+        if (!payload?.message) return;
+        showToast('Teslimat', payload.message, 'success');
+    });
+
+    connection.on('ReceiveClockUpdate', (clock) => {
+        syncDemoClock(clock);
+        fetchRadar();
     });
 
     connection.on('ReceiveActionRejected', (payload) => {

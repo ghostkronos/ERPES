@@ -14,13 +14,16 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
     private readonly IHubContext<TelemetryHub> _hubContext;
     private readonly IngestionChannel _ingestionChannel;
     private readonly ILogger<PrescriptiveDecisionEngine> _logger;
+    private readonly SimClock _clock;
 
     public PrescriptiveDecisionEngine(
         ApplicationDbContext dbContext,
         IHubContext<TelemetryHub> hubContext,
         IngestionChannel ingestionChannel,
-        ILogger<PrescriptiveDecisionEngine> logger)
+        ILogger<PrescriptiveDecisionEngine> logger,
+        SimClock clock)
     {
+        _clock = clock;
         _dbContext = dbContext;
         _hubContext = hubContext;
         _ingestionChannel = ingestionChannel;
@@ -98,8 +101,10 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
         if (targetPlant == null) return;
 
         var materialCode = telemetry.MaterialCode ?? "CHIP-MCU-AUTO";
-        var targetInventory = targetPlant.InventoryItems.FirstOrDefault(i => i.MaterialCode == materialCode)
-            ?? targetPlant.InventoryItems.FirstOrDefault();
+        // Rows without consumption only hold delivered stock; a delay cannot starve the plant of them.
+        var consumed = targetPlant.InventoryItems.Where(i => i.DailyConsumptionRate > 0).ToList();
+        var targetInventory = consumed.FirstOrDefault(i => i.MaterialCode == materialCode)
+            ?? consumed.FirstOrDefault();
 
         if (targetInventory == null) return;
 
@@ -194,9 +199,9 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
         int delayHours = telemetry.DelayHours > 0 ? telemetry.DelayHours : 36;
         int transferQty = materialCode == "SENSOR-LIDAR-F2" ? 250 : 350;
         double dailyConsumption =
-            targetPlant.InventoryItems.FirstOrDefault(i => i.MaterialCode == materialCode)?.DailyConsumptionRate
-            ?? donorInventory?.DailyConsumptionRate
-            ?? transferQty;
+            targetPlant.InventoryItems
+                .FirstOrDefault(i => i.MaterialCode == materialCode && i.DailyConsumptionRate > 0)?.DailyConsumptionRate
+            ?? (donorInventory is { DailyConsumptionRate: > 0 } ? donorInventory.DailyConsumptionRate : transferQty);
         decimal slaPenalty = CostModel.MaterialDelayPenalty(materialCode, transferQty, dailyConsumption, delayHours);
         decimal expressCost = CostModel.FreightCost(donorPlant, targetPlant, "ExpressVan");
 
@@ -422,9 +427,6 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
         var donorStock = await _dbContext.InventoryItems
             .FirstOrDefaultAsync(i => i.PlantId == order.FromPlantId && i.MaterialCode == order.MaterialCode);
 
-        var targetStock = await _dbContext.InventoryItems
-            .FirstOrDefaultAsync(i => i.PlantId == order.ToPlantId && i.MaterialCode == order.MaterialCode);
-
         // Transfer only available donor stock so phantom inventory is never created
         double actualQty = donorStock != null
             ? Math.Min(donorStock.Quantity, order.Quantity)
@@ -441,15 +443,15 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
         order.Quantity = actualQty;
         order.Status = "InTransit";
 
+        // The stock leaves now; the destination is credited on arrival (ArrivalService).
         if (donorStock != null)
         {
             donorStock.Quantity = Math.Max(0, donorStock.Quantity - actualQty);
         }
-
-        if (targetStock != null)
-        {
-            targetStock.Quantity += actualQty;
-        }
+        order.DepartedAt = _clock.Now;
+        order.ArrivesAt = order.DepartedAt + RoutePlanner.TravelTime(
+            RoutePlanner.Between(order.FromPlant!, order.ToPlant!),
+            order.TransportMode == "ExpressVan" ? RoutePlanner.VanKmh : RoutePlanner.TruckKmh);
 
         var alerts = await _dbContext.ExternalTelemetryAlerts
             .Where(a => a.AssociatedMaterialTransferOrderId == order.Id)
@@ -472,6 +474,7 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
         AddOrderAudit(actor, AuditActions.MaterialApproved, "Material", order.Id, DescribeMaterial(order));
         await KpiCalculator.SaveWithKpisAsync(_dbContext);
         await transaction.CommitAsync();
+        _clock.InvalidateArrivals();
 
         await _hubContext.Clients.All.SendAsync("ReceiveActionApproved", new
         {
@@ -536,6 +539,9 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
             }
 
             order.Status = "InTransit";
+            order.DepartedAt = _clock.Now;
+            order.ArrivesAt = order.DepartedAt + RoutePlanner.TravelTime(
+                RoutePlanner.Between(donorPlant, targetPlant), RoutePlanner.VanKmh);
             transferredCount++;
             activatedOrders.Add(order);
 
@@ -727,7 +733,7 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
         }
 
         // Every order still awaiting a decision, plus the most recent decided ones.
-        var materialTransfers = LatestWithOpen(materialOrders, m => m.Status == "Proposed", 10);
+        var materialTransfers = LatestWithOpen(materialOrders, m => m.Status is "Proposed" or "InTransit", 10);
         foreach (var order in materialTransfers)
         {
             order.FromPlant = plantRefs.GetValueOrDefault(order.FromPlantId);
@@ -735,7 +741,7 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
         }
 
         var workersById = workers.ToDictionary(w => w.Id);
-        var workerTransfers = LatestWithOpen(workerOrders, w => w.Status == "Proposed", 15);
+        var workerTransfers = LatestWithOpen(workerOrders, w => w.Status is "Proposed" or "InTransit", 15);
         foreach (var order in workerTransfers)
         {
             order.Worker = workersById.GetValueOrDefault(order.WorkerId);
@@ -780,8 +786,10 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
         try
         {
             _ingestionChannel.DrainPending();
+            var clock = ClockReading.StartingNow();
             DbInitializer.ResetToBaseline(_dbContext, AuditEntry.By(actor, AuditActions.SystemReset,
-                "Tesisler, stoklar, kadrolar ve emirler başlangıç durumuna döndürüldü."));
+                "Tesisler, stoklar, kadrolar ve emirler başlangıç durumuna döndürüldü."), clock.ToRow());
+            _clock.Publish(clock);
         }
         finally
         {

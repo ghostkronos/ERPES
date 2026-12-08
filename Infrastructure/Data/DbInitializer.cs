@@ -9,6 +9,7 @@ public static class DbInitializer
     {
         context.Database.EnsureCreated();
         EnsureUserTable(context);
+        EnsureTravelSchema(context);
 
         if (context.Plants.Any())
         {
@@ -66,6 +67,58 @@ public static class DbInitializer
                     END IF;
                     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
                         REVOKE ALL ON TABLE public."AppUsers", public."AuditEntries" FROM authenticated;
+                    END IF;
+                END $$;
+                """);
+        }
+    }
+
+    // Demo clock and journey times. The live schema is only checked, never altered.
+    private static void EnsureTravelSchema(ApplicationDbContext context)
+    {
+        if (context.Database.IsSqlite())
+        {
+            using var transaction = context.Database.BeginTransaction();
+            context.Database.ExecuteSqlRaw("""
+                CREATE TABLE IF NOT EXISTS "SimulationStates" (
+                    "Id" INTEGER NOT NULL CONSTRAINT "PK_SimulationStates" PRIMARY KEY AUTOINCREMENT,
+                    "AnchorRealUtc" TEXT NOT NULL,
+                    "AnchorSimUtc" TEXT NOT NULL,
+                    "Speed" INTEGER NOT NULL
+                );
+                """);
+            var upgraded = context.Database
+                .SqlQueryRaw<int>("""SELECT COUNT(*) AS "Value" FROM pragma_table_info('MaterialTransferOrders') WHERE name = 'ArrivesAt'""")
+                .AsEnumerable().Single() > 0;
+            if (!upgraded)
+            {
+                context.Database.ExecuteSqlRaw("""
+                    ALTER TABLE "MaterialTransferOrders" ADD COLUMN "DepartedAt" TEXT NULL;
+                    ALTER TABLE "MaterialTransferOrders" ADD COLUMN "ArrivesAt" TEXT NULL;
+                    ALTER TABLE "WorkerTransferOrders" ADD COLUMN "DepartedAt" TEXT NULL;
+                    ALTER TABLE "WorkerTransferOrders" ADD COLUMN "ArrivesAt" TEXT NULL;
+                    """);
+                // These shipments credited their destination when they were approved.
+                context.Database.ExecuteSqlRaw(
+                    """UPDATE "MaterialTransferOrders" SET "Status" = 'Delivered' WHERE "Status" = 'InTransit'""");
+            }
+            transaction.Commit();
+        }
+        else if (context.Database.IsNpgsql())
+        {
+            context.Database.ExecuteSqlRaw("""
+                DO $$
+                BEGIN
+                    IF to_regclass('public."SimulationStates"') IS NULL OR NOT EXISTS (
+                        SELECT 1 FROM information_schema.columns WHERE table_schema = 'public'
+                            AND table_name = 'MaterialTransferOrders' AND column_name = 'ArrivesAt') THEN
+                        RAISE EXCEPTION 'Demo clock schema is missing. Run Infrastructure/Data/supabase_migration.sql.';
+                    END IF;
+                    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+                        REVOKE ALL ON TABLE public."SimulationStates" FROM anon;
+                    END IF;
+                    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+                        REVOKE ALL ON TABLE public."SimulationStates" FROM authenticated;
                     END IF;
                 END $$;
                 """);
@@ -282,7 +335,7 @@ public static class DbInitializer
         }
     }
 
-    public static void ResetToBaseline(ApplicationDbContext context, AuditEntry auditEntry)
+    public static void ResetToBaseline(ApplicationDbContext context, AuditEntry auditEntry, SimulationState clock)
     {
         using var transaction = context.Database.BeginTransaction();
 
@@ -294,9 +347,11 @@ public static class DbInitializer
         context.Workers.ExecuteDelete();
         context.InventoryItems.ExecuteDelete();
         context.Plants.ExecuteDelete();
+        context.SimulationStates.ExecuteDelete();
         context.ChangeTracker.Clear();
 
         SeedBaselineData(context);
+        context.SimulationStates.Add(clock);
         context.AuditEntries.Add(auditEntry);
         context.SaveChanges();
         transaction.Commit();

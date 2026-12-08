@@ -6,10 +6,10 @@
     <title>ERPES Operasyon Kulesi</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23ffffff'/%3E%3Cpath d='M3 16C7 10 11 8 16 8s9 2 13 8c-4 6-8 8-13 8S7 22 3 16Z' fill='none' stroke='%2314151a' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='4.5' fill='%233550d8'/%3E%3Ccircle cx='16' cy='16' r='2' fill='%2314151a'/%3E%3C/svg%3E">
     <script src="https://cdn.tailwindcss.com"></script>
-    <script src="/js/theme.js?v=22"></script>
+    <script src="/js/theme.js?v=25"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-    <link rel="stylesheet" href="/css/style.css?v=22">
+    <link rel="stylesheet" href="/css/style.css?v=25">
 </head>
 <body class="min-h-screen antialiased">
     <canvas id="aura" aria-hidden="true"></canvas>
@@ -170,6 +170,36 @@
 
                         <div class="map-box">
                             <div id="map" class="w-full"></div>
+                            <div class="demo">
+                                <button id="demo-toggle" type="button" class="demo-toggle" aria-expanded="false" aria-controls="demo-panel" onclick="toggleDemoPanel()">
+                                    <strong>Demo</strong> <span id="demo-time">—</span> <em id="demo-speed"></em>
+                                </button>
+                                <div id="demo-panel" class="demo-panel hidden">
+                                    <div data-needs="admin">
+                                        <div class="demo-row" role="group" aria-label="Zaman hızı">
+                                            <button type="button" data-speed="0" onclick="changeDemoClock({ speed: 0 })">Dur</button>
+                                            <button type="button" data-speed="1" onclick="changeDemoClock({ speed: 1 })">1×</button>
+                                            <button type="button" data-speed="10" onclick="changeDemoClock({ speed: 10 })">10×</button>
+                                            <button type="button" data-speed="30" onclick="changeDemoClock({ speed: 30 })">30×</button>
+                                            <button type="button" data-speed="120" onclick="changeDemoClock({ speed: 120 })">120×</button>
+                                            <button type="button" data-speed="600" onclick="changeDemoClock({ speed: 600 })">600×</button>
+                                        </div>
+                                        <div class="demo-row" role="group" aria-label="İleri sar">
+                                            <button type="button" onclick="changeDemoClock({ advanceMinutes: 60 })">+1 saat</button>
+                                            <button type="button" onclick="changeDemoClock({ advanceMinutes: 360 })">+6 saat</button>
+                                            <button type="button" onclick="changeDemoClock({ advanceMinutes: 1440 })">+1 gün</button>
+                                        </div>
+                                        <div class="demo-row">
+                                            <input id="demo-jump" type="datetime-local" class="form-control" aria-label="Gidilecek ileri tarih">
+                                            <button type="button" onclick="jumpDemoClock()">Git</button>
+                                        </div>
+                                        <div class="demo-row">
+                                            <button type="button" onclick="changeDemoClock({ resetToNow: true })">Bugüne dön</button>
+                                        </div>
+                                    </div>
+                                    <p>Demo saati herkes için ortaktır; yalnızca yönetici değiştirebilir.</p>
+                                </div>
+                            </div>
                             <div class="base-switch" role="group" aria-label="Harita görünümü">
                                 <button type="button" data-base="plain" aria-pressed="true" onclick="setMapBase('plain')">Sade</button>
                                 <button type="button" data-base="road" aria-pressed="false" onclick="setMapBase('road')">Karayolu</button>
@@ -547,19 +577,20 @@
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.0/signalr.min.js"></script>
     <!-- Classic scripts sharing one global scope; app.js holds state and boots, router.js runs last. -->
-    <script src="/js/session.js?v=22"></script>
-    <script src="/js/core.js?v=22"></script>
-    <script src="/js/ambient.js?v=22"></script>
-    <script src="/js/map.js?v=22"></script>
-    <script src="/js/plants.js?v=22"></script>
-    <script src="/js/vehicles.js?v=22"></script>
-    <script src="/js/operations.js?v=22"></script>
-    <script src="/js/actions.js?v=22"></script>
-    <script src="/js/workforce.js?v=22"></script>
-    <script src="/js/overview.js?v=22"></script>
-    <script src="/js/audit.js?v=22"></script>
-    <script src="/js/app.js?v=22"></script>
-    <script src="/js/account.js?v=22"></script>
-    <script src="/js/router.js?v=22"></script>
+    <script src="/js/session.js?v=25"></script>
+    <script src="/js/core.js?v=25"></script>
+    <script src="/js/ambient.js?v=25"></script>
+    <script src="/js/map.js?v=25"></script>
+    <script src="/js/demo.js?v=25"></script>
+    <script src="/js/plants.js?v=25"></script>
+    <script src="/js/vehicles.js?v=25"></script>
+    <script src="/js/operations.js?v=25"></script>
+    <script src="/js/actions.js?v=25"></script>
+    <script src="/js/workforce.js?v=25"></script>
+    <script src="/js/overview.js?v=25"></script>
+    <script src="/js/audit.js?v=25"></script>
+    <script src="/js/app.js?v=25"></script>
+    <script src="/js/account.js?v=25"></script>
+    <script src="/js/router.js?v=25"></script>
 </body>
 </html>

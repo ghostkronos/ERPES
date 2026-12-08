@@ -19,7 +19,7 @@ function openVehicleDetailModal(type, code) {
         if (!lv) return;
 
         iconBox.className = 'w-10 h-10 rounded-xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-300 text-lg';
-        iconEl.className = `fa-solid ${lv.status === 'WorkerShuttle' ? 'fa-van-shuttle' : 'fa-truck-fast'}`;
+        iconEl.className = `fa-solid ${lv.status.startsWith('Worker') ? 'fa-van-shuttle' : 'fa-truck-fast'}`;
         catEl.className = 'text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-700';
         catEl.innerText = 'KARA LOJİSTİK VE TAŞIMA ARACI';
         titleEl.innerText = `${lv.plateNumber} — ${lv.vehicleType}`;

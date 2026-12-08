@@ -63,7 +63,7 @@ function vehicleRow(type, code, icon, colour, title, cargo, eta, alert) {
 
 function fleetList(fleet) {
     const land = fleet.land.map(v => vehicleRow('land', v.vehicleCode,
-        v.status === 'WorkerShuttle' ? 'fa-van-shuttle' : 'fa-truck-fast', 'var(--ok)',
+        v.status.startsWith('Worker') ? 'fa-van-shuttle' : 'fa-truck-fast', 'var(--ok)',
         `${v.plateNumber} · ${v.vehicleType}`, `${v.cargoDescription} (${v.quantityText})`, v.eta, false));
     const air = fleet.air.map(a => vehicleRow('air', a.callsign, 'fa-plane-up', 'var(--air)',
         a.callsign, a.cargoType, a.eta, a.status === 'Critical'));
@@ -140,7 +140,7 @@ function stockList(plant) {
                 <div class="min-w-0 flex-1">
                     <div class="flex justify-between gap-3">
                         <span class="truncate">${escapeHtml(item.materialName)}</span>
-                        <span class="tabular-nums shrink-0 ${critical ? 'text-amber-400' : ''}">${Number(item.timeToSurviveDays)} gün</span>
+                        <span class="tabular-nums shrink-0 ${critical ? 'text-amber-400' : ''}">${item.dailyConsumptionRate > 0 ? `${Number(item.timeToSurviveDays)} gün` : 'tüketim yok'}</span>
                     </div>
                     <div class="flex justify-between gap-3 text-[11px] muted font-mono mt-0.5">
                         <span class="truncate">${escapeHtml(item.materialCode)} · ${Number(item.dailyConsumptionRate)} ${escapeHtml(item.unit)}/gün</span>

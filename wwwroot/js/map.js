@@ -166,7 +166,7 @@ function showOnMap(lat, lng, zoom = 9) {
 }
 
 // ==========================================
-// 3. TESİS ARASI GERÇEK ROTA HESAPLAYICI (İZMİR, BURSA, KOCAELİ)
+// 3. TESİS ADI ÇÖZÜMLEYİCİ
 // ==========================================
 function resolvePlantKey(plantObj, fallbackId) {
     if (plantObj) {
@@ -192,55 +192,6 @@ function resolvePlantCity(plantObj, fallbackId) {
     if (key === 'PLANT-C') return 'İzmir (Çiğli)';
     if (key === 'PLANT-B') return 'Bursa (Nilüfer)';
     return 'Kocaeli (Gebze)';
-}
-
-function getPlantRouteWaypoints(fromPlant, toPlant, fromPlantId, toPlantId) {
-    const fromKey = resolvePlantKey(fromPlant, fromPlantId);
-    const toKey = resolvePlantKey(toPlant, toPlantId);
-
-    // İzmir (PLANT-C) -> Kocaeli (PLANT-A) O-5 Highway Corridor
-    const izmirToKocaeli = [
-        [38.5020, 27.0250], // İzmir Çiğli (Tesis C)
-        [38.6500, 27.3800], // Manisa
-        [39.1200, 27.7200], // Akhisar / Soma
-        [39.6484, 27.8826], // Balıkesir
-        [40.0200, 28.2200], // Susurluk
-        [40.1800, 28.6000], // Karacabey
-        [40.2500, 29.0600], // Bursa Kuzey
-        [40.4800, 29.2500], // Orhangazi / Gemlik
-        [40.6800, 29.4600], // Osmangazi Köprüsü
-        [40.8028, 29.4307]  // Kocaeli Gebze (Tesis A)
-    ];
-
-    // İzmir (PLANT-C) -> Bursa (PLANT-B)
-    const izmirToBursa = [
-        [38.5020, 27.0250], // İzmir Çiğli (Tesis C)
-        [38.6500, 27.3800], // Manisa
-        [39.1200, 27.7200], // Akhisar
-        [39.6484, 27.8826], // Balıkesir
-        [40.0200, 28.2200], // Susurluk
-        [40.1800, 28.6000], // Karacabey
-        [40.2110, 28.9320]  // Bursa Nilüfer (Tesis B)
-    ];
-
-    // Bursa (PLANT-B) -> Kocaeli (PLANT-A)
-    const bursaToKocaeli = [
-        [40.2110, 28.9320], // Bursa Nilüfer (Tesis B)
-        [40.4300, 29.1500], // Gemlik
-        [40.6800, 29.4600], // Osmangazi Köprüsü
-        [40.8028, 29.4307]  // Kocaeli Gebze (Tesis A)
-    ];
-
-    if (fromKey === 'PLANT-C' && toKey === 'PLANT-A') return izmirToKocaeli;
-    if (fromKey === 'PLANT-A' && toKey === 'PLANT-C') return [...izmirToKocaeli].reverse();
-
-    if (fromKey === 'PLANT-C' && toKey === 'PLANT-B') return izmirToBursa;
-    if (fromKey === 'PLANT-B' && toKey === 'PLANT-C') return [...izmirToBursa].reverse();
-
-    if (fromKey === 'PLANT-B' && toKey === 'PLANT-A') return bursaToKocaeli;
-    if (fromKey === 'PLANT-A' && toKey === 'PLANT-B') return [...bursaToKocaeli].reverse();
-
-    return bursaToKocaeli;
 }
 
 // ==========================================
@@ -291,7 +242,7 @@ function renderPlantMarkers(plants) {
         const invList = (plant.inventoryItems || []).map(i =>
             `<div class="flex justify-between gap-3 py-1 border-b border-white/[0.06] text-xs">
                 <span class="text-zinc-300">${escapeHtml(i.materialName)}</span>
-                <span class="font-mono font-semibold ${i.timeToSurviveDays < CRITICAL_STOCK_DAYS ? 'text-rose-400' : 'text-emerald-400'}">${i.quantity} ${escapeHtml(i.unit)} (${i.timeToSurviveDays}g)</span>
+                <span class="font-mono font-semibold ${i.timeToSurviveDays < CRITICAL_STOCK_DAYS ? 'text-rose-400' : 'text-emerald-400'}">${i.quantity} ${escapeHtml(i.unit)}${i.dailyConsumptionRate > 0 ? ` (${i.timeToSurviveDays}g)` : ''}</span>
              </div>`
         ).join('');
 
@@ -320,24 +271,36 @@ function renderPlantMarkers(plants) {
 }
 
 function renderRadarOnMap(radar) {
-    if (!radar || !vesselLayerGroup || !aircraftLayerGroup || !landLayerGroup) return;
-
-    const hasActiveAnimatedMat = (currentState?.materialTransfers || []).some(m => m.status === 'InTransit');
-    const hasActiveAnimatedWkr = (currentState?.workerTransfers || []).some(w => w.status === 'InTransit');
+    if (!radar || !vesselLayerGroup || !aircraftLayerGroup || !landLayerGroup || !routeLayerGroup) return;
+    syncDemoClock(radar.clock);
+    movingUnits = [];
 
     // 1. Kara Taşıma Araçları
     landLayerGroup.clearLayers();
+    routeLayerGroup.clearLayers();
     (radar.landVehicles || []).forEach(lv => {
-        if ((lv.vehicleCode || '').startsWith('ACİL-SEVKIYAT-') && lv.status === 'EmergencyActive' && hasActiveAnimatedMat) return;
-        if ((lv.vehicleCode || '').startsWith('SERVIS-IK-') && hasActiveAnimatedWkr) return;
+        const isShuttle = lv.status === 'WorkerShuttle' || lv.status === 'WorkerProposed';
+        const isProposed = lv.status === 'Proposed' || lv.status === 'WorkerProposed';
+        const isOrder = isShuttle || isProposed || lv.status === 'EmergencyActive';
+        const isMoving = isOrder && !isProposed;
+        const colour = !isMoving ? 'var(--ok)' : isShuttle ? 'var(--staff)' : 'var(--accent)';
 
-        const isEmerg = lv.status === 'EmergencyActive' || lv.status === 'WorkerShuttle';
-        const kind = lv.status === 'WorkerShuttle' ? 'van' : 'truck';
-        const icon = unitIcon(kind, 'var(--ok)', isEmerg ? 'moving' : '');
+        // Only order routes are drawn; the fixed fleet would clutter the map.
+        if (isOrder && lv.path) {
+            L.polyline(lv.path, {
+                className: !isMoving ? 'route-proposed' : isShuttle ? 'route-staff flow' : 'route-moving flow',
+                weight: isMoving ? 3 : 2,
+                opacity: 0.9,
+                dashArray: isMoving ? null : '2, 8'
+            }).bindTooltip(escapeHtml(`${lv.originLocation} ➔ ${lv.destinationLocation}: ${lv.cargoDescription}`), { sticky: true })
+                .addTo(routeLayerGroup);
+        }
 
+        const icon = unitIcon(isShuttle ? 'van' : 'truck', colour, isMoving ? 'moving' : '');
         const m = L.marker([lv.latitude, lv.longitude], { icon }).addTo(landLayerGroup);
         m.bindTooltip(`${escapeHtml(lv.plateNumber)} · ${escapeHtml(lv.eta)}`, { direction: 'top', offset: [0, -8] });
         m.on('click', () => openVehicleDetailModal('land', lv.vehicleCode));
+        trackUnit(m, lv, !isOrder);
     });
 
     // 2. Deniz Konteyner Gemileri
@@ -350,6 +313,7 @@ function renderRadarOnMap(radar) {
         const m = L.marker([v.latitude, v.longitude], { icon }).addTo(vesselLayerGroup);
         m.bindTooltip(`${escapeHtml(v.vesselName)} · ${escapeHtml(v.eta)}`, { direction: 'top', offset: [0, -8] });
         m.on('click', () => openVehicleDetailModal('sea', v.mmsi));
+        trackUnit(m, v, true);
     });
 
     // 3. Hava Kargo Uçakları
@@ -374,114 +338,6 @@ function renderRadarOnMap(radar) {
         const m = L.marker([a.latitude, a.longitude], { icon }).addTo(isCargo ? aircraftLayerGroup : trafficLayerGroup);
         m.bindTooltip(`${escapeHtml(callsign)} · ${escapeHtml(a.eta)}`, { direction: 'top', offset: [0, -6] });
         m.on('click', () => openVehicleDetailModal('air', callsign));
+        trackUnit(m, a, true);
     });
-}
-
-function renderActiveRoutes(materialTransfers, workerTransfers) {
-    if (!routeLayerGroup) return;
-    routeLayerGroup.clearLayers();
-    activeTruckTimers.forEach(t => clearInterval(t));
-    activeTruckTimers = [];
-
-    // 1. Malzeme Transfer Rotaları (İzmir ➔ Kocaeli, Bursa ➔ Kocaeli vb. birebir doğru çizilir)
-    (materialTransfers || []).forEach(m => {
-        if (m.status !== 'Proposed' && m.status !== 'InTransit') return;
-
-        const isApproved = m.status === 'InTransit';
-        const waypoints = getPlantRouteWaypoints(m.fromPlant, m.toPlant, m.fromPlantId, m.toPlantId);
-        const fromCity = resolvePlantCity(m.fromPlant, m.fromPlantId);
-        const toCity = resolvePlantCity(m.toPlant, m.toPlantId);
-
-        const poly = L.polyline(waypoints, {
-            className: isApproved ? 'route-moving flow' : 'route-proposed',
-            weight: isApproved ? 3 : 2,
-            opacity: 0.9,
-            dashArray: isApproved ? null : '2, 8'
-        }).addTo(routeLayerGroup);
-
-        poly.bindTooltip(escapeHtml(`${fromCity} ➔ ${toCity}: ${m.quantity} ${m.unit} ${m.materialName}`), { sticky: true });
-
-        if (isApproved) {
-            animateVehicleOnPath(
-                waypoints,
-                'truck',
-                'emerald',
-                escapeHtml(`${fromCity} ➔ ${toCity}: ${m.quantity} ${m.unit} ${m.materialName} (Sevkiyat Yolda)`),
-                `ACİL-SEVKIYAT-${m.id}`
-            );
-        }
-    });
-
-    // 2. Personel Transfer Rotaları (Hangi fabrikadan hangi fabrikaya ise o rotayı çizer!)
-    const activeWorkerOrders = (workerTransfers || []).filter(w => w.status === 'InTransit' || w.status === 'Proposed');
-    const groupedRoutes = {};
-
-    activeWorkerOrders.forEach(w => {
-        const fromKey = resolvePlantKey(w.fromPlant, w.fromPlantId);
-        const toKey = resolvePlantKey(w.toPlant, w.toPlantId);
-        const routeKey = `${fromKey}_${toKey}_${w.status}`;
-        if (!groupedRoutes[routeKey]) {
-            groupedRoutes[routeKey] = {
-                order: w,
-                workers: []
-            };
-        }
-        groupedRoutes[routeKey].workers.push(w.worker?.fullName || 'Uzman Operatör');
-    });
-
-    Object.values(groupedRoutes).forEach(group => {
-        const w = group.order;
-        const isApproved = w.status === 'InTransit';
-        const workerWaypoints = getPlantRouteWaypoints(w.fromPlant, w.toPlant, w.fromPlantId, w.toPlantId);
-        const fromCity = resolvePlantCity(w.fromPlant, w.fromPlantId);
-        const toCity = resolvePlantCity(w.toPlant, w.toPlantId);
-
-        const poly = L.polyline(workerWaypoints, {
-            className: isApproved ? 'route-staff flow' : 'route-staff',
-            weight: isApproved ? 3 : 2,
-            opacity: 0.9,
-            dashArray: isApproved ? null : '2, 8'
-        }).addTo(routeLayerGroup);
-
-        poly.bindTooltip(escapeHtml(`${fromCity} ➔ ${toCity} Personel Transferi: ${group.workers.join(', ')}`), { sticky: true });
-
-        if (isApproved) {
-            animateVehicleOnPath(
-                workerWaypoints,
-                'van',
-                'cyan',
-                escapeHtml(`${fromCity} ➔ ${toCity}: ${group.workers.join(', ')} (Transfer Aracı Yolda)`),
-                `SERVIS-IK-${w.id}`
-            );
-        }
-    });
-}
-
-function animateVehicleOnPath(waypoints, kind, colorName, tooltipText, vehicleCode = null) {
-    const icon = unitIcon(kind, colorName === 'emerald' ? 'var(--accent)' : 'var(--staff)', 'moving');
-
-    const marker = L.marker(waypoints[0], { icon }).addTo(routeLayerGroup);
-    marker.bindTooltip(tooltipText, { permanent: false, direction: 'top' });
-    if (vehicleCode) {
-        marker.on('click', () => openVehicleDetailModal('land', vehicleCode));
-    }
-
-    let step = 0;
-    const totalSteps = 140;
-    const timer = setInterval(() => {
-        step = (step + 1) % totalSteps;
-        const progress = step / totalSteps;
-        const segments = waypoints.length - 1;
-        const segIdx = Math.floor(progress * segments);
-        const segProg = (progress * segments) - segIdx;
-
-        const p1 = waypoints[segIdx];
-        const p2 = waypoints[Math.min(segIdx + 1, segments)];
-
-        const lat = p1[0] + (p2[0] - p1[0]) * segProg;
-        const lng = p1[1] + (p2[1] - p1[1]) * segProg;
-        marker.setLatLng([lat, lng]);
-    }, 100);
-
-    activeTruckTimers.push(timer);
 }

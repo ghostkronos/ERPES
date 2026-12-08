@@ -183,9 +183,8 @@ function renderAlertFeed(alerts) {
 }
 
 function closedBadge(status) {
-    return status === 'Rejected'
-        ? '<span class="badge badge-critical">Reddedildi</span>'
-        : '<span class="badge badge-neutral">Tamamlandı</span>';
+    if (status === 'Rejected') return '<span class="badge badge-critical">Reddedildi</span>';
+    return `<span class="badge badge-neutral">${status === 'Delivered' ? 'Teslim edildi' : 'Tamamlandı'}</span>`;
 }
 
 function ledgerRow({ kind, status, tone, icon, title, detail, action }) {
