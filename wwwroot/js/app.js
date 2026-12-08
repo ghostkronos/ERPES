@@ -74,13 +74,6 @@ function updateUI(state) {
     document.getElementById('plant-count').textContent = plantCount;
     document.getElementById('kpi-variance-count').textContent = `${plantCount} Tesis`;
 
-    // Update dynamic plant load breakdown
-    const varBreakEl = document.getElementById('kpi-variance-breakdown');
-    if (Array.isArray(state.plants) && state.plants.length > 0) {
-        varBreakEl.textContent = state.plants
-            .map(p => `${(p.city || p.name).split(' ')[0]} %${Number(p.activeCapacityPercent).toFixed(0)}`)
-            .join(' · ');
-    }
     renderKpiMeters(state);
 
     const crisisEl = document.getElementById('crisis-counter');
@@ -156,7 +149,9 @@ async function fetchRadar() {
             const companyFlights = (radar.aircraft || []).filter(a => a.isCompanyFleet);
             if (flightCountEl) flightCountEl.innerText = companyFlights.length;
             document.getElementById('live-traffic-count').innerText = (radar.aircraft || []).length - companyFlights.length;
-            document.getElementById('flight-source').textContent = radar.flightDataSource || '';
+            // The link next to this text already names adsb.fi.
+            document.getElementById('flight-source').textContent =
+                (radar.flightDataSource || '').replace(/ \(kaynak: adsb\.fi\)|: adsb\.fi$/, '');
             if (vesselCountEl) vesselCountEl.innerText = (radar.vessels || []).length;
             if (sourceBadgeEl) {
                 const totalVehicles = (radar.landVehicles || []).length + companyFlights.length + (radar.vessels || []).length;

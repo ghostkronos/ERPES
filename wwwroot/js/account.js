@@ -99,9 +99,9 @@ async function renderUsers() {
                 <div class="flex items-center justify-between gap-3 p-2.5 rounded-lg bg-zinc-900/70 border border-white/[0.06]">
                     <div class="min-w-0">
                         <div class="text-[13px] font-medium text-zinc-100 truncate">${escapeHtml(user.fullName)}${isSelf ? ' (siz)' : ''}</div>
-                        <div class="text-xs text-zinc-400 truncate">${escapeHtml(user.email)}</div>
+                        <div class="text-xs text-zinc-400 truncate">${escapeHtml(user.email)}${user.isOwner ? ' · Ana yönetici (korumalı)' : ''}</div>
                     </div>
-                    <select aria-label="${escapeHtml(user.fullName)} rolü" data-user-id="${Number(user.id)}" ${isSelf ? 'disabled' : ''}
+                    <select aria-label="${escapeHtml(user.fullName)} rolü" data-user-id="${Number(user.id)}" ${isSelf || (user.isOwner && user.role === 'Admin') ? 'disabled' : ''}
                             class="bg-zinc-900 border border-white/[0.1] rounded-lg px-2 py-1.5 text-[13px] text-zinc-100 disabled:opacity-50">
                         ${options}
                     </select>

@@ -7,27 +7,37 @@ using Microsoft.AspNetCore.Identity;
 namespace ERPES.ControlTower.Infrastructure.Security;
 
 /// <summary>
-/// Creates the first administrator from Admin:Email / Admin:Password. Does nothing once any admin exists.
+/// Admin:Email is the owner account: it cannot be demoted, and startup creates or restores it from
+/// Admin:Password, so nobody else can take that address by registering it.
 /// </summary>
 public static class AdminBootstrapper
 {
+    public static bool IsOwner(IConfiguration configuration, AppUser user)
+    {
+        var email = configuration["Admin:Email"];
+        return !string.IsNullOrWhiteSpace(email) && user.Email == AppUser.NormalizeEmail(email);
+    }
+
     public static void EnsureAdmin(
         ApplicationDbContext db,
         IPasswordHasher<AppUser> hasher,
         IConfiguration configuration,
         ILogger logger)
     {
-        if (db.AppUsers.Any(u => u.Role == UserRoles.Admin)) return;
-
         var email = configuration["Admin:Email"];
         var password = configuration["Admin:Password"];
-        if (string.IsNullOrWhiteSpace(email) || string.IsNullOrEmpty(password))
+        var normalized = string.IsNullOrWhiteSpace(email) ? null : AppUser.NormalizeEmail(email);
+
+        if (normalized != null && db.AppUsers.Any(u => u.Email == normalized && u.Role == UserRoles.Admin)) return;
+
+        if (normalized == null || string.IsNullOrEmpty(password))
         {
-            logger.LogWarning("No administrator exists. Set Admin__Email and Admin__Password to create one.");
+            if (normalized != null || !db.AppUsers.Any(u => u.Role == UserRoles.Admin))
+                logger.LogWarning("The administrator account is missing. Set Admin__Email and Admin__Password to create it.");
             return;
         }
 
-        var candidate = new RegisterDto { FullName = "Sistem Yöneticisi", Email = email.Trim(), Password = password };
+        var candidate = new RegisterDto { FullName = "Sistem Yöneticisi", Email = email!.Trim(), Password = password };
         var errors = new List<ValidationResult>();
         if (!Validator.TryValidateObject(candidate, new ValidationContext(candidate), errors, validateAllProperties: true))
         {
@@ -36,7 +46,6 @@ public static class AdminBootstrapper
             return;
         }
 
-        var normalized = AppUser.NormalizeEmail(email);
         var user = db.AppUsers.FirstOrDefault(u => u.Email == normalized);
         if (user == null)
         {

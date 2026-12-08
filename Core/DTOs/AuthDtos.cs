@@ -57,7 +57,7 @@ public class ChangeRoleDto
     public string Role { get; set; } = string.Empty;
 }
 
-public record UserDto(int Id, string Email, string FullName, string Role, DateTime CreatedAt)
+public record UserDto(int Id, string Email, string FullName, string Role, DateTime CreatedAt, bool IsOwner = false)
 {
     public static UserDto From(AppUser user) =>
         new(user.Id, user.Email, user.FullName, user.Role, user.CreatedAt);

@@ -22,6 +22,7 @@ function initMap() {
         })
     };
     applyMapBase();
+    document.querySelectorAll('[data-map-icon]').forEach(el => { el.innerHTML = mapSvg(el.dataset.mapIcon); });
 
     // The wheel scrolls the page; zooming needs Ctrl/Cmd (trackpad pinch also sends ctrlKey).
     // Capture on the parent so the handler is toggled before Leaflet sees the event.
@@ -47,9 +48,18 @@ function initMap() {
             if (map) map.invalidateSize();
         }, delay);
     });
-    window.addEventListener('resize', () => {
-        if (map) map.invalidateSize();
-    });
+    // The map card also changes height with the side column and the page layout.
+    new ResizeObserver(() => map.invalidateSize()).observe(map.getContainer());
+    map.on('popupopen', centrePopup);
+}
+
+// Limits a popup to the map height and moves the map so the popup sits in the middle.
+function centrePopup({ popup }) {
+    popup.options.maxHeight = Math.max(140, map.getSize().y - 90);
+    popup.update();
+    const point = map.project(popup.getLatLng());
+    point.y -= popup.getElement().offsetHeight / 2;
+    map.panTo(map.unproject(point), { duration: 0.4 });
 }
 
 // "Sade" follows the page theme, "Karayolu" shows the detailed road map.
@@ -236,11 +246,24 @@ function getPlantRouteWaypoints(fromPlant, toPlant, fromPlantId, toPlantId) {
 // ==========================================
 // 4. HARİTA ÜZERİNDE TESİS, ARAÇ VE ROTA ÇİZİMİ
 // ==========================================
+// Thin-line icon set shared by the markers and the legend (24 px grid).
+const MAP_ICONS = {
+    plant: '<path d="M3 21V10l6 4v-4l6 4V4h6v17z"/><path d="M7 18h2M12 18h2M17 18h1"/>',
+    truck: '<path d="M2 6h12v10H2zM14 10h4l3 3v3h-7z"/><circle cx="6" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/>',
+    van: '<path d="M3 17V7h12l5 5v5z"/><path d="M8 7v5h12M13 7v5"/><circle cx="7" cy="17.5" r="1.8"/><circle cx="16" cy="17.5" r="1.8"/>',
+    ship: '<path d="M3 14h18l-2.5 5h-13z"/><path d="M6 14v-4h12v4M10 10V6h4v4"/>',
+    plane: '<path class="solid" d="M12 2c.8 0 1.4.8 1.4 2v5l8 4.6v2l-8-2.4v4.6l2.4 1.8V21l-3.8-1-3.8 1v-1.4l2.4-1.8v-4.6l-8 2.4v-2l8-4.6V4c0-1.2.6-2 1.4-2z"/>'
+};
+
+function mapSvg(kind) {
+    return `<svg viewBox="0 0 24 24" aria-hidden="true">${MAP_ICONS[kind]}</svg>`;
+}
+
 // Round vehicle marker. `label` is trusted markup: callers escape the text inside it.
-function unitIcon(iconClass, colour, state = '', label = '') {
+function unitIcon(kind, colour, state = '', label = '') {
     return L.divIcon({
         className: '',
-        html: `<div class="unit ${state}" style="--c:${colour}"><i class="fa-solid ${iconClass}"></i></div>${label}`,
+        html: `<div class="unit ${state}" style="--c:${colour}">${mapSvg(kind)}</div>${label}`,
         iconSize: [24, 24],
         iconAnchor: [12, 12]
     });
@@ -257,10 +280,10 @@ function renderPlantMarkers(plants) {
 
         const icon = L.divIcon({
             className: '',
-            html: `<div class="pin ${isCrit ? 'alert' : ''}" style="--c:${colour}"><b></b>
+            html: `<div class="pin ${isCrit ? 'alert' : ''}" style="--c:${colour}"><b>${mapSvg('plant')}</b>
                     <span>${escapeHtml(shortCity)} · %${plant.activeCapacityPercent.toFixed(0)}</span></div>`,
-            iconSize: [12, 12],
-            iconAnchor: [6, 6]
+            iconSize: [22, 22],
+            iconAnchor: [11, 11]
         });
 
         const marker = L.marker([plant.latitude, plant.longitude], { icon, zIndexOffset: 500 }).addTo(plantLayerGroup);
@@ -273,7 +296,7 @@ function renderPlantMarkers(plants) {
         ).join('');
 
         marker.bindPopup(`
-            <div class="p-1 min-w-[235px]">
+            <div>
                 <div class="flex items-center justify-between border-b border-white/[0.08] pb-1.5 mb-2">
                     <span class="font-semibold text-white text-[13px]">${escapeHtml(plant.name)}</span>
                 </div>
@@ -290,7 +313,7 @@ function renderPlantMarkers(plants) {
                 <div class="text-[11px] uppercase font-semibold text-zinc-400 mb-1">Emniyet Stok Durumu</div>
                 ${invList}
             </div>
-        `);
+        `, { autoPan: false, minWidth: 240, maxWidth: 280 });
 
         plantMarkers[plant.id] = marker;
     });
@@ -309,8 +332,8 @@ function renderRadarOnMap(radar) {
         if ((lv.vehicleCode || '').startsWith('SERVIS-IK-') && hasActiveAnimatedWkr) return;
 
         const isEmerg = lv.status === 'EmergencyActive' || lv.status === 'WorkerShuttle';
-        const iconClass = lv.status === 'WorkerShuttle' ? 'fa-van-shuttle' : 'fa-truck-fast';
-        const icon = unitIcon(iconClass, 'var(--ok)', isEmerg ? 'moving' : '');
+        const kind = lv.status === 'WorkerShuttle' ? 'van' : 'truck';
+        const icon = unitIcon(kind, 'var(--ok)', isEmerg ? 'moving' : '');
 
         const m = L.marker([lv.latitude, lv.longitude], { icon }).addTo(landLayerGroup);
         m.bindTooltip(`${escapeHtml(lv.plateNumber)} · ${escapeHtml(lv.eta)}`, { direction: 'top', offset: [0, -8] });
@@ -322,7 +345,7 @@ function renderRadarOnMap(radar) {
     (radar.vessels || []).forEach(v => {
         const isStrike = v.status === 'StrikeAlert';
         const label = isStrike ? `<span class="map-tag">${escapeHtml(v.vesselName)}</span>` : '';
-        const icon = unitIcon('fa-ship', 'var(--sea)', isStrike ? 'alert' : '', label);
+        const icon = unitIcon('ship', 'var(--sea)', isStrike ? 'alert' : '', label);
 
         const m = L.marker([v.latitude, v.longitude], { icon }).addTo(vesselLayerGroup);
         m.bindTooltip(`${escapeHtml(v.vesselName)} · ${escapeHtml(v.eta)}`, { direction: 'top', offset: [0, -8] });
@@ -343,7 +366,7 @@ function renderRadarOnMap(radar) {
         const icon = L.divIcon({
             className: '',
             html: `<div class="plane" style="--c:${colour};transform:rotate(${Number(a.heading) || 0}deg)">
-                    <i class="fa-solid fa-plane-up"></i></div>${label}`,
+                    ${mapSvg('plane')}</div>${label}`,
             iconSize: [22, 22],
             iconAnchor: [11, 11]
         });
@@ -381,7 +404,7 @@ function renderActiveRoutes(materialTransfers, workerTransfers) {
         if (isApproved) {
             animateVehicleOnPath(
                 waypoints,
-                'fa-truck-fast',
+                'truck',
                 'emerald',
                 escapeHtml(`${fromCity} ➔ ${toCity}: ${m.quantity} ${m.unit} ${m.materialName} (Sevkiyat Yolda)`),
                 `ACİL-SEVKIYAT-${m.id}`
@@ -425,7 +448,7 @@ function renderActiveRoutes(materialTransfers, workerTransfers) {
         if (isApproved) {
             animateVehicleOnPath(
                 workerWaypoints,
-                'fa-van-shuttle',
+                'van',
                 'cyan',
                 escapeHtml(`${fromCity} ➔ ${toCity}: ${group.workers.join(', ')} (Transfer Aracı Yolda)`),
                 `SERVIS-IK-${w.id}`
@@ -434,8 +457,8 @@ function renderActiveRoutes(materialTransfers, workerTransfers) {
     });
 }
 
-function animateVehicleOnPath(waypoints, iconClass, colorName, tooltipText, vehicleCode = null) {
-    const icon = unitIcon(iconClass, colorName === 'emerald' ? 'var(--accent)' : 'var(--staff)', 'moving');
+function animateVehicleOnPath(waypoints, kind, colorName, tooltipText, vehicleCode = null) {
+    const icon = unitIcon(kind, colorName === 'emerald' ? 'var(--accent)' : 'var(--staff)', 'moving');
 
     const marker = L.marker(waypoints[0], { icon }).addTo(routeLayerGroup);
     marker.bindTooltip(tooltipText, { permanent: false, direction: 'top' });
