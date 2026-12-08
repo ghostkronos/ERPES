@@ -1,5 +1,25 @@
 // Vehicle detail panel.
 
+// Waiting state and its reason, shown on top of an affected unit's panel.
+function holdNotice(unit) {
+    if (!isAffectedUnit(unit)) return '';
+    const now = demoNow();
+    const from = Date.parse(unit.heldFrom);
+    const until = Date.parse(unit.heldUntil);
+    const state = !until ? 'Olaydan etkileniyor'
+        : now < from ? `${formatDemoSpan(from - now)} sonra beklemeye girecek`
+        : now < until ? `Beklemede · ${formatDemoSpan(until - now)} kaldı`
+        : 'Bekleme sona erdi';
+    const reasons = (currentRadar?.events || [])
+        .filter(e => (e.affectedUnitCodes || []).includes(unitCode(unit)))
+        .map(e => `${cleanTitle(e.title)} · ${e.locationName}`);
+    return `
+        <div class="item-card" data-tone="critical">
+            <div class="text-[13px] font-semibold text-rose-400">${state}</div>
+            ${(reasons.length > 0 ? reasons : [unit.eta]).map(r => `<div class="text-xs muted mt-1">${escapeHtml(r)}</div>`).join('')}
+        </div>`;
+}
+
 // ==========================================
 // 6. TAŞIMA ARACI DETAY MODALI (KARA / HAVA / DENİZ)
 // ==========================================
@@ -13,13 +33,15 @@ function openVehicleDetailModal(type, code) {
     const focusBtn = document.getElementById('veh-modal-focus-btn');
 
     if (!modal || !bodyEl) return;
+    let unit = null;
 
     if (type === 'land') {
         const lv = (currentRadar?.landVehicles || []).find(x => x.vehicleCode === code);
         if (!lv) return;
+        unit = lv;
 
         iconBox.className = 'w-10 h-10 rounded-xl bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center text-emerald-300 text-lg';
-        iconEl.className = `fa-solid ${lv.status === 'WorkerShuttle' ? 'fa-van-shuttle' : 'fa-truck-fast'}`;
+        iconEl.className = `fa-solid ${isShuttleUnit(lv) ? 'fa-van-shuttle' : 'fa-truck-fast'}`;
         catEl.className = 'text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded bg-emerald-950 text-emerald-300 border border-emerald-700';
         catEl.innerText = 'KARA LOJİSTİK VE TAŞIMA ARACI';
         titleEl.innerText = `${lv.plateNumber} — ${lv.vehicleType}`;
@@ -64,9 +86,10 @@ function openVehicleDetailModal(type, code) {
                 </div>
                 <div>
                     <div class="text-[11px] text-zinc-400">Tahmini Varış</div>
-                    <div class="font-semibold text-emerald-400">${escapeHtml(lv.eta)}</div>
+                    <div class="font-semibold ${isAffectedUnit(lv) ? 'text-rose-400' : 'text-emerald-400'}">${escapeHtml(lv.eta)}</div>
                 </div>
             </div>
+            ${lv.traffic ? `<div class="text-xs muted text-center">${escapeHtml(lv.traffic)}</div>` : ''}
         `;
 
         focusBtn.onclick = () => {
@@ -76,6 +99,7 @@ function openVehicleDetailModal(type, code) {
     } else if (type === 'air') {
         const a = (currentRadar?.aircraft || []).find(x => x.callsign === code);
         if (!a) return;
+        unit = a;
 
         iconBox.className = 'w-10 h-10 rounded-xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-300 text-lg';
         iconEl.className = 'fa-solid fa-plane-up';
@@ -154,6 +178,7 @@ function openVehicleDetailModal(type, code) {
     } else if (type === 'sea') {
         const v = (currentRadar?.vessels || []).find(x => x.mmsi === code);
         if (!v) return;
+        unit = v;
 
         iconBox.className = 'w-10 h-10 rounded-xl bg-blue-500/20 border border-blue-500/40 flex items-center justify-center text-blue-300 text-lg';
         iconEl.className = 'fa-solid fa-ship';
@@ -209,8 +234,51 @@ function openVehicleDetailModal(type, code) {
             closeVehicleDetailModal();
             showOnMap(v.latitude, v.longitude, 9);
         };
+    } else if (type === 'live-sea') {
+        // A live ship has AIS data only: no load, plant or ETA.
+        const v = (currentRadar?.liveVessels || []).find(x => x.mmsi === code);
+        if (!v) return;
+        unit = v;
+
+        iconBox.className = 'w-10 h-10 rounded-xl bg-blue-500/20 border border-blue-500/40 flex items-center justify-center text-blue-300 text-lg';
+        iconEl.className = 'fa-solid fa-ship';
+        catEl.className = 'text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded bg-blue-950 text-blue-300 border border-blue-700';
+        catEl.innerText = 'CANLI GEMİ';
+        titleEl.innerText = v.vesselName || `MMSI ${v.mmsi}`;
+
+        const number = (value, suffix) => (value == null ? '—' : `${Number(value)}${suffix}`);
+        // AIS time is real time, not the demo clock.
+        const minutes = Math.max(0, Math.floor((Date.now() - Date.parse(v.seenAt)) / 60000));
+        const seen = Number.isNaN(minutes) ? '—'
+            : minutes < 1 ? 'Az önce'
+            : minutes < 60 ? `${minutes} dk önce`
+            : `${Math.floor(minutes / 60)} sa ${minutes % 60} dk önce`;
+        const facts = [
+            ['Gemi adı', v.vesselName || '—'],
+            ['MMSI', v.mmsi || '—'],
+            ['Bayrak', v.flag || '—'],
+            ['Uzunluk', number(v.lengthMeters, ' m')],
+            ['Hız', number(v.speedKnots, ' kn')],
+            ['Rota açısı', number(v.course, '°')],
+            ['Bildirilen varış', v.destination || '—'],
+            ['Son görülme', seen]
+        ];
+        bodyEl.innerHTML = `
+            <dl class="grid grid-cols-2 gap-3 bg-zinc-950 p-3 rounded-xl border border-zinc-800">
+                ${facts.map(([label, value]) => `<div class="min-w-0"><dt class="text-xs text-zinc-400">${label}</dt><dd class="font-semibold text-white font-mono break-words">${escapeHtml(value)}</dd></div>`).join('')}
+            </dl>
+            <p class="text-xs text-zinc-400 leading-relaxed">Açık AIS verisi; varış bilgisi geminin kendi bildirimidir. Şirket filosuna ait değildir.</p>`;
+
+        focusBtn.onclick = () => {
+            closeVehicleDetailModal();
+            showOnMap(v.latitude, v.longitude, 9);
+        };
     }
 
+    if (unit) {
+        bodyEl.insertAdjacentHTML('afterbegin', holdNotice(unit));
+        selectUnitRoute(code);
+    }
     setModalOpen('vehicle-detail-modal', true);
 }
 

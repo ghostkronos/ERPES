@@ -20,6 +20,7 @@ public class ApplicationDbContext : DbContext
     public DbSet<OperationalKpi> OperationalKpis => Set<OperationalKpi>();
     public DbSet<AppUser> AppUsers => Set<AppUser>();
     public DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
+    public DbSet<SimulationState> SimulationStates => Set<SimulationState>();
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder) =>
         configurationBuilder.Properties<DateTime>().HaveConversion<UtcDateTimeConverter>();

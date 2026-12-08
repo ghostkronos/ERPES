@@ -4,6 +4,8 @@
 const AUDIT_LABELS = {
     MaterialApproved: ['Sevkiyat onaylandı', 'success'],
     MaterialRejected: ['Sevkiyat reddedildi', 'critical'],
+    MaterialDelivered: ['Sevkiyat teslim edildi', 'success'],
+    ClockChanged: ['Demo saati değişti', 'info'],
     WorkerApproved: ['Görevlendirme onaylandı', 'success'],
     WorkerRejected: ['Görevlendirme reddedildi', 'critical'],
     WorkerCancelled: ['Görevlendirme iptal edildi', 'warning'],

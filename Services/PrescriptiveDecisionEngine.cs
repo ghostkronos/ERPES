@@ -14,13 +14,18 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
     private readonly IHubContext<TelemetryHub> _hubContext;
     private readonly IngestionChannel _ingestionChannel;
     private readonly ILogger<PrescriptiveDecisionEngine> _logger;
+    private readonly SimClock _clock;
+    // Set once the event being processed has its hold on an alert.
+    private bool _holdStored;
 
     public PrescriptiveDecisionEngine(
         ApplicationDbContext dbContext,
         IHubContext<TelemetryHub> hubContext,
         IngestionChannel ingestionChannel,
-        ILogger<PrescriptiveDecisionEngine> logger)
+        ILogger<PrescriptiveDecisionEngine> logger,
+        SimClock clock)
     {
+        _clock = clock;
         _dbContext = dbContext;
         _hubContext = hubContext;
         _ingestionChannel = ingestionChannel;
@@ -33,7 +38,13 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
         _logger.LogInformation("Processing incoming telemetry: Source={Source}, Event={Event}, Code={Code}",
             telemetry.SourceType, eventType, telemetry.TransportCode ?? telemetry.MaterialCode);
 
-        if (telemetry.SourceType == "MarineLogistics" || eventType.Contains("Port") || eventType.Contains("Customs"))
+        _holdStored = false;
+        // A place without a plant is a pure hold: no proposal and no plant status change.
+        if (telemetry.LocationCode != null && telemetry.TargetPlantId == null)
+        {
+            await HandleHoldAsync(telemetry, cancellationToken);
+        }
+        else if (telemetry.SourceType == "MarineLogistics" || eventType.Contains("Port") || eventType.Contains("Customs"))
         {
             await HandleLogisticsDelayAsync(telemetry, cancellationToken);
         }
@@ -45,13 +56,57 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
         {
             await HandleWorkforceBottleneckAsync(telemetry, cancellationToken);
         }
-        else
+        else if (telemetry.LocationCode == null)
         {
             await HandleGenericTelemetryAsync(telemetry, cancellationToken);
         }
 
+        // A handler that stores no alert of its own (staff event, unknown plant, no stock) must not lose the hold.
+        if (telemetry.LocationCode != null && !_holdStored)
+        {
+            await HandleHoldAsync(telemetry, cancellationToken);
+        }
+
         var updatedState = await GetDashboardStateAsync();
         await _hubContext.Clients.All.SendAsync("ReceiveStateUpdate", updatedState, cancellationToken);
+    }
+
+    private void ApplyHold(ExternalTelemetryAlert alert, TelemetryDto telemetry)
+    {
+        if (telemetry.LocationCode == null) return;
+        var hours = telemetry.HoldHours
+            ?? (telemetry.DelayHours > 0 ? Math.Min(telemetry.DelayHours, TelemetryDto.MaxHoldHours) : 24);
+        alert.LocationCode = telemetry.LocationCode;
+        alert.HoldFrom = _clock.Now;
+        alert.HoldUntil = alert.HoldFrom.Value.AddHours(hours);
+        _holdStored = true;
+    }
+
+    private async Task HandleHoldAsync(TelemetryDto telemetry, CancellationToken cancellationToken)
+    {
+        // Ingest checks the code; anything else queued with an unknown one is dropped.
+        var location = FleetCatalog.Location(telemetry.LocationCode);
+        if (location == null) return;
+
+        var alert = new ExternalTelemetryAlert
+        {
+            SourceType = telemetry.SourceType,
+            EventType = telemetry.EventType,
+            TransportCode = telemetry.TransportCode,
+            Severity = telemetry.Severity,
+            Title = $"{EventCatalog.TitleFor(telemetry.EventType)}: {location.Name}",
+            Description = telemetry.Description ?? $"{location.Name} noktasından geçen birimler bekleyecek.",
+            ActionSuggestion = "Birimler bekleme bitince yola devam eder; transfer önerisi yoktur.",
+            CreatedAt = DateTime.UtcNow
+        };
+        ApplyHold(alert, telemetry);
+        alert.DelayHours = (int)(alert.HoldUntil!.Value - alert.HoldFrom!.Value).TotalHours;
+
+        _dbContext.ExternalTelemetryAlerts.Add(alert);
+        await KpiCalculator.SaveWithKpisAsync(_dbContext, cancellationToken);
+        // The arrival service closes the alert once the hold is over.
+        _clock.InvalidateArrivals();
+        await _hubContext.Clients.All.SendAsync("ReceiveTelemetryAlert", alert, cancellationToken);
     }
 
     private async Task<Plant?> ResolveTargetPlantAsync(int? requestedId, CancellationToken cancellationToken)
@@ -65,7 +120,8 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
 
         return await _dbContext.Plants
             .Include(p => p.InventoryItems)
-            .FirstOrDefaultAsync(p => p.Code == "PLANT-A", cancellationToken);
+            .OrderBy(p => p.Id)
+            .FirstOrDefaultAsync(cancellationToken);
     }
 
     private async Task RecomputePlantStatusAsync(Plant? plant, CancellationToken cancellationToken = default)
@@ -98,8 +154,10 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
         if (targetPlant == null) return;
 
         var materialCode = telemetry.MaterialCode ?? "CHIP-MCU-AUTO";
-        var targetInventory = targetPlant.InventoryItems.FirstOrDefault(i => i.MaterialCode == materialCode)
-            ?? targetPlant.InventoryItems.FirstOrDefault();
+        // Rows without consumption only hold delivered stock; a delay cannot starve the plant of them.
+        var consumed = targetPlant.InventoryItems.Where(i => i.DailyConsumptionRate > 0).ToList();
+        var targetInventory = consumed.FirstOrDefault(i => i.MaterialCode == materialCode)
+            ?? consumed.FirstOrDefault();
 
         if (targetInventory == null) return;
 
@@ -113,9 +171,11 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
             .OrderByDescending(i => (i.Quantity - i.SafetyStockThreshold))
             .FirstOrDefaultAsync(cancellationToken);
 
-        int fromPlantId = donorInventory?.PlantId ?? (targetPlant.Id == 2 ? 3 : 2);
-        var donorPlant = await _dbContext.Plants.FindAsync(new object[] { fromPlantId }, cancellationToken);
+        var donorPlant = donorInventory?.Plant
+            ?? await _dbContext.Plants.Where(p => p.Id != targetPlant.Id).OrderBy(p => p.Id)
+                .FirstOrDefaultAsync(cancellationToken);
         if (donorPlant == null) return;
+        int fromPlantId = donorPlant.Id;
         string fromPlantName = donorPlant.Name;
         decimal estimatedFreightCost = CostModel.FreightCost(donorPlant, targetPlant, "ExpressTruck");
         decimal slaPenalty = CostModel.MaterialDelayPenalty(
@@ -161,6 +221,7 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
         };
 
         targetPlant.Status = "Critical";
+        ApplyHold(alert, telemetry);
         _dbContext.ExternalTelemetryAlerts.Add(alert);
         await KpiCalculator.SaveWithKpisAsync(_dbContext, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
@@ -176,7 +237,7 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
 
         string materialCode = telemetry.MaterialCode ?? "SENSOR-LIDAR-F2";
 
-        // Pick donor plant that has this material (usually Plant C İzmir for LiDAR, or Plant B Bursa for Chips)
+        // The plant holding most of this material donates it.
         var donorInventory = await _dbContext.InventoryItems
             .Include(i => i.Plant)
             .Where(i => i.MaterialCode == materialCode && i.PlantId != targetPlant.Id)
@@ -186,7 +247,7 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
         var donorPlant = donorInventory?.Plant
             ?? await _dbContext.Plants
                 .Where(p => p.Id != targetPlant.Id)
-                .OrderByDescending(p => p.Code == "PLANT-C")
+                .OrderBy(p => p.Id)
                 .FirstOrDefaultAsync(cancellationToken);
         if (donorPlant == null) return;
 
@@ -194,9 +255,9 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
         int delayHours = telemetry.DelayHours > 0 ? telemetry.DelayHours : 36;
         int transferQty = materialCode == "SENSOR-LIDAR-F2" ? 250 : 350;
         double dailyConsumption =
-            targetPlant.InventoryItems.FirstOrDefault(i => i.MaterialCode == materialCode)?.DailyConsumptionRate
-            ?? donorInventory?.DailyConsumptionRate
-            ?? transferQty;
+            targetPlant.InventoryItems
+                .FirstOrDefault(i => i.MaterialCode == materialCode && i.DailyConsumptionRate > 0)?.DailyConsumptionRate
+            ?? (donorInventory is { DailyConsumptionRate: > 0 } ? donorInventory.DailyConsumptionRate : transferQty);
         decimal slaPenalty = CostModel.MaterialDelayPenalty(materialCode, transferQty, dailyConsumption, delayHours);
         decimal expressCost = CostModel.FreightCost(donorPlant, targetPlant, "ExpressVan");
 
@@ -240,6 +301,7 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
         };
 
         targetPlant.Status = "Warning";
+        ApplyHold(alert, telemetry);
         _dbContext.ExternalTelemetryAlerts.Add(alert);
         await KpiCalculator.SaveWithKpisAsync(_dbContext, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
@@ -265,34 +327,23 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
             .Distinct()
             .ToListAsync(cancellationToken);
 
-        // Strict Rule: IsMobilityAccepted == true, Status == "Active", and donor plant has surplus
-        var primaryPool = await _dbContext.Workers
+        // Eligibility, ranking and donor surplus live in WorkforceSelection.
+        var history = await WorkforceSelection.LoadHistoryAsync(_dbContext, cancellationToken);
+        var pool = await _dbContext.Workers
             .Include(w => w.CurrentPlant)
             .Where(w => w.CurrentPlantId != targetPlant.Id)
             .Where(w => !pendingProposedWorkerIds.Contains(w.Id))
             .Where(w => w.IsMobilityAccepted == true && w.Status == "Active")
-            .Where(w => w.CurrentPlant != null && w.CurrentPlant.CurrentWorkerCount > w.CurrentPlant.RequiredWorkerCount)
-            .Where(w => w.RoleOrSkill.Contains(requiredSkill))
-            .OrderBy(w => w.MobilityAllowanceRate)
-            .ThenByDescending(w => w.SkillScore)
             .ToListAsync(cancellationToken);
 
-        var candidateWorkers = SelectRespectingDonorSurplus(primaryPool, neededCount);
+        var simNow = _clock.Now;
+        var candidateWorkers = WorkforceSelection.Pick(
+            pool.Where(w => w.RoleOrSkill.Contains(requiredSkill)), neededCount, simNow, history);
 
-        // Fallback if specific role exhausted: still strictly enforce IsMobilityAccepted, Active, and donor surplus
+        // Fallback if the specific role is exhausted: any role, same rules.
         if (!candidateWorkers.Any())
         {
-            var fallbackPool = await _dbContext.Workers
-                .Include(w => w.CurrentPlant)
-                .Where(w => w.CurrentPlantId != targetPlant.Id)
-                .Where(w => !pendingProposedWorkerIds.Contains(w.Id))
-                .Where(w => w.IsMobilityAccepted == true && w.Status == "Active")
-                .Where(w => w.CurrentPlant != null && w.CurrentPlant.CurrentWorkerCount > w.CurrentPlant.RequiredWorkerCount)
-                .OrderBy(w => w.MobilityAllowanceRate)
-                .ThenByDescending(w => w.SkillScore)
-                .ToListAsync(cancellationToken);
-
-            candidateWorkers = SelectRespectingDonorSurplus(fallbackPool, neededCount);
+            candidateWorkers = WorkforceSelection.Pick(pool, neededCount, simNow, history);
         }
 
         if (!candidateWorkers.Any())
@@ -382,30 +433,6 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
         await _hubContext.Clients.All.SendAsync("ReceiveTelemetryAlert", alert, cancellationToken);
     }
 
-    private static List<Worker> SelectRespectingDonorSurplus(List<Worker> orderedCandidates, int neededCount)
-    {
-        var selected = new List<Worker>();
-        var remainingSurplusByPlant = new Dictionary<int, int>();
-
-        foreach (var worker in orderedCandidates)
-        {
-            if (selected.Count >= neededCount) break;
-            if (worker.CurrentPlant == null) continue;
-
-            if (!remainingSurplusByPlant.TryGetValue(worker.CurrentPlantId, out int surplus))
-            {
-                surplus = worker.CurrentPlant.CurrentWorkerCount - worker.CurrentPlant.RequiredWorkerCount;
-            }
-
-            if (surplus <= 0) continue;
-
-            remainingSurplusByPlant[worker.CurrentPlantId] = surplus - 1;
-            selected.Add(worker);
-        }
-
-        return selected;
-    }
-
     public Task<MaterialTransferOrder?> ApproveMaterialTransferAsync(int orderId, Actor actor) =>
         _ingestionChannel.RunExclusiveAsync(() => ApplyMaterialApprovalAsync(orderId, actor));
 
@@ -421,9 +448,6 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
 
         var donorStock = await _dbContext.InventoryItems
             .FirstOrDefaultAsync(i => i.PlantId == order.FromPlantId && i.MaterialCode == order.MaterialCode);
-
-        var targetStock = await _dbContext.InventoryItems
-            .FirstOrDefaultAsync(i => i.PlantId == order.ToPlantId && i.MaterialCode == order.MaterialCode);
 
         // Transfer only available donor stock so phantom inventory is never created
         double actualQty = donorStock != null
@@ -441,15 +465,15 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
         order.Quantity = actualQty;
         order.Status = "InTransit";
 
+        // The stock leaves now; the destination is credited on arrival (ArrivalService).
         if (donorStock != null)
         {
             donorStock.Quantity = Math.Max(0, donorStock.Quantity - actualQty);
         }
-
-        if (targetStock != null)
-        {
-            targetStock.Quantity += actualQty;
-        }
+        order.DepartedAt = _clock.Now;
+        order.ArrivesAt = TrafficModel.ArrivalAt(order.DepartedAt.Value, RoutePlanner.TravelTime(
+            RoutePlanner.Between(order.FromPlant!, order.ToPlant!),
+            order.TransportMode == "ExpressVan" ? RoutePlanner.VanKmh : RoutePlanner.TruckKmh));
 
         var alerts = await _dbContext.ExternalTelemetryAlerts
             .Where(a => a.AssociatedMaterialTransferOrderId == order.Id)
@@ -472,6 +496,7 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
         AddOrderAudit(actor, AuditActions.MaterialApproved, "Material", order.Id, DescribeMaterial(order));
         await KpiCalculator.SaveWithKpisAsync(_dbContext);
         await transaction.CommitAsync();
+        _clock.InvalidateArrivals();
 
         await _hubContext.Clients.All.SendAsync("ReceiveActionApproved", new
         {
@@ -515,12 +540,13 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
         int transferredCount = 0;
         var workerNames = new List<string>();
         var activatedOrders = new List<WorkerTransferOrder>();
+        var history = await WorkforceSelection.LoadHistoryAsync(_dbContext);
+        var simNow = _clock.Now;
 
         foreach (var order in proposedOrders)
         {
             if (order.Worker == null ||
-                !order.Worker.IsMobilityAccepted ||
-                order.Worker.Status != "Active" ||
+                !WorkforceSelection.CanMove(order.Worker, simNow) ||
                 order.Worker.CurrentPlantId != order.FromPlantId)
             {
                 order.Status = "Cancelled";
@@ -529,25 +555,17 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
 
             var donorPlant = await _dbContext.Plants.FindAsync(order.FromPlantId);
             var targetPlant = await _dbContext.Plants.FindAsync(order.ToPlantId);
-            if (donorPlant == null || targetPlant == null || donorPlant.CurrentWorkerCount <= donorPlant.RequiredWorkerCount)
+            if (donorPlant == null || targetPlant == null || WorkforceSelection.Surplus(donorPlant, history) <= 0)
             {
                 order.Status = "Cancelled";
                 continue;
             }
 
-            order.Status = "InTransit";
+            var duration = TimeSpan.FromDays(Math.Max(1, Math.Round((order.EndDate - order.StartDate).TotalDays)));
+            WorkforceMovement.Depart(order, order.Worker, donorPlant, targetPlant, simNow, duration);
             transferredCount++;
             activatedOrders.Add(order);
-
-            order.Worker.Status = "InTransit";
-            order.Worker.CurrentPlantId = order.ToPlantId;
             workerNames.Add(order.Worker.FullName);
-
-            donorPlant.CurrentWorkerCount = Math.Max(0, donorPlant.CurrentWorkerCount - 1);
-            donorPlant.ActiveCapacityPercent = Math.Round(Math.Min(115.0, donorPlant.ActiveCapacityPercent + 5.5), 1);
-
-            targetPlant.CurrentWorkerCount++;
-            targetPlant.ActiveCapacityPercent = Math.Round(Math.Max(60.0, targetPlant.ActiveCapacityPercent - 6.5), 1);
         }
 
         var unresolvedWorkforceAlerts = await _dbContext.ExternalTelemetryAlerts
@@ -577,11 +595,12 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
         }
         await KpiCalculator.SaveWithKpisAsync(_dbContext);
         await transaction.CommitAsync();
+        _clock.InvalidateArrivals();
 
         if (transferredCount > 0)
         {
-            string sourceCities = string.Join("/", activatedOrders.Select(o => o.FromPlant?.City ?? "Bursa").Distinct());
-            string targetCity = primaryOrder.ToPlant?.City ?? "Kocaeli";
+            string sourceCities = string.Join("/", activatedOrders.Select(o => o.FromPlant?.City ?? "Diğer tesis").Distinct());
+            string targetCity = primaryOrder.ToPlant?.City ?? "Hedef tesis";
 
             await _hubContext.Clients.All.SendAsync("ReceiveActionApproved", new
             {
@@ -727,7 +746,7 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
         }
 
         // Every order still awaiting a decision, plus the most recent decided ones.
-        var materialTransfers = LatestWithOpen(materialOrders, m => m.Status == "Proposed", 10);
+        var materialTransfers = LatestWithOpen(materialOrders, m => m.Status is "Proposed" or "InTransit", 10);
         foreach (var order in materialTransfers)
         {
             order.FromPlant = plantRefs.GetValueOrDefault(order.FromPlantId);
@@ -735,7 +754,7 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
         }
 
         var workersById = workers.ToDictionary(w => w.Id);
-        var workerTransfers = LatestWithOpen(workerOrders, w => w.Status == "Proposed", 15);
+        var workerTransfers = LatestWithOpen(workerOrders, w => w.Status is "Proposed" or "InTransit" or "OnSite", 15);
         foreach (var order in workerTransfers)
         {
             order.Worker = workersById.GetValueOrDefault(order.WorkerId);
@@ -780,8 +799,11 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
         try
         {
             _ingestionChannel.DrainPending();
+            var clock = ClockReading.StartingNow();
             DbInitializer.ResetToBaseline(_dbContext, AuditEntry.By(actor, AuditActions.SystemReset,
-                "Tesisler, stoklar, kadrolar ve emirler başlangıç durumuna döndürüldü."));
+                "Tesisler, stoklar, kadrolar ve emirler başlangıç durumuna döndürüldü."), clock.ToRow());
+            _clock.Publish(clock);
+            _ingestionChannel.StartNewEpoch();
         }
         finally
         {

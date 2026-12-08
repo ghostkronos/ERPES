@@ -12,4 +12,9 @@
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.3" />
   </ItemGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Include="Infrastructure/Data/road-routes.json" LogicalName="road-routes.json" />
+    <EmbeddedResource Include="Infrastructure/Data/fleet-catalog.json" LogicalName="fleet-catalog.json" />
+  </ItemGroup>
+
 </Project>

@@ -116,19 +116,12 @@ async function approveMaterialTransfer(orderId, fromCity = '', toCity = '') {
             }
             playAlertTone('success');
             celebrateApproval();
-            const isIzmirRoute =
-                fromCity.toLocaleLowerCase('tr-TR').includes('izmir') ||
-                toCity.toLocaleLowerCase('tr-TR').includes('izmir');
             if (!isLiveStreamConnected()) {
                 showToast('Sevkiyat onaylandı', `${fromCity} ➔ ${toCity}`, 'success');
                 await fetchState();
                 await fetchRadar();
             }
-            if (isIzmirRoute) {
-                focusMapOn(39.65, 28.25, 7);
-            } else {
-                focusMapOn(40.52, 29.22, 9);
-            }
+            focusRoute(fromCity, toCity);
         } else {
             playAlertTone('critical');
             showToast('Onay Hatası', await parseApiError(res, 'Malzeme transferi onaylanamadı.'), 'critical');
@@ -137,6 +130,16 @@ async function approveMaterialTransfer(orderId, fromCity = '', toCity = '') {
         console.error(e);
         showToast('Bağlantı Hatası', 'Sunucuya ulaşılamadı.', 'critical');
     }
+}
+
+// Centres the map between the two ends of a shipment, zoomed to fit their distance.
+function focusRoute(fromCity, toCity) {
+    const ends = (currentState?.plants || []).filter(p => p.city === fromCity || p.city === toCity);
+    if (ends.length < 2) return;
+    const [a, b] = ends;
+    const span = Math.max(Math.abs(a.latitude - b.latitude), Math.abs(a.longitude - b.longitude));
+    const zoom = span > 5 ? 6 : span > 2.5 ? 7 : span > 1 ? 8 : 9;
+    focusMapOn((a.latitude + b.latitude) / 2, (a.longitude + b.longitude) / 2, zoom);
 }
 
 async function approveWorkerTransfer(orderId) {
@@ -169,7 +172,7 @@ async function approveWorkerTransfer(orderId) {
                 await fetchState();
                 await fetchRadar();
             }
-            focusMapOn(39.9, 28.6, 7);
+            focusNetwork();
         } else {
             playAlertTone('critical');
             showToast('Onay Hatası', await parseApiError(res, 'Personel görevlendirme onaylanamadı.'), 'critical');
@@ -253,7 +256,7 @@ async function triggerResetSystem() {
                 await fetchState();
                 await fetchRadar();
             }
-            focusMapOn(39.75, 28.25, 7);
+            focusNetwork();
         } else {
             showToast('Sıfırlama Hatası', await parseApiError(res, 'Sistem sıfırlanamadı.'), 'critical');
         }

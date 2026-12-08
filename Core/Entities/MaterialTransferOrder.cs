@@ -18,5 +18,9 @@ public class MaterialTransferOrder
     public decimal EstimatedCost { get; set; }
     public decimal PreventedPenaltyAmount { get; set; }
     public string Status { get; set; } = "Proposed";
+
+    /// <summary>Demo-clock times of the journey; null until the order sets out.</summary>
+    public DateTime? DepartedAt { get; set; }
+    public DateTime? ArrivesAt { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }

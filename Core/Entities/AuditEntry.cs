@@ -30,11 +30,15 @@ public static class AuditActions
 {
     public const string MaterialApproved = "MaterialApproved";
     public const string MaterialRejected = "MaterialRejected";
+    public const string MaterialDelivered = "MaterialDelivered";
+    public const string ClockChanged = "ClockChanged";
     public const string WorkerApproved = "WorkerApproved";
     public const string WorkerRejected = "WorkerRejected";
     public const string WorkerCancelled = "WorkerCancelled";
     public const string WorkerDispatched = "WorkerDispatched";
     public const string WorkerRecalled = "WorkerRecalled";
+    public const string WorkerArrived = "WorkerArrived";
+    public const string WorkerReturned = "WorkerReturned";
     public const string SystemReset = "SystemReset";
     public const string RoleChanged = "RoleChanged";
 }

@@ -18,23 +18,29 @@ public class UsersController : ControllerBase
     private readonly ILogger<UsersController> _logger;
 
     private readonly IngestionChannel _ingestionChannel;
+    private readonly IConfiguration _configuration;
 
     public UsersController(
         ApplicationDbContext dbContext,
         ILogger<UsersController> logger,
-        IngestionChannel ingestionChannel)
+        IngestionChannel ingestionChannel,
+        IConfiguration configuration)
     {
         _dbContext = dbContext;
         _logger = logger;
         _ingestionChannel = ingestionChannel;
+        _configuration = configuration;
     }
 
     [HttpGet]
     public async Task<ActionResult<List<UserDto>>> GetUsers()
     {
         var users = await _dbContext.AppUsers.OrderBy(u => u.Id).ToListAsync();
-        return Ok(users.Select(UserDto.From).ToList());
+        return Ok(users.Select(ToDto).ToList());
     }
+
+    private UserDto ToDto(AppUser user) =>
+        UserDto.From(user) with { IsOwner = AdminBootstrapper.IsOwner(_configuration, user) };
 
     [HttpPut("{id:int}/role")]
     public Task<IActionResult> ChangeRole(int id, [FromBody] ChangeRoleDto dto) =>
@@ -58,6 +64,9 @@ public class UsersController : ControllerBase
         if (user == null)
             return NotFound(new { error = "Kullanıcı bulunamadı." });
 
+        if (dto.Role != UserRoles.Admin && user.Role == UserRoles.Admin && AdminBootstrapper.IsOwner(_configuration, user))
+            return StatusCode(StatusCodes.Status403Forbidden, new { error = "Ana yönetici hesabının rolü değiştirilemez." });
+
         if (user.Role != dto.Role)
         {
             _dbContext.AuditEntries.Add(AuditEntry.By(User.GetActor(), AuditActions.RoleChanged,
@@ -68,6 +77,6 @@ public class UsersController : ControllerBase
         _logger.LogInformation("Role changed: UserId={UserId}, Role={Role}, ChangedBy={AdminId}",
             user.Id, user.Role, callerId);
 
-        return Ok(UserDto.From(user));
+        return Ok(ToDto(user));
     }
 }

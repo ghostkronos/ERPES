@@ -14,7 +14,54 @@ public record DisruptionCoverage(int Total, int Covered)
 /// <summary>Every KPI is derived from stored records; nothing is incremented or hard-coded.</summary>
 public static class KpiCalculator
 {
-    private static bool IsExecuted(string status) => status is "InTransit" or "Delivered" or "Completed";
+    private static bool IsExecuted(string status) => status is "InTransit" or "OnSite" or "Delivered" or "Completed";
+
+    /// <summary>What one order counts as saved: nothing unless it was carried out.</summary>
+    public static decimal Saved(string status, decimal preventedPenalty) => IsExecuted(status) ? preventedPenalty : 0;
+
+    /// <summary>What was saved against one alert; null when no order of it can count.</summary>
+    public static decimal? AlertSaved(
+        ExternalTelemetryAlert alert,
+        IReadOnlyDictionary<int, MaterialTransferOrder> materials,
+        IReadOnlyDictionary<int, decimal> staffSavings)
+    {
+        if (alert.AssociatedMaterialTransferOrderId is int materialId)
+            return materials.TryGetValue(materialId, out var order) && IsExecuted(order.Status)
+                ? order.PreventedPenaltyAmount
+                : null;
+
+        return staffSavings.TryGetValue(alert.Id, out var saved) ? saved : null;
+    }
+
+    /// <summary>
+    /// Savings per staff-shortage alert. Orders proposed together answer the same shortage, and every order
+    /// counts for one alert only: the one whose first order was created closest to it (then the lower id).
+    /// Pass every alert of the plants concerned, not just the ones being shown.
+    /// </summary>
+    public static Dictionary<int, decimal> StaffSavings(
+        IEnumerable<ExternalTelemetryAlert> alerts,
+        IReadOnlyCollection<WorkerTransferOrder> workers)
+    {
+        var ordersById = workers.ToDictionary(o => o.Id);
+        var firstOrders = alerts
+            .Where(a => a.AssociatedWorkerTransferOrderId is int id && ordersById.ContainsKey(id))
+            .Select(a => (AlertId: a.Id, Order: ordersById[a.AssociatedWorkerTransferOrderId!.Value]))
+            .ToList();
+        var savings = firstOrders.ToDictionary(f => f.AlertId, _ => 0m);
+        var byPlant = firstOrders.ToLookup(f => f.Order.ToPlantId);
+
+        foreach (var order in workers)
+        {
+            var owner = byPlant[order.ToPlantId]
+                .Select(f => (f.AlertId, Gap: (order.CreatedAt - f.Order.CreatedAt).Duration()))
+                .Where(f => f.Gap < TimeSpan.FromSeconds(5))
+                .OrderBy(f => f.Gap).ThenBy(f => f.AlertId)
+                .Select(f => (int?)f.AlertId)
+                .FirstOrDefault();
+            if (owner is int alertId) savings[alertId] += Saved(order.Status, order.PreventedPenaltyAmount);
+        }
+        return savings;
+    }
 
     /// <summary>
     /// Saves pending changes and the KPIs derived from them in one transaction, so readers never
@@ -62,7 +109,7 @@ public static class KpiCalculator
             + executedWorkers.Sum(o => o.PreventedPenaltyAmount);
         kpi.TotalEmergencyLogisticsCostEur = executedMaterials.Sum(o => o.EstimatedCost)
             + executedWorkers.Sum(o => o.EstimatedCost);
-        kpi.MobileWorkersDeployed = workers.Count(o => o.Status == "InTransit");
+        kpi.MobileWorkersDeployed = workers.Count(o => o.Status is "InTransit" or "OnSite");
         var alerts = await db.ExternalTelemetryAlerts
             .Where(a => !a.IsResolved ||
                 a.AssociatedMaterialTransferOrderId != null || a.AssociatedWorkerTransferOrderId != null)
@@ -85,25 +132,12 @@ public static class KpiCalculator
             .Where(a => a.AssociatedMaterialTransferOrderId != null || a.AssociatedWorkerTransferOrderId != null)
             .ToList();
         var materials = materialOrders.ToDictionary(o => o.Id);
+        var staffSavings = StaffSavings(disruptions, workers);
 
-        bool IsCovered(ExternalTelemetryAlert alert)
-        {
-            if (!alert.IsResolved) return false;
-            // Covered in full: what was carried out saves the whole amount at risk. A partial shipment,
-            // a rejected or cancelled proposal or a shorter assignment all fall short.
-            if (alert.AssociatedMaterialTransferOrderId is int materialId)
-                return materials.TryGetValue(materialId, out var order) && IsExecuted(order.Status) &&
-                    order.PreventedPenaltyAmount >= alert.RiskPenaltyAmount;
-
-            var first = workers.FirstOrDefault(o => o.Id == alert.AssociatedWorkerTransferOrderId);
-            if (first == null) return false;
-            // Orders proposed together answer the same shortage; their savings add up.
-            var saved = workers
-                .Where(o => o.ToPlantId == first.ToPlantId && IsExecuted(o.Status) &&
-                    (o.CreatedAt - first.CreatedAt).Duration() < TimeSpan.FromSeconds(5))
-                .Sum(o => o.PreventedPenaltyAmount);
-            return saved >= alert.RiskPenaltyAmount;
-        }
+        // Covered in full: what was carried out saves the whole amount at risk. A partial shipment,
+        // a rejected or cancelled proposal or a shorter assignment all fall short.
+        bool IsCovered(ExternalTelemetryAlert alert) =>
+            alert.IsResolved && AlertSaved(alert, materials, staffSavings) >= alert.RiskPenaltyAmount;
 
         return new DisruptionCoverage(disruptions.Count, disruptions.Count(IsCovered));
     }

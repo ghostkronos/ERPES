@@ -3,14 +3,56 @@ namespace ERPES.ControlTower.Core.DTOs;
 public class LogisticsRadarDto
 {
     public DateTime Timestamp { get; set; } = DateTime.UtcNow;
+    public ClockDto? Clock { get; set; }
     public string FlightDataSource { get; set; } = "Hava Kargo Gözetim Radarı";
     public string MarineDataSource { get; set; } = "Deniz Lojistik Gözetim Radarı";
     public List<AircraftPositionDto> Aircraft { get; set; } = new();
     public List<VesselPositionDto> Vessels { get; set; } = new();
     public List<LandVehiclePositionDto> LandVehicles { get; set; } = new();
+    /// <summary>Holds that have not ended yet.</summary>
+    public List<RadarEventDto> Events { get; set; } = new();
+    /// <summary>Real cargo vessels from AIS, for display only; never part of Vessels.</summary>
+    public List<LiveVesselDto> LiveVessels { get; set; } = new();
+    public string LiveVesselStatus { get; set; } = string.Empty;
 }
 
-public class AircraftPositionDto
+public class LiveVesselDto
+{
+    public string Mmsi { get; set; } = string.Empty;
+    public string VesselName { get; set; } = string.Empty;
+    public string Flag { get; set; } = string.Empty;
+    public double Latitude { get; set; }
+    public double Longitude { get; set; }
+    public double SpeedKnots { get; set; }
+    public double Course { get; set; }
+    public string Destination { get; set; } = string.Empty;
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.Never)]
+    public double? LengthMeters { get; set; }
+    public DateTime SeenAt { get; set; }
+}
+
+public record RadarEventDto(int AlertId, string LocationCode, string LocationName, double Latitude, double Longitude,
+    string EventType, string Title, string Severity, DateTime HoldFrom, DateTime HoldUntil, List<string> AffectedUnitCodes);
+
+/// <summary>
+/// A unit on a known route. The client moves it between the two demo-clock times; without times it stands still.
+/// </summary>
+public abstract class RoutedUnitDto
+{
+    /// <summary>Latitude/longitude pairs; null for live traffic.</summary>
+    public double[][]? Path { get; set; }
+    public DateTime? DepartedAt { get; set; }
+    public DateTime? ArrivesAt { get; set; }
+
+    /// <summary>Where on the path (share of its length) the unit stands between HeldFrom and HeldUntil.</summary>
+    public double? HoldShare { get; set; }
+    public DateTime? HeldFrom { get; set; }
+    public DateTime? HeldUntil { get; set; }
+    /// <summary>Held now, or going to be on this trip.</summary>
+    public bool IsAffected { get; set; }
+}
+
+public class AircraftPositionDto : RoutedUnitDto
 {
     public string Icao24 { get; set; } = string.Empty;
     public string Callsign { get; set; } = string.Empty;
@@ -24,8 +66,8 @@ public class AircraftPositionDto
     public string Route { get; set; } = "Avrupa - Marmara Koridoru";
     public string OriginAirport { get; set; } = "Frankfurt (FRA)";
     public string DestinationAirport { get; set; } = "Sabiha Gökçen (SAW)";
-    public string TargetPlantCode { get; set; } = "PLANT-A";
-    public string TargetPlantName { get; set; } = "Tesis A — Kocaeli Otomotiv Montaj";
+    public string TargetPlantCode { get; set; } = string.Empty;
+    public string TargetPlantName { get; set; } = string.Empty;
     public string PilotOrOperator { get; set; } = "Kargo Uçuş Ekibi";
     public string Eta { get; set; } = "Zamanında (1s 45dk)";
     public string Status { get; set; } = "OnTime";
@@ -40,7 +82,7 @@ public class AircraftPositionDto
     public string Registration { get; set; } = string.Empty;
 }
 
-public class VesselPositionDto
+public class VesselPositionDto : RoutedUnitDto
 {
     public string Mmsi { get; set; } = string.Empty;
     public string VesselName { get; set; } = string.Empty;
@@ -51,8 +93,8 @@ public class VesselPositionDto
     public double Course { get; set; }
     public string OriginPort { get; set; } = string.Empty;
     public string DestinationPort { get; set; } = string.Empty;
-    public string TargetPlantCode { get; set; } = "PLANT-A";
-    public string TargetPlantName { get; set; } = "Tesis A — Kocaeli Otomotiv Montaj";
+    public string TargetPlantCode { get; set; } = string.Empty;
+    public string TargetPlantName { get; set; } = string.Empty;
     public string CaptainOrAgency { get; set; } = "Deniz Acentesi";
     public string CargoManifest { get; set; } = string.Empty;
     public string Eta { get; set; } = string.Empty;
@@ -60,7 +102,7 @@ public class VesselPositionDto
     public int DelayHours { get; set; } = 0;
 }
 
-public class LandVehiclePositionDto
+public class LandVehiclePositionDto : RoutedUnitDto
 {
     public string VehicleCode { get; set; } = string.Empty;
     public string PlateNumber { get; set; } = string.Empty;
@@ -69,8 +111,10 @@ public class LandVehiclePositionDto
     public string DriverPhone { get; set; } = string.Empty;
     public string OriginLocation { get; set; } = string.Empty;
     public string DestinationLocation { get; set; } = string.Empty;
-    public string TargetPlantCode { get; set; } = "PLANT-A";
-    public string SourcePlantCode { get; set; } = "PLANT-B";
+    public string TargetPlantCode { get; set; } = string.Empty;
+    public string SourcePlantCode { get; set; } = string.Empty;
+    /// <summary>Simulated traffic note for an order vehicle; null for the fixed fleet.</summary>
+    public string? Traffic { get; set; }
     public string CargoDescription { get; set; } = string.Empty;
     public string QuantityText { get; set; } = string.Empty;
     public double Latitude { get; set; }

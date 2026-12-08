@@ -35,6 +35,27 @@ function renderHeadline(state, pending) {
     document.getElementById('hero-action-label').textContent = pending > 0 ? 'Öneriyi incele' : 'Durumu incele';
 }
 
+// The workload gap as one span from the least to the most loaded plant.
+function renderWorkloadRange(plants) {
+    const byLoad = [...plants].sort((a, b) => a.activeCapacityPercent - b.activeCapacityPercent);
+    const range = document.getElementById('kpi-variance-range');
+    const label = document.getElementById('kpi-variance-breakdown');
+    if (byLoad.length === 0) return;
+
+    const low = byLoad[0];
+    const high = byLoad[byLoad.length - 1];
+    // The track runs from 0 to the line limit, or further when a plant is above it.
+    const scale = Math.max(MAX_LINE_LOAD_PERCENT, Number(high.activeCapacityPercent));
+    const at = plant => `${Number(plant.activeCapacityPercent) / scale * 100}%`;
+    range.style.setProperty('--from', at(low));
+    range.style.setProperty('--to', at(high));
+    range.style.setProperty('--c', high.activeCapacityPercent > MAX_LINE_LOAD_PERCENT ? 'var(--bad)' : 'var(--accent)');
+
+    const name = plant => `${(plant.city || plant.name).split(' ')[0]} %${Number(plant.activeCapacityPercent).toFixed(0)}`;
+    label.textContent = `${name(low)} → ${name(high)}`;
+    label.title = byLoad.map(name).join(' · ');
+}
+
 // Small visuals under the indicators, each drawn from the same data as its number.
 function renderKpiMeters(state) {
     const kpis = state.kpis || {};
@@ -53,11 +74,7 @@ function renderKpiMeters(state) {
     set('kpi-tts-bar', days / (CRITICAL_STOCK_DAYS * 3) * 100, short ? 'var(--warn)' : 'var(--ok)');
     document.getElementById('kpi-tts').style.color = short ? 'var(--warn)' : '';
 
-    document.getElementById('kpi-variance-bars').innerHTML = (state.plants || []).map(p => {
-        const load = Number(p.activeCapacityPercent);
-        const colour = load > MAX_LINE_LOAD_PERCENT ? 'var(--bad)' : 'var(--accent)';
-        return `<span title="${escapeHtml(p.city)} %${load.toFixed(1)}"><i style="--w:${Math.min(100, load)}%;--c:${colour}"></i></span>`;
-    }).join('');
+    renderWorkloadRange(state.plants || []);
 
     const saved = Number(kpis.totalAvoidedPenaltyEur ?? 0);
     const cost = Number(kpis.totalEmergencyLogisticsCostEur ?? 0);
@@ -103,7 +120,7 @@ let cargoListHtml = '';
 
 function renderCargoFlights(radar) {
     const list = document.getElementById('overview-flights');
-    const flights = (radar.aircraft || []).filter(a => !a.isCompanyFleet).slice(0, 5);
+    const flights = (radar.aircraft || []).filter(a => !a.isCompanyFleet).slice(0, 20);
     const html = flights.length === 0
         ? `<div class="px-5 pb-5 text-[13px] muted">${escapeHtml(radar.flightDataSource || 'Şu an kargo uçuşu görünmüyor.')}</div>`
         : flights.map(a => {

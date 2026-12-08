@@ -157,6 +157,44 @@ BEGIN
     END IF;
 END $$;
 
+-- 9b. DEMO SAATİ VE YOLCULUK ZAMANLARI
+CREATE TABLE IF NOT EXISTS "SimulationStates" (
+    "Id" SERIAL PRIMARY KEY,
+    "AnchorRealUtc" TIMESTAMPTZ NOT NULL,
+    "AnchorSimUtc" TIMESTAMPTZ NOT NULL,
+    "Speed" INTEGER NOT NULL
+);
+ALTER TABLE "MaterialTransferOrders" ADD COLUMN IF NOT EXISTS "DepartedAt" TIMESTAMPTZ NULL;
+ALTER TABLE "MaterialTransferOrders" ADD COLUMN IF NOT EXISTS "ArrivesAt" TIMESTAMPTZ NULL;
+ALTER TABLE "WorkerTransferOrders" ADD COLUMN IF NOT EXISTS "DepartedAt" TIMESTAMPTZ NULL;
+ALTER TABLE "WorkerTransferOrders" ADD COLUMN IF NOT EXISTS "ArrivesAt" TIMESTAMPTZ NULL;
+-- Eski kodla onaylanan sevkiyatların stoku onay anında eklenmişti.
+UPDATE "MaterialTransferOrders" SET "Status" = 'Delivered' WHERE "Status" = 'InTransit' AND "ArrivesAt" IS NULL;
+
+-- 9c. KONUMA BAĞLI BEKLEMELER VE OTOMATİK OLAYLAR
+ALTER TABLE "ExternalTelemetryAlerts" ADD COLUMN IF NOT EXISTS "LocationCode" VARCHAR(40) NULL;
+ALTER TABLE "ExternalTelemetryAlerts" ADD COLUMN IF NOT EXISTS "HoldFrom" TIMESTAMPTZ NULL;
+ALTER TABLE "ExternalTelemetryAlerts" ADD COLUMN IF NOT EXISTS "HoldUntil" TIMESTAMPTZ NULL;
+ALTER TABLE "SimulationStates" ADD COLUMN IF NOT EXISTS "AutoEvents" BOOLEAN NOT NULL DEFAULT FALSE;
+
+-- 9d. PERSONEL VARIŞI VE DİNLENME SÜRESİ
+-- Yalnızca sütun yokken çalışır: eski kod personeli görevlendirme anında hedef tesise saymıştı.
+-- Betik yeniden çalıştırıldığında yoldaki emirler değiştirilmez.
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public'
+            AND table_name = 'Workers' AND column_name = 'RestUntil') THEN
+        ALTER TABLE "Workers" ADD COLUMN "RestUntil" TIMESTAMPTZ NULL;
+        UPDATE "WorkerTransferOrders" SET "Status" = 'OnSite' WHERE "Status" = 'InTransit';
+        UPDATE "Workers" SET "Status" = 'OnAssignment' WHERE "Status" = 'InTransit';
+    END IF;
+END $$;
+
+-- Önceki sürümün varış zamanı olmadan açtığı emirler de zaten hedef tesise sayılmıştır (tekrar çalıştırılabilir).
+UPDATE "Workers" SET "Status" = 'OnAssignment' WHERE "Status" = 'InTransit' AND "Id" IN (
+    SELECT "WorkerId" FROM "WorkerTransferOrders" WHERE "Status" = 'InTransit' AND "ArrivesAt" IS NULL);
+UPDATE "WorkerTransferOrders" SET "Status" = 'OnSite' WHERE "Status" = 'InTransit' AND "ArrivesAt" IS NULL;
+
 -- 10. HERKESE AÇIK API ERİŞİMİNİ KAPAT
 -- Uygulama tablo sahibi (postgres) olarak bağlanır; anon ve authenticated rollerinin
 -- hiçbir tabloya erişmesi gerekmez. Sonradan açılan tablolar da otomatik açılmaz.
@@ -166,7 +204,7 @@ DECLARE
 BEGIN
     FOREACH api_role IN ARRAY ARRAY['anon', 'authenticated'] LOOP
         IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = api_role) THEN
-            EXECUTE format('REVOKE ALL ON TABLE public."Plants", public."InventoryItems", public."Workers", public."WorkerTransferOrders", public."MaterialTransferOrders", public."ExternalTelemetryAlerts", public."OperationalKpis", public."AppUsers", public."AuditEntries" FROM %I', api_role);
+            EXECUTE format('REVOKE ALL ON TABLE public."Plants", public."InventoryItems", public."Workers", public."WorkerTransferOrders", public."MaterialTransferOrders", public."ExternalTelemetryAlerts", public."OperationalKpis", public."AppUsers", public."AuditEntries", public."SimulationStates" FROM %I', api_role);
             EXECUTE format('REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM %I', api_role);
             EXECUTE format('ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM %I', api_role);
             EXECUTE format('ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON SEQUENCES FROM %I', api_role);

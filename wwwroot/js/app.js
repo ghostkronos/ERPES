@@ -7,10 +7,11 @@ let vesselLayerGroup;
 let aircraftLayerGroup;
 let trafficLayerGroup;
 let showAirTraffic = true; // live cargo flights outside the company fleet
+let liveVesselLayerGroup;
+let showLiveVessels = true; // live AIS ships outside the company fleet
 let routeLayerGroup;
 
 let plantMarkers = {};
-let activeTruckTimers = [];
 
 let currentState = null;
 let currentRadar = null;
@@ -23,11 +24,7 @@ const CRITICAL_STOCK_DAYS = 3.0;
 const MAX_LINE_LOAD_PERCENT = 100;
 
 // Per-plant active tab state: 'vehicles' | 'workers' | 'stock'
-let plantSubTabs = {
-    'PLANT-A': 'vehicles',
-    'PLANT-B': 'vehicles',
-    'PLANT-C': 'vehicles'
-};
+let plantSubTabs = {};
 
 // ==========================================
 // 5. EKRAN GÜNCELLEME (KPI, KARAR MERKEZİ, FABRİKA KARTLARI)
@@ -74,13 +71,6 @@ function updateUI(state) {
     document.getElementById('plant-count').textContent = plantCount;
     document.getElementById('kpi-variance-count').textContent = `${plantCount} Tesis`;
 
-    // Update dynamic plant load breakdown
-    const varBreakEl = document.getElementById('kpi-variance-breakdown');
-    if (Array.isArray(state.plants) && state.plants.length > 0) {
-        varBreakEl.textContent = state.plants
-            .map(p => `${(p.city || p.name).split(' ')[0]} %${Number(p.activeCapacityPercent).toFixed(0)}`)
-            .join(' · ');
-    }
     renderKpiMeters(state);
 
     const crisisEl = document.getElementById('crisis-counter');
@@ -96,7 +86,6 @@ function updateUI(state) {
         setTimeout(() => map.invalidateSize(), 50);
     }
     renderPlantMarkers(state.plants || []);
-    renderActiveRoutes(state.materialTransfers || [], state.workerTransfers || []);
 
     // 3. Fabrika Bazlı Kaynak, Taşıma Filosu ve İşçi Listesi Kartları
     renderPlantCards(state.plants || []);
@@ -108,11 +97,13 @@ function updateUI(state) {
     renderActiveOperationsSummary(state.materialTransfers || [], state.workerTransfers || []);
 
     refreshAuditLog();
+    refreshReports();
 
     // 6. Genel bakış ve personel sayfası
     renderOverview(state);
     populateMatcherOptions();
     renderWorkerDirectory();
+    refreshSkillMatrix();
 }
 
 // ==========================================
@@ -156,8 +147,14 @@ async function fetchRadar() {
             const companyFlights = (radar.aircraft || []).filter(a => a.isCompanyFleet);
             if (flightCountEl) flightCountEl.innerText = companyFlights.length;
             document.getElementById('live-traffic-count').innerText = (radar.aircraft || []).length - companyFlights.length;
-            document.getElementById('flight-source').textContent = radar.flightDataSource || '';
+            // The link next to this text already names adsb.fi.
+            document.getElementById('flight-source').textContent =
+                (radar.flightDataSource || '').replace(/ \(kaynak: adsb\.fi\)|: adsb\.fi$/, '');
             if (vesselCountEl) vesselCountEl.innerText = (radar.vessels || []).length;
+            document.getElementById('live-ship-count').innerText = (radar.liveVessels || []).length;
+            // The credit link beside it already names the service.
+            document.getElementById('vessel-source').textContent = (radar.liveVesselStatus || 'Canlı gemi verisi yok')
+                .replace(/ \(kaynak: Open Waters AIS\)|: Open Waters AIS$/, '');
             if (sourceBadgeEl) {
                 const totalVehicles = (radar.landVehicles || []).length + companyFlights.length + (radar.vessels || []).length;
                 sourceBadgeEl.innerText = `Şirket filosu: ${totalVehicles} araç`;
@@ -205,6 +202,16 @@ function setupLiveStream() {
         if (!payload?.message) return;
         playAlertTone('success');
         showToast('Karar onaylandı', cleanTitle(payload.message), 'success');
+    });
+
+    connection.on('ReceiveDelivery', (payload) => {
+        if (!payload?.message) return;
+        showToast('Teslimat', payload.message, 'success');
+    });
+
+    connection.on('ReceiveClockUpdate', (clock) => {
+        syncDemoClock(clock);
+        fetchRadar();
     });
 
     connection.on('ReceiveActionRejected', (payload) => {

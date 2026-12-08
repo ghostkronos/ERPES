@@ -1,9 +1,12 @@
+using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
 
 namespace ERPES.ControlTower.Core.DTOs;
 
 public class TelemetryDto
 {
+    public const int MaxHoldHours = 240;
+
     [JsonPropertyName("sourceType")]
     public string SourceType { get; set; } = string.Empty;
 
@@ -21,6 +24,14 @@ public class TelemetryDto
 
     [JsonPropertyName("delayHours")]
     public int DelayHours { get; set; }
+
+    /// <summary>A place from the fleet catalog; units reaching it wait.</summary>
+    [JsonPropertyName("locationCode")]
+    public string? LocationCode { get; set; }
+
+    [JsonPropertyName("holdHours")]
+    [Range(1, MaxHoldHours, ErrorMessage = "Bekleme süresi 1-240 saat olmalıdır.")]
+    public int? HoldHours { get; set; }
 
     [JsonPropertyName("value")]
     public double? Value { get; set; }

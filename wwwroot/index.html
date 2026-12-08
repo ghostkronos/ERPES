@@ -6,10 +6,10 @@
     <title>ERPES Operasyon Kulesi</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23ffffff'/%3E%3Cpath d='M3 16C7 10 11 8 16 8s9 2 13 8c-4 6-8 8-13 8S7 22 3 16Z' fill='none' stroke='%2314151a' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='4.5' fill='%233550d8'/%3E%3Ccircle cx='16' cy='16' r='2' fill='%2314151a'/%3E%3C/svg%3E">
     <script src="https://cdn.tailwindcss.com"></script>
-    <script src="/js/theme.js?v=21"></script>
+    <script src="/js/theme.js?v=33"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-    <link rel="stylesheet" href="/css/style.css?v=21">
+    <link rel="stylesheet" href="/css/style.css?v=33">
 </head>
 <body class="min-h-screen antialiased">
     <canvas id="aura" aria-hidden="true"></canvas>
@@ -31,6 +31,7 @@
                 <a href="#/tesisler" data-nav="tesisler" class="nav-link">Tesisler</a>
                 <a href="#/personel" data-nav="personel" data-needs="operator" class="nav-link">Personel</a>
                 <a href="#/kayitlar" data-nav="kayitlar" class="nav-link">Kayıtlar</a>
+                <a href="#/raporlar" data-nav="raporlar" class="nav-link">Raporlar</a>
                 <a href="#/simulasyon" data-nav="simulasyon" data-needs="admin" class="nav-link">Simülasyon</a>
                 <a href="#/kullanicilar" data-nav="kullanicilar" data-needs="admin" class="nav-link">Kullanıcılar</a>
                 <span id="nav-indicator" aria-hidden="true"></span>
@@ -111,7 +112,7 @@
                     <div class="kpi rise" style="--d:4">
                         <div class="eyebrow">Tesis iş yükü farkı</div>
                         <div id="kpi-variance" class="kpi-value">—</div>
-                        <div id="kpi-variance-bars" class="meter bars"></div>
+                        <div id="kpi-variance-range" class="range" aria-hidden="true"><i></i><b class="low"></b><b class="high"></b></div>
                         <div class="kpi-foot"><span id="kpi-variance-breakdown" class="truncate">—</span><span id="kpi-variance-count" class="whitespace-nowrap">— Tesis</span></div>
                     </div>
                     <div class="kpi rise" style="--d:5">
@@ -146,7 +147,8 @@
 
             <!-- ============ CANLI HARİTA ============ -->
             <section data-page="harita" class="hidden">
-                <div data-map-slot>
+                <div class="map-page">
+                <div class="min-w-0" data-map-slot>
                     <!-- One map instance; the router moves it between the overview and the map page. -->
                     <div id="map-shell" class="surface-card">
                         <div class="card-head">
@@ -165,28 +167,82 @@
                                 </div>
                                 <button id="traffic-toggle" type="button" aria-pressed="true" onclick="toggleAirTraffic()" class="chip"
                                         title="Canlı kargo uçuşlarını göster veya gizle">Canlı kargo <em id="live-traffic-count">0</em></button>
+                                <button id="ship-toggle" type="button" aria-pressed="true" onclick="toggleLiveVessels()" class="chip"
+                                        title="Canlı gemileri göster veya gizle">Canlı gemi <em id="live-ship-count">0</em></button>
+                                <button id="affected-toggle" type="button" aria-pressed="false" onclick="toggleOnlyAffected()" class="chip"
+                                        title="Yalnız olaydan etkilenen araçları göster">Yalnız etkilenen <em id="live-affected-count">0</em></button>
                             </div>
                         </div>
 
                         <div class="map-box">
                             <div id="map" class="w-full"></div>
+                            <div class="demo">
+                                <button id="demo-toggle" type="button" class="demo-toggle" aria-expanded="false" aria-controls="demo-panel" onclick="toggleDemoPanel()">
+                                    <strong>Demo</strong> <span id="demo-time">—</span> <em id="demo-speed"></em>
+                                </button>
+                                <div id="demo-panel" class="demo-panel hidden">
+                                    <div data-needs="admin">
+                                        <div class="demo-row" role="group" aria-label="Zaman hızı">
+                                            <button type="button" data-speed="0" onclick="changeDemoClock({ speed: 0 })">Dur</button>
+                                            <button type="button" data-speed="1" onclick="changeDemoClock({ speed: 1 })">1×</button>
+                                            <button type="button" data-speed="10" onclick="changeDemoClock({ speed: 10 })">10×</button>
+                                            <button type="button" data-speed="30" onclick="changeDemoClock({ speed: 30 })">30×</button>
+                                            <button type="button" data-speed="120" onclick="changeDemoClock({ speed: 120 })">120×</button>
+                                            <button type="button" data-speed="600" onclick="changeDemoClock({ speed: 600 })">600×</button>
+                                        </div>
+                                        <div class="demo-row" role="group" aria-label="İleri sar">
+                                            <button type="button" onclick="changeDemoClock({ advanceMinutes: 60 })">+1 saat</button>
+                                            <button type="button" onclick="changeDemoClock({ advanceMinutes: 360 })">+6 saat</button>
+                                            <button type="button" onclick="changeDemoClock({ advanceMinutes: 1440 })">+1 gün</button>
+                                        </div>
+                                        <div class="demo-row">
+                                            <input id="demo-jump" type="datetime-local" class="form-control" aria-label="Gidilecek ileri tarih">
+                                            <button type="button" onclick="jumpDemoClock()">Git</button>
+                                        </div>
+                                        <div class="demo-row">
+                                            <button type="button" onclick="changeDemoClock({ resetToNow: true })">Bugüne dön</button>
+                                        </div>
+                                    </div>
+                                    <p>Demo saati herkes için ortaktır; yalnızca yönetici değiştirebilir.</p>
+                                </div>
+                            </div>
                             <div class="base-switch" role="group" aria-label="Harita görünümü">
                                 <button type="button" data-base="plain" aria-pressed="true" onclick="setMapBase('plain')">Sade</button>
                                 <button type="button" data-base="road" aria-pressed="false" onclick="setMapBase('road')">Karayolu</button>
                             </div>
+                            <div class="base-switch scope-switch" role="group" aria-label="Harita kapsamı">
+                                <button type="button" onclick="focusNetwork()">Türkiye</button>
+                                <button type="button" onclick="showWholeFleet()">Dünya</button>
+                            </div>
                         </div>
 
                         <div class="legend">
-                            <span style="--c:var(--accent)"><i class="square"></i>Fabrika</span>
-                            <span style="--c:var(--ok)"><i></i>Kara filosu</span>
-                            <span style="--c:var(--sea)"><i></i>Şirket gemisi</span>
-                            <span style="--c:var(--air)"><i></i>Şirket kargo uçağı</span>
-                            <span style="--c:var(--ink)"><i></i>Canlı kargo uçuşu</span>
+                            <span style="--c:var(--accent)"><i data-map-icon="plant"></i>Fabrika</span>
+                            <span style="--c:var(--ok)"><i data-map-icon="truck"></i>Kara filosu</span>
+                            <span style="--c:var(--sea)"><i data-map-icon="ship"></i>Şirket gemisi</span>
+                            <span style="--c:var(--ink)"><i data-map-icon="liveShip"></i>Canlı gemi</span>
+                            <span style="--c:var(--air)"><i data-map-icon="plane"></i>Şirket kargo uçağı</span>
+                            <span style="--c:var(--ink)"><i data-map-icon="plane"></i>Canlı kargo uçuşu</span>
+                            <span style="--c:var(--bad)"><i data-map-icon="event"></i>Olay noktası</span>
                             <span class="hint">Ayrıntı için simgelere tıklayın · Yakınlaştırma: Ctrl + kaydırma</span>
                             <span class="source"><span id="flight-source">Canlı uçuş verisi alınıyor</span> ·
-                                <a href="https://adsb.fi" target="_blank" rel="noopener noreferrer">adsb.fi</a></span>
+                                <a href="https://adsb.fi" target="_blank" rel="noopener noreferrer">adsb.fi</a> ·
+                                <span id="vessel-source">Canlı gemi verisi alınıyor</span> ·
+                                <a href="https://openwaters.io/ais/" target="_blank" rel="noopener noreferrer">Open Waters AIS</a>
+                                (gönüllü istasyon verisi, ODbL)</span>
                         </div>
                     </div>
+                </div>
+                <aside class="surface-card min-w-0" aria-labelledby="event-list-title">
+                    <div class="card-head">
+                        <div>
+                            <h2 id="event-list-title" class="card-title">Olaylar</h2>
+                            <p class="card-sub">Süreler demo saatine göredir</p>
+                        </div>
+                        <span id="event-count" class="text-xs font-mono muted">0</span>
+                    </div>
+                    <div id="event-list" class="event-list"><div class="skeleton" aria-hidden="true"></div></div>
+                </aside>
                 </div>
             </section>
 
@@ -292,6 +348,14 @@
                         <div id="worker-directory" class="space-y-1.5 max-h-[65vh] overflow-y-auto pr-1"><div class="skeleton" aria-hidden="true"></div><div class="skeleton" aria-hidden="true"></div><div class="skeleton" aria-hidden="true"></div><div class="skeleton" aria-hidden="true"></div></div>
                     </div>
                 </div>
+
+                <div class="surface-card p-5 mt-5 rise" style="--d:2">
+                    <div class="pb-3 mb-3 border-b border-white/[0.08]">
+                        <h2 class="font-semibold text-sm text-white">Yetkinlik açığı</h2>
+                        <p class="text-xs text-zinc-400 mt-0.5">Tesis ve uzmanlığa göre mevcut / temel kadro</p>
+                    </div>
+                    <div id="skill-matrix"><div class="skeleton" aria-hidden="true"></div></div>
+                </div>
             </section>
 
             <!-- ============ KAYITLAR ============ -->
@@ -317,7 +381,8 @@
                         <select id="ledger-status" aria-label="Kayıt durumu" class="form-control">
                             <option value="all">Tüm durumlar</option>
                             <option value="Proposed">Onay bekliyor</option>
-                            <option value="InTransit">Yolda / görevde</option>
+                            <option value="InTransit">Yolda</option>
+                            <option value="OnSite">Görevde</option>
                             <option value="Completed">Tamamlandı</option>
                             <option value="Rejected">Reddedildi</option>
                         </select>
@@ -333,6 +398,80 @@
                         <p class="text-xs text-zinc-400 mt-0.5">Kim, neyi, ne zaman yaptı. Sistem sıfırlansa da korunur; son 100 işlem.</p>
                     </div>
                     <div id="audit-list" class="space-y-2"><div class="skeleton" aria-hidden="true"></div></div>
+                </div>
+            </section>
+
+            <!-- ============ RAPORLAR ============ -->
+            <section data-page="raporlar" class="hidden">
+                <div class="page-head rise" style="--d:0">
+                    <div>
+                        <div class="eyebrow">Raporlar</div>
+                        <h2 class="page-title">Süzün, dışa aktarın, yazdırın</h2>
+                        <p class="page-lead">Aksamalar, sevkiyatlar ve görevlendirmeler. Tarih ve tesis filtresi tabloya ve günlük grafiklere uygulanır.</p>
+                    </div>
+                </div>
+
+                <form id="report-filters" class="surface-card p-5 grid grid-cols-1 sm:grid-cols-3 gap-3 text-[13px] rise" style="--d:1">
+                    <div>
+                        <label for="report-from" class="auth-label">Başlangıç tarihi</label>
+                        <input id="report-from" type="date" class="form-control">
+                    </div>
+                    <div>
+                        <label for="report-to" class="auth-label">Bitiş tarihi</label>
+                        <input id="report-to" type="date" class="form-control">
+                    </div>
+                    <div>
+                        <label for="report-plant" class="auth-label">Tesis</label>
+                        <select id="report-plant" class="form-control"><option value="">Tüm tesisler</option></select>
+                    </div>
+                </form>
+
+                <div class="chart-grid mt-5 rise" style="--d:2">
+                    <div class="surface-card p-5 chart-block chart-wide">
+                        <h3 class="card-title">Tesis iş yükü</h3>
+                        <p class="card-sub">Güncel doluluk oranı; tarih ve tesis filtresinden bağımsızdır</p>
+                        <p class="chart-empty text-[13px] muted py-6 text-center"></p>
+                        <div class="chart-frame hidden"><canvas id="chart-workload" role="img" aria-label="Tesis iş yükü"></canvas></div>
+                        <details class="hidden mt-2 text-xs"><summary class="muted cursor-pointer">Grafik verisi</summary><div class="table-scroll"></div></details>
+                    </div>
+                    <div class="surface-card p-5 chart-block">
+                        <h3 class="card-title">Günlük aksama sayısı</h3>
+                        <p class="card-sub">Seçili filtredeki kayıtlar; gün sınırı UTC</p>
+                        <p class="chart-empty text-[13px] muted py-6 text-center"></p>
+                        <div class="chart-frame hidden"><canvas id="chart-disruptions" role="img" aria-label="Günlük aksama sayısı"></canvas></div>
+                        <details class="hidden mt-2 text-xs"><summary class="muted cursor-pointer">Grafik verisi</summary><div class="table-scroll"></div></details>
+                    </div>
+                    <div class="surface-card p-5 chart-block">
+                        <h3 class="card-title">Günlük önlenen ceza</h3>
+                        <p class="card-sub">Aksamanın kaydedildiği güne göre</p>
+                        <p class="chart-empty text-[13px] muted py-6 text-center"></p>
+                        <div class="chart-frame hidden"><canvas id="chart-savings" role="img" aria-label="Günlük önlenen ceza"></canvas></div>
+                        <details class="hidden mt-2 text-xs"><summary class="muted cursor-pointer">Grafik verisi</summary><div class="table-scroll"></div></details>
+                    </div>
+                </div>
+
+                <div class="surface-card report-card p-5 mt-5 rise" style="--d:3">
+                    <div class="report-tools flex flex-wrap items-center justify-between gap-3 mb-3">
+                        <div class="seg even" role="group" aria-label="Rapor türü" style="--n:3;--i:0">
+                            <span class="seg-pill" aria-hidden="true"></span>
+                            <button type="button" data-report-tab="disruptions" aria-pressed="true" onclick="setReportTab('disruptions')">Aksamalar</button>
+                            <button type="button" data-report-tab="transfers" aria-pressed="false" onclick="setReportTab('transfers')">Sevkiyatlar</button>
+                            <button type="button" data-report-tab="mobility" aria-pressed="false" onclick="setReportTab('mobility')">Personel</button>
+                        </div>
+                        <div class="flex gap-2">
+                            <button id="report-csv" type="button" onclick="exportReportCsv()" class="btn btn-secondary" disabled>
+                                <i class="fa-solid fa-file-csv" aria-hidden="true"></i> CSV indir
+                            </button>
+                            <button id="report-print" type="button" onclick="window.print()" class="btn btn-secondary" disabled>
+                                <i class="fa-solid fa-print" aria-hidden="true"></i> Yazdır
+                            </button>
+                        </div>
+                    </div>
+                    <div class="pb-3 mb-3 border-b border-white/[0.08]">
+                        <h3 id="report-title" class="card-title">Aksama raporu</h3>
+                        <p id="report-description" class="card-sub"></p>
+                    </div>
+                    <div id="report-table" class="min-w-0"></div>
                 </div>
             </section>
 
@@ -370,6 +509,17 @@
                 </div>
 
                 <div class="surface-card p-5 flex flex-wrap items-center justify-between gap-3 rise" style="--d:2">
+                    <div>
+                        <h3 class="font-semibold text-sm text-white">Rastgele Olaylar</h3>
+                        <p class="text-xs text-zinc-400 mt-0.5">Açıkken olaylar kendiliğinden oluşur ve etkilenen araçlar bekler. Ayar herkes için ortaktır.</p>
+                    </div>
+                    <div class="flex items-center gap-3">
+                        <span id="auto-events-state" class="badge" role="status">—</span>
+                        <button id="auto-events-toggle" type="button" aria-pressed="false" onclick="toggleAutoEvents()" class="btn btn-secondary" disabled>Aç</button>
+                    </div>
+                </div>
+
+                <div class="surface-card p-5 flex flex-wrap items-center justify-between gap-3 rise" style="--d:3">
                     <div>
                         <h3 class="font-semibold text-sm text-white">Sistemi Sıfırla</h3>
                         <p class="text-xs text-zinc-400 mt-0.5">Tüm fabrikaları, stokları ve kadroları başlangıç durumuna döndürür. Kullanıcı hesapları korunur.</p>
@@ -547,19 +697,21 @@
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.0/signalr.min.js"></script>
     <!-- Classic scripts sharing one global scope; app.js holds state and boots, router.js runs last. -->
-    <script src="/js/session.js?v=21"></script>
-    <script src="/js/core.js?v=21"></script>
-    <script src="/js/ambient.js?v=21"></script>
-    <script src="/js/map.js?v=21"></script>
-    <script src="/js/plants.js?v=21"></script>
-    <script src="/js/vehicles.js?v=21"></script>
-    <script src="/js/operations.js?v=21"></script>
-    <script src="/js/actions.js?v=21"></script>
-    <script src="/js/workforce.js?v=21"></script>
-    <script src="/js/overview.js?v=21"></script>
-    <script src="/js/audit.js?v=21"></script>
-    <script src="/js/app.js?v=21"></script>
-    <script src="/js/account.js?v=21"></script>
-    <script src="/js/router.js?v=21"></script>
+    <script src="/js/session.js?v=33"></script>
+    <script src="/js/core.js?v=33"></script>
+    <script src="/js/ambient.js?v=33"></script>
+    <script src="/js/map.js?v=33"></script>
+    <script src="/js/demo.js?v=33"></script>
+    <script src="/js/plants.js?v=33"></script>
+    <script src="/js/vehicles.js?v=33"></script>
+    <script src="/js/operations.js?v=33"></script>
+    <script src="/js/actions.js?v=33"></script>
+    <script src="/js/workforce.js?v=33"></script>
+    <script src="/js/overview.js?v=33"></script>
+    <script src="/js/audit.js?v=33"></script>
+    <script src="/js/reports.js?v=33"></script>
+    <script src="/js/app.js?v=33"></script>
+    <script src="/js/account.js?v=33"></script>
+    <script src="/js/router.js?v=33"></script>
 </body>
 </html>

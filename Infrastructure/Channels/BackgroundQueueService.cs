@@ -28,9 +28,13 @@ public class BackgroundQueueService : BackgroundService
         {
             await foreach (var telemetry in _ingestionChannel.Reader.ReadAllAsync(stoppingToken))
             {
+                var epoch = _ingestionChannel.Epoch;
                 await _ingestionChannel.ProcessingLock.WaitAsync(stoppingToken);
                 try
                 {
+                    // A reset ran while this event waited for the lock.
+                    if (epoch != _ingestionChannel.Epoch) continue;
+
                     using var scope = _scopeFactory.CreateScope();
                     var decisionEngine = scope.ServiceProvider.GetRequiredService<IPrescriptiveDecisionEngine>();
                     await decisionEngine.ProcessTelemetryAsync(telemetry, stoppingToken);
