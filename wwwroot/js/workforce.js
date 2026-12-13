@@ -163,7 +163,7 @@ function skillMatrixTable({ roles, plants }) {
 
 // Loaded only while the page is visible; updates arriving during a request trigger one more.
 async function refreshSkillMatrix() {
-    if (currentPage !== 'personel' || document.body.dataset.role === 'Viewer') return;
+    if (currentPage !== 'personel') return;
     if (skillMatrixLoading) {
         skillMatrixStale = true;
         return;

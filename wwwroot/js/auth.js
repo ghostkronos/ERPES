@@ -53,7 +53,22 @@ async function submitAuth(form, url, payload) {
     button.disabled = false;
 }
 
+async function enterAsGuest() {
+    showAuthError('');
+    try {
+        const res = await apiFetch('/api/v1/auth/guest', { method: 'POST' });
+        if (res.ok) {
+            await openDashboard();
+            return;
+        }
+        showAuthError(await readApiError(res, 'Misafir girişi yapılamadı.'));
+    } catch (_) {
+        showAuthError('Sunucuya ulaşılamadı.');
+    }
+}
+
 document.addEventListener('DOMContentLoaded', async () => {
+    document.getElementById('guest-button').addEventListener('click', enterAsGuest);
     selectAuthView(window.location.hash === '#kayit' ? 'register' : 'login');
     document.getElementById('tab-login').addEventListener('click', () => selectAuthView('login'));
     document.getElementById('tab-register').addEventListener('click', () => selectAuthView('register'));
@@ -88,5 +103,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     try {
         const res = await apiFetch('/api/v1/auth/me');
         if (res.ok) await openDashboard();
+        // The landing page links here; an existing session is never replaced by a visitor one.
+        else if (window.location.hash === '#misafir') await enterAsGuest();
     } catch (_) { /* stay on the form */ }
 });

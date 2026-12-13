@@ -23,15 +23,18 @@ public class AuthController : ControllerBase
     private readonly IPasswordHasher<AppUser> _hasher;
 
     private readonly HubSessionRegistry _hubSessions;
+    private readonly IConfiguration _configuration;
 
     public AuthController(
         ApplicationDbContext dbContext,
         IPasswordHasher<AppUser> hasher,
-        HubSessionRegistry hubSessions)
+        HubSessionRegistry hubSessions,
+        IConfiguration configuration)
     {
         _dbContext = dbContext;
         _hasher = hasher;
         _hubSessions = hubSessions;
+        _configuration = configuration;
     }
 
     [AllowAnonymous]
@@ -90,6 +93,20 @@ public class AuthController : ControllerBase
         return Ok(UserDto.From(user));
     }
 
+    // Not rate limited: there is no secret to guess and nothing is stored, and a whole hall of
+    // visitors can share one address.
+    [AllowAnonymous]
+    [HttpPost("guest")]
+    public async Task<IActionResult> Guest()
+    {
+        if (!SecuritySetup.GuestAccessEnabled(_configuration))
+            return NotFound(new { error = "Misafir girişi kapalı." });
+
+        await HttpContext.SignInAsync(
+            CookieAuthenticationDefaults.AuthenticationScheme, SecuritySetup.CreateGuestPrincipal());
+        return Ok(UserDto.Guest());
+    }
+
     [AllowAnonymous]
     [HttpPost("logout")]
     public async Task<IActionResult> Logout()
@@ -101,6 +118,8 @@ public class AuthController : ControllerBase
     [HttpGet("me")]
     public async Task<IActionResult> Me()
     {
+        if (User.IsGuest()) return Ok(UserDto.Guest());
+
         var user = await CurrentUserAsync();
         return user == null ? Unauthorized() : Ok(UserDto.From(user));
     }
@@ -109,6 +128,8 @@ public class AuthController : ControllerBase
     [HttpPost("password")]
     public async Task<IActionResult> ChangePassword([FromBody] ChangePasswordDto dto)
     {
+        if (User.IsGuest()) return StatusCode(StatusCodes.Status403Forbidden, new { error = "Misafir oturumunda parola yoktur." });
+
         var user = await CurrentUserAsync();
         if (user == null) return Unauthorized();
 

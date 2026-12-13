@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Claims;
 using System.Threading.RateLimiting;
+using ERPES.ControlTower.Core.DTOs;
 using ERPES.ControlTower.Core.Entities;
 using ERPES.ControlTower.Infrastructure.Data;
 using Microsoft.AspNetCore.Authentication;
@@ -30,6 +31,11 @@ public static class SecuritySetup
     public const string ApiKeyHeader = "X-Api-Key";
 
     private const string StampClaim = "erpes:stamp";
+    private const string GuestClaim = "erpes:guest";
+
+    /// <summary>Lets visitors open the dashboard read-only without an account (on by default).</summary>
+    public static bool GuestAccessEnabled(IConfiguration configuration) =>
+        configuration.GetValue("Auth:GuestAccess", true);
 
     public static IServiceCollection AddErpesSecurity(this IServiceCollection services, IConfiguration configuration)
     {
@@ -103,6 +109,16 @@ public static class SecuritySetup
         return new ClaimsPrincipal(identity);
     }
 
+    /// <summary>A visitor session: the Viewer role and no account behind it, so no user id.</summary>
+    public static ClaimsPrincipal CreateGuestPrincipal() => new(new ClaimsIdentity(
+    [
+        new Claim(ClaimTypes.Name, UserDto.GuestName),
+        new Claim(ClaimTypes.Role, UserRoles.Viewer),
+        new Claim(GuestClaim, "1")
+    ], CookieAuthenticationDefaults.AuthenticationScheme));
+
+    public static bool IsGuest(this ClaimsPrincipal principal) => principal.HasClaim(c => c.Type == GuestClaim);
+
     public static int? GetUserId(this ClaimsPrincipal principal) =>
         int.TryParse(principal.FindFirstValue(ClaimTypes.NameIdentifier), CultureInfo.InvariantCulture, out var id)
             ? id
@@ -138,6 +154,16 @@ public static class SecuritySetup
     private static async Task ValidateSessionAsync(CookieValidatePrincipalContext context)
     {
         var principal = context.Principal;
+        if (principal != null && principal.IsGuest())
+        {
+            if (!GuestAccessEnabled(context.HttpContext.RequestServices.GetRequiredService<IConfiguration>()))
+            {
+                context.RejectPrincipal();
+                await context.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+            }
+            return;
+        }
+
         var db = context.HttpContext.RequestServices.GetRequiredService<ApplicationDbContext>();
         var userId = principal?.GetUserId();
         var user = userId.HasValue ? await db.AppUsers.FindAsync(userId.Value) : null;

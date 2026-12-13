@@ -6,10 +6,10 @@
     <title>ERPES Operasyon Kulesi</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23ffffff'/%3E%3Cpath d='M3 16C7 10 11 8 16 8s9 2 13 8c-4 6-8 8-13 8S7 22 3 16Z' fill='none' stroke='%2314151a' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='4.5' fill='%233550d8'/%3E%3Ccircle cx='16' cy='16' r='2' fill='%2314151a'/%3E%3C/svg%3E">
     <script src="https://cdn.tailwindcss.com"></script>
-    <script src="/js/theme.js?v=36"></script>
+    <script src="/js/theme.js?v=37"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-    <link rel="stylesheet" href="/css/style.css?v=36">
+    <link rel="stylesheet" href="/css/style.css?v=37">
 </head>
 <body class="min-h-screen antialiased">
     <canvas id="aura" aria-hidden="true"></canvas>
@@ -29,7 +29,7 @@
                 <a href="#/harita" data-nav="harita" class="nav-link">Canlı Harita</a>
                 <a href="#/kriz" data-nav="kriz" class="nav-link">Kriz Merkezi <span id="nav-pending-badge" class="count hidden" title="Onay bekleyen öneri"></span></a>
                 <a href="#/tesisler" data-nav="tesisler" class="nav-link">Tesisler</a>
-                <a href="#/personel" data-nav="personel" data-needs="operator" class="nav-link">Personel</a>
+                <a href="#/personel" data-nav="personel" class="nav-link">Personel</a>
                 <a href="#/kayitlar" data-nav="kayitlar" class="nav-link">Kayıtlar</a>
                 <a href="#/raporlar" data-nav="raporlar" class="nav-link">Raporlar</a>
                 <a href="#/simulasyon" data-nav="simulasyon" data-needs="admin" class="nav-link">Simülasyon</a>
@@ -62,7 +62,7 @@
                             <div id="user-menu-email" class="text-xs muted truncate"></div>
                             <div id="user-role" class="text-[11px] muted mt-0.5"></div>
                         </div>
-                        <button type="button" onclick="openAccountModal()">
+                        <button type="button" data-account onclick="openAccountModal()">
                             <i class="fa-solid fa-user-gear w-4 muted" aria-hidden="true"></i> Hesabım
                         </button>
                         <button type="button" onclick="logout()" class="text-rose-400">
@@ -257,7 +257,7 @@
                 </div>
 
                 <p class="viewer-note mb-4 px-4 py-3 rounded-xl bg-sky-500/10 border border-sky-500/25 text-xs text-sky-300">
-                    Yalnızca görüntüleme yetkiniz var. Onay için yöneticinizden Operatör rolü isteyin.
+                    Yalnızca görüntüleme yetkiniz var.<span data-account> Onay için yöneticinizden Operatör rolü isteyin.</span>
                 </p>
 
                 <div class="crisis-grid">
@@ -288,7 +288,7 @@
             </section>
 
             <!-- ============ PERSONEL ============ -->
-            <section data-page="personel" data-needs="operator" class="hidden">
+            <section data-page="personel" class="hidden">
                 <div class="page-head rise" style="--d:0">
                     <div>
                         <div class="eyebrow">Personel</div>
@@ -297,7 +297,7 @@
                     </div>
                 </div>
                 <div class="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start rise" style="--d:1">
-                    <div class="xl:col-span-5 surface-card p-5">
+                    <div data-needs="operator" class="xl:col-span-5 surface-card p-5">
                         <div class="border-b border-white/[0.08] pb-3 mb-4">
                             <h2 class="font-semibold text-sm text-white flex items-center gap-2">
                                 Personel Takviyesi Planlayıcı
@@ -337,7 +337,7 @@
                         </div>
                     </div>
 
-                    <div class="xl:col-span-7 surface-card p-5">
+                    <div class="worker-directory xl:col-span-7 surface-card p-5">
                         <div class="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] pb-3 mb-3">
                             <div>
                                 <h2 class="font-semibold text-sm text-white">Personel Listesi</h2>
@@ -697,21 +697,21 @@
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.0/signalr.min.js"></script>
     <!-- Classic scripts sharing one global scope; app.js holds state and boots, router.js runs last. -->
-    <script src="/js/session.js?v=33"></script>
-    <script src="/js/core.js?v=33"></script>
-    <script src="/js/ambient.js?v=33"></script>
-    <script src="/js/map.js?v=33"></script>
-    <script src="/js/demo.js?v=33"></script>
-    <script src="/js/plants.js?v=33"></script>
-    <script src="/js/vehicles.js?v=33"></script>
-    <script src="/js/operations.js?v=33"></script>
-    <script src="/js/actions.js?v=33"></script>
-    <script src="/js/workforce.js?v=33"></script>
-    <script src="/js/overview.js?v=33"></script>
-    <script src="/js/audit.js?v=33"></script>
-    <script src="/js/reports.js?v=33"></script>
-    <script src="/js/app.js?v=33"></script>
-    <script src="/js/account.js?v=33"></script>
-    <script src="/js/router.js?v=33"></script>
+    <script src="/js/session.js?v=37"></script>
+    <script src="/js/core.js?v=37"></script>
+    <script src="/js/ambient.js?v=37"></script>
+    <script src="/js/map.js?v=37"></script>
+    <script src="/js/demo.js?v=37"></script>
+    <script src="/js/plants.js?v=37"></script>
+    <script src="/js/vehicles.js?v=37"></script>
+    <script src="/js/operations.js?v=37"></script>
+    <script src="/js/actions.js?v=37"></script>
+    <script src="/js/workforce.js?v=37"></script>
+    <script src="/js/overview.js?v=37"></script>
+    <script src="/js/audit.js?v=37"></script>
+    <script src="/js/reports.js?v=37"></script>
+    <script src="/js/app.js?v=37"></script>
+    <script src="/js/account.js?v=37"></script>
+    <script src="/js/router.js?v=37"></script>
 </body>
 </html>
