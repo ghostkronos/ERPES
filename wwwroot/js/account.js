@@ -19,6 +19,7 @@ async function loadSession() {
     // Role-gated controls are hidden by CSS; the server enforces the same rules.
     const roleChanged = document.body.dataset.role !== currentUser.role;
     document.body.dataset.role = currentUser.role;
+    document.body.dataset.guest = String(Boolean(currentUser.isGuest));
     // Leaves a page the (possibly changed) role may not open.
     applyRoute();
     // The records page may have opened before the role was known.
@@ -27,7 +28,8 @@ async function loadSession() {
         .map(part => part[0].toLocaleUpperCase('tr-TR')).join('');
     document.getElementById('user-initials').textContent = initials;
     document.getElementById('user-name').textContent = currentUser.fullName;
-    document.getElementById('user-role').textContent = ROLE_LABELS[currentUser.role] || currentUser.role;
+    document.getElementById('user-role').textContent = currentUser.isGuest
+        ? 'Yalnız izleme' : ROLE_LABELS[currentUser.role] || currentUser.role;
     document.getElementById('user-menu-name').textContent = currentUser.fullName;
     document.getElementById('user-menu-email').textContent = currentUser.email;
 }

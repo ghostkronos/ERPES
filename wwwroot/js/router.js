@@ -6,7 +6,7 @@ const PAGES = {
     harita: { title: 'Canlı Harita' },
     kriz: { title: 'Kriz Merkezi' },
     tesisler: { title: 'Tesisler' },
-    personel: { title: 'Personel', needs: 'operator' },
+    personel: { title: 'Personel' },
     kayitlar: { title: 'Kayıtlar' },
     raporlar: { title: 'Raporlar' },
     simulasyon: { title: 'Simülasyon', needs: 'admin' },

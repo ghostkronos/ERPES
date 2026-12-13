@@ -18,7 +18,7 @@ ERPES Control Tower coordinates an 8-plant manufacturing network across Türkiye
 - **Prescriptive Decision Engine:** Serialized event ingestion via `System.Threading.Channels` with single-consumer concurrency protection, idempotent approvals/rejections, and live KPI computation (OTIF, critical time-to-survive, workload range, avoided penalties, emergency logistics cost).
 - **Workforce Mobility & Skill Gap Matrix:** Timed specialist assignments with travel tracking, automatic return at assignment end, 72-hour post-assignment rest periods, fair rotation (fewest assignments first), and a plant × role skill gap matrix.
 - **Reports & Analytics:** Dedicated reports view with Chart.js visualizations, filterable tables for disruptions, material transfers, and workforce mobility, CSV export, and print-friendly layout.
-- **Role-Based Access & Audit Trail:** Cookie-based authentication with `Admin`, `Operator`, and `Viewer` roles, protected owner-admin account, CSRF header enforcement, login rate limiting, and full decision audit history.
+- **Role-Based Access & Audit Trail:** Cookie-based authentication with `Admin`, `Operator`, and `Viewer` roles, read-only visitor access without an account, protected owner-admin account, CSRF header enforcement, login rate limiting, and full decision audit history.
 
 ## Tech Stack
 
