@@ -660,18 +660,22 @@ button:disabled.btn { opacity: 0.45; cursor: default; }
 @keyframes shrink { to { transform: scaleX(0); } }
 
 /* Role-gated controls: hidden until the session role allows them (the server enforces the same). */
-body:not([data-role="Operator"]):not([data-role="Admin"]) [data-needs="operator"],
-body:not([data-role="Admin"]) [data-needs="admin"] {
+body:not([data-guest="true"]):not([data-role="Operator"]):not([data-role="Admin"]) [data-needs="operator"],
+body:not([data-guest="true"]):not([data-role="Admin"]) [data-needs="admin"] {
     display: none !important;
 }
 
 body:not([data-role="Viewer"]) .viewer-note { display: none; }
 
-/* A visitor session has no account to manage. */
-body[data-guest="true"] [data-account] { display: none; }
+/* A visitor sees every control, inactive (account.js explains on press), under a standing notice. */
+body[data-guest="true"] [data-account],
+body[data-guest="true"] .viewer-note { display: none; }
+body[data-guest="true"] :is(button[data-needs], [data-needs] button) { opacity: .5; cursor: not-allowed; }
+.guest-banner { display: none; }
+body[data-guest="true"] .guest-banner { display: block; }
 
 /* Without the planner beside it, the staff list takes the full width. */
-body:not([data-role="Operator"]):not([data-role="Admin"]) .worker-directory { grid-column: 1 / -1; }
+body:not([data-guest="true"]):not([data-role="Operator"]):not([data-role="Admin"]) .worker-directory { grid-column: 1 / -1; }
 
 /* ------------------------------------------------------------------
    Sign-in page

@@ -24,7 +24,8 @@ function pageFromHash() {
 function canOpenPage(key) {
     const needs = PAGES[key].needs;
     const role = document.body.dataset.role;
-    if (!needs || !role) return true;
+    // A visitor may look at every page; its controls are inactive.
+    if (!needs || !role || document.body.dataset.guest === 'true') return true;
     return needs === 'admin' ? role === 'Admin' : role !== 'Viewer';
 }
 

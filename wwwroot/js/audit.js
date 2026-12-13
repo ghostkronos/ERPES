@@ -33,9 +33,14 @@ function auditRow(entry) {
 // Only fetched while the records page is open and the role may read it.
 async function refreshAuditLog() {
     const role = document.body.dataset.role;
-    if (currentPage !== 'kayitlar' || !role || role === 'Viewer') return;
+    const guest = document.body.dataset.guest === 'true';
+    if (currentPage !== 'kayitlar' || !role || (role === 'Viewer' && !guest)) return;
 
     const list = document.getElementById('audit-list');
+    if (guest) {
+        list.innerHTML = stateBlock('fa-eye-slash', 'Misafir modunda gizli', 'İşlem kaydı kişi adları içerdiği için gösterilmez.');
+        return;
+    }
     try {
         const res = await apiFetch('/api/v1/audit');
         if (!res.ok) {

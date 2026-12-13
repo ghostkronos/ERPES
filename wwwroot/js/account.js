@@ -24,6 +24,8 @@ async function loadSession() {
     applyRoute();
     // The records page may have opened before the role was known.
     if (roleChanged) refreshAuditLog();
+    // The users page may also have opened before the session was known.
+    if (roleChanged && currentUser.isGuest && currentPage === 'kullanicilar') renderUsers();
     const initials = currentUser.fullName.split(/\s+/).filter(Boolean).slice(0, 2)
         .map(part => part[0].toLocaleUpperCase('tr-TR')).join('');
     document.getElementById('user-initials').textContent = initials;
@@ -85,6 +87,10 @@ async function submitPasswordChange(event) {
 
 async function renderUsers() {
     const list = document.getElementById('users-list');
+    if (document.body.dataset.guest === 'true') {
+        list.innerHTML = stateBlock('fa-eye-slash', 'Misafir modunda gizli', 'Kullanıcı hesapları yalnız yöneticiye gösterilir.');
+        return;
+    }
     list.innerHTML = '<div class="text-[13px] text-zinc-400 text-center py-4">Yükleniyor...</div>';
     try {
         const res = await apiFetch('/api/v1/users');
@@ -131,6 +137,16 @@ async function changeUserRole(userId, role) {
         showToast('Bağlantı Hatası', 'Sunucuya ulaşılamadı.', 'critical');
     }
 }
+
+// Runs before the control's own handler: a visitor's press changes nothing and says why.
+function blockGuestAction(event) {
+    if (document.body.dataset.guest !== 'true') return;
+    if (!event.target.closest?.('button[data-needs], [data-needs] button')) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    showToast('Misafir modu', 'Misafir modunda devre dışıdır.', 'warning');
+}
+document.addEventListener('click', blockGuestAction, true);
 
 document.addEventListener('DOMContentLoaded', () => {
     loadSession();
