@@ -6,6 +6,7 @@ namespace ERPES.ControlTower.Services;
 /// </summary>
 public static class CargoOperators
 {
+    // ICAO airline designator to freight operator name.
     private static readonly Dictionary<string, string> DedicatedFreight = new(StringComparer.Ordinal)
     {
         ["ABR"] = "ASL Airlines Ireland",
@@ -52,13 +53,16 @@ public static class CargoOperators
     /// <summary>Freight operator of a callsign such as "THY6445", or null for any other flight.</summary>
     public static string? NameFor(string callsign)
     {
+        // Normalise the callsign before parsing.
         var code = callsign.Trim().ToUpperInvariant();
         // An airline callsign is a three-letter designator followed by a flight number.
         if (code.Length < 4 || !char.IsAsciiDigit(code[3])) return null;
 
+        // Dedicated freighter airlines match on the prefix alone.
         var prefix = code[..3];
         if (DedicatedFreight.TryGetValue(prefix, out var name)) return name;
 
+        // Mixed airlines match only on their freighter number range.
         var number = code[3..];
         return FreightRanges.TryGetValue(prefix, out var range) &&
                number.Length == 4 && number[0] == range.FirstDigit && number.All(char.IsAsciiDigit)

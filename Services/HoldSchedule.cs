@@ -14,6 +14,7 @@ public sealed record RouteWait(double Share, DateTime From, DateTime Until, int[
 }
 
 /// <summary>One trip of a looping unit.</summary>
+// Delay is the sum of all waits; arrival is departure plus travel plus delay.
 public sealed record Trip(DateTime Departed, TimeSpan Travel, IReadOnlyList<RouteWait> Waits)
 {
     public TimeSpan Delay => Waits.Aggregate(TimeSpan.Zero, (sum, w) => sum + w.Length);
@@ -40,6 +41,7 @@ public static class HoldSchedule
     }
 
     /// <summary>The holds that apply to one unit's route.</summary>
+    // Join alerts to the unit's stops by location code.
     public static List<RouteHold> On(FleetUnit unit, IEnumerable<ExternalTelemetryAlert> alerts) => (
         from alert in alerts
         where alert.HoldFrom != null && EventCatalog.Applies(alert.EventType, alert.TransportCode, unit.Id)
@@ -47,8 +49,10 @@ public static class HoldSchedule
         where stop.Code == alert.LocationCode
         select new RouteHold(stop.Share, alert.HoldFrom!.Value, alert.HoldUntil!.Value, alert.Id)).ToList();
 
+    /// <summary>Replays the unit's trips from before the first hold and returns the trip in progress at <paramref name="now"/>.</summary>
     public static Trip At(DateTime now, TimeSpan travel, double phase, IReadOnlyCollection<RouteHold> holds)
     {
+        // Departures sit on a grid of one trip duration, shifted by the unit's phase.
         var period = travel.Ticks;
         var offset = (long)(phase * period);
         long Index(DateTime time) => (time.Ticks + offset) / period;
@@ -57,10 +61,12 @@ public static class HoldSchedule
         var index = Index(now);
         // Trips that ended before the first hold began are undisturbed, so the replay starts there.
         if (holds.Count > 0) index = Math.Min(index, Index(holds.Min(h => h.From) - travel));
+        // Holds in route order so accumulated delay is applied front to back.
         var ordered = holds.OrderBy(h => h.Share).ThenBy(h => h.From).ToList();
 
         while (true)
         {
+            // Next departure is the first grid slot after this trip arrives.
             var trip = Run(Departure(index), travel, ordered);
             var next = Math.Max(index + 1, (trip.Arrives.Ticks + offset + period - 1) / period);
             if (Departure(next) > now) return trip;
@@ -68,12 +74,14 @@ public static class HoldSchedule
         }
     }
 
+    /// <summary>Simulates one trip and records where it waits.</summary>
     private static Trip Run(DateTime departed, TimeSpan travel, List<RouteHold> ordered)
     {
         var waits = new List<RouteWait>();
         var delay = TimeSpan.Zero;
         foreach (var hold in ordered)
         {
+            // When the unit reaches the hold, including delay already collected.
             var reached = departed + travel * hold.Share + delay;
             // A hold that starts while the unit already stands there extends that wait.
             if (reached < hold.From || reached >= hold.Until) continue;

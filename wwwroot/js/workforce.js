@@ -13,6 +13,7 @@ function setSelectOptions(select, options) {
     if (options.some(([value]) => String(value) === previous)) select.value = previous;
 }
 
+// Fills the matcher's plant and role selects from the current state.
 function populateMatcherOptions() {
     const plants = currentState?.plants || [];
     if (plants.length > 0) {
@@ -52,6 +53,7 @@ function workerAvailability(worker) {
     return { state: 'free', text: '' };
 }
 
+// Recall button for an open assignment (operators only); empty when there is none.
 function recallButton(order) {
     return order
         ? `<button data-needs="operator" onclick="recallWorker(${Number(order.id)})" class="btn btn-secondary shrink-0">Geri çağır</button>`
@@ -67,12 +69,14 @@ function setWorkerDirectory(html) {
     document.getElementById('worker-directory').innerHTML = html;
 }
 
+// Searchable list of all workers with availability and dispatch or recall actions.
 function renderWorkerDirectory() {
     if (!currentState) return;
     const workers = currentState.mobileWorkers || [];
     const query = document.getElementById('worker-search').value.trim().toLocaleLowerCase('tr-TR');
     const cityOf = (w) => (currentState?.plants || []).find(p => p.id === w.currentPlantId)?.city || '';
 
+    // Match name, role, employee code or city.
     const matches = workers.filter(w => !query ||
         `${w.fullName} ${w.roleOrSkill} ${w.employeeCode} ${cityOf(w)}`.toLocaleLowerCase('tr-TR').includes(query));
 
@@ -120,6 +124,7 @@ let skillMatrixHtml = '';
 let skillMatrixLoading = false;
 let skillMatrixStale = false;
 
+// Swaps the matrix markup only when it changed, keeping the horizontal scroll.
 function setSkillMatrix(html) {
     if (html === skillMatrixHtml) return;
     const box = document.getElementById('skill-matrix');
@@ -130,6 +135,7 @@ function setSkillMatrix(html) {
     if (scroller) scroller.scrollLeft = scrolled;
 }
 
+// One matrix cell: shortage or surplus against the baseline, plus lendable staff.
 function skillCell(cell) {
     const present = Number(cell?.present ?? 0);
     const baseline = Number(cell?.baseline ?? 0);
@@ -143,6 +149,7 @@ function skillCell(cell) {
         <span class="block muted tabular-nums">${present} / ${baseline}${lendable > 0 ? ` · ${lendable} verilebilir` : ''}</span></td>`;
 }
 
+// Plants-by-roles table of the skill gap.
 function skillMatrixTable({ roles, plants }) {
     if (!roles?.length || !plants?.length) {
         return stateBlock('fa-table-cells', 'Yetkinlik verisi yok');
@@ -185,13 +192,16 @@ async function refreshSkillMatrix() {
     }
 }
 
+// Asks the server for the best transfer candidates for the form criteria and lists them.
 async function runWorkforceOptimizer() {
+    // Read the form values, with defaults.
     const targetPlantId = parseInt(document.getElementById('wf-opt-plant')?.value || '1', 10);
     const requiredRoleOrSkill = document.getElementById('wf-opt-role')?.value || 'CNC Operatörü';
     const deficitCount = parseInt(document.getElementById('wf-opt-count')?.value || '3', 10);
     const durationDays = parseInt(document.getElementById('wf-opt-days')?.value || '7', 10);
 
     try {
+        // POST the matching criteria.
         const res = await apiFetch('/api/v1/workforce/optimize', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -218,6 +228,7 @@ async function runWorkforceOptimizer() {
                 return;
             }
 
+            // Candidate list with a dispatch button each.
             box.innerHTML = `
                 <div class="flex items-center justify-between text-[13px] mb-2">
                     <span class="font-semibold text-emerald-400"><i class="fa-solid fa-circle-check mr-1"></i> ${Number(data.matchedCount)} Uygun Uzman Bulundu</span>
@@ -248,11 +259,13 @@ async function runWorkforceOptimizer() {
     }
 }
 
+// Explains why a fixed-contract worker cannot be dispatched.
 function attemptLockedWorkerDispatch(fullName) {
     playAlertTone('critical');
     showToast('Sözleşme Kısıtı', `${fullName} isimli personelin sözleşmesi sabit kadro statüsünde olduğu için başka bir fabrikaya görevlendirilemez.`, 'critical');
 }
 
+// Fills and opens the dispatch dialog for one worker; targets exclude the current plant.
 function openDispatchModal(workerId) {
     const pool = currentState?.mobileWorkers || workforceData?.workers || [];
     const worker = pool.find(w => w.id === workerId);
@@ -276,10 +289,12 @@ function openDispatchModal(workerId) {
     setModalOpen('worker-dispatch-modal', true);
 }
 
+// Closes the dispatch dialog.
 function closeDispatchModal() {
     setModalOpen('worker-dispatch-modal', false);
 }
 
+// Dispatches from the dialog values and closes it on success.
 async function confirmDirectWorkerDispatch() {
     const workerId = parseInt(document.getElementById('dispatch-worker-id').value, 10);
     const toPlantId = parseInt(document.getElementById('dispatch-target-plant').value, 10);
@@ -292,6 +307,7 @@ async function confirmDirectWorkerDispatch() {
     }
 }
 
+// Dispatches a matcher candidate, then refreshes the candidate list.
 async function quickDispatchWorkerFromMatcher(workerId, toPlantId, durationDays = 7) {
     const ok = await quickDispatchWorker(workerId, toPlantId, durationDays);
     if (ok) {
@@ -300,6 +316,7 @@ async function quickDispatchWorkerFromMatcher(workerId, toPlantId, durationDays 
     }
 }
 
+// POSTs a direct dispatch and returns true on success.
 async function quickDispatchWorker(workerId, toPlantId, durationDays = 7, reason = 'Üretim hattı kapasite dengeleme görevlendirmesi') {
     try {
         const res = await apiFetch('/api/v1/workforce/dispatch', {
@@ -316,6 +333,7 @@ async function quickDispatchWorker(workerId, toPlantId, durationDays = 7, reason
         const data = await res.json();
         if (res.ok) {
             playAlertTone('success');
+            // Show the target plant's workers tab so the arrival is visible.
             const targetPlantObj = (currentState?.plants || []).find(p => p.id === toPlantId);
             if (targetPlantObj && targetPlantObj.code) {
                 plantSubTabs[targetPlantObj.code] = 'workers';
@@ -340,6 +358,7 @@ async function quickDispatchWorker(workerId, toPlantId, durationDays = 7, reason
     }
 }
 
+// Ends an open assignment and brings the worker home.
 async function recallWorker(orderId) {
     try {
         const res = await apiFetch(`/api/v1/workforce/recall/${orderId}`, { method: 'POST' });

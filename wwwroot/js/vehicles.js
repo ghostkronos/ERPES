@@ -23,6 +23,7 @@ function holdNotice(unit) {
 // ==========================================
 // 6. TAŞIMA ARACI DETAY MODALI (KARA / HAVA / DENİZ)
 // ==========================================
+// Fills the detail dialog for a land, air, sea or live-sea unit found in the current radar data.
 function openVehicleDetailModal(type, code) {
     const modal = document.getElementById('vehicle-detail-modal');
     const iconBox = document.getElementById('veh-modal-icon-box');
@@ -35,6 +36,7 @@ function openVehicleDetailModal(type, code) {
     if (!modal || !bodyEl) return;
     let unit = null;
 
+    // Land vehicle: header styling, detail body and the map focus button.
     if (type === 'land') {
         const lv = (currentRadar?.landVehicles || []).find(x => x.vehicleCode === code);
         if (!lv) return;
@@ -97,6 +99,7 @@ function openVehicleDetailModal(type, code) {
             showOnMap(lv.latitude, lv.longitude, 9);
         };
     } else if (type === 'air') {
+        // Aircraft: company flight panel, replaced by a facts list for non-company traffic.
         const a = (currentRadar?.aircraft || []).find(x => x.callsign === code);
         if (!a) return;
         unit = a;
@@ -176,6 +179,7 @@ function openVehicleDetailModal(type, code) {
             showOnMap(a.latitude, a.longitude, 8);
         };
     } else if (type === 'sea') {
+        // Company container ship.
         const v = (currentRadar?.vessels || []).find(x => x.mmsi === code);
         if (!v) return;
         unit = v;
@@ -275,6 +279,7 @@ function openVehicleDetailModal(type, code) {
         };
     }
 
+    // Affected units get a hold notice and their route is highlighted on the map.
     if (unit) {
         bodyEl.insertAdjacentHTML('afterbegin', holdNotice(unit));
         selectUnitRoute(code);
@@ -282,6 +287,7 @@ function openVehicleDetailModal(type, code) {
     setModalOpen('vehicle-detail-modal', true);
 }
 
+// Closes the vehicle detail dialog.
 function closeVehicleDetailModal() {
     setModalOpen('vehicle-detail-modal', false);
 }

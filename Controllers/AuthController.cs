@@ -12,6 +12,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace ERPES.ControlTower.Controllers;
 
+/// <summary>Cookie-session sign-in: register, login, guest, logout, profile and password change.</summary>
 [ApiController]
 [Route("api/v1/auth")]
 public class AuthController : ControllerBase
@@ -39,9 +40,11 @@ public class AuthController : ControllerBase
 
     [AllowAnonymous]
     [EnableRateLimiting(SecuritySetup.AuthRateLimit)]
+    /// <summary>Creates a Viewer account and signs it in.</summary>
     [HttpPost("register")]
     public async Task<IActionResult> Register([FromBody] RegisterDto dto)
     {
+        // Reject duplicate e-mail up front; the unique index below covers races.
         var email = AppUser.NormalizeEmail(dto.Email);
         if (await _dbContext.AppUsers.AnyAsync(u => u.Email == email))
             return Conflict(new { error = EmailTaken });
@@ -67,6 +70,7 @@ public class AuthController : ControllerBase
 
     [AllowAnonymous]
     [EnableRateLimiting(SecuritySetup.AuthRateLimit)]
+    /// <summary>Verifies credentials and opens a cookie session.</summary>
     [HttpPost("login")]
     public async Task<IActionResult> Login([FromBody] LoginDto dto)
     {
@@ -79,6 +83,7 @@ public class AuthController : ControllerBase
             return Unauthorized(new { error = InvalidCredentials });
         }
 
+        // Verify the hash and upgrade it when the hasher asks for a rehash.
         var result = _hasher.VerifyHashedPassword(user, user.PasswordHash, dto.Password);
         if (result == PasswordVerificationResult.Failed)
             return Unauthorized(new { error = InvalidCredentials });
@@ -96,6 +101,7 @@ public class AuthController : ControllerBase
     // Not rate limited: there is no secret to guess and nothing is stored, and a whole hall of
     // visitors can share one address.
     [AllowAnonymous]
+    /// <summary>Opens a read-only visitor session without an account.</summary>
     [HttpPost("guest")]
     public async Task<IActionResult> Guest()
     {
@@ -108,6 +114,7 @@ public class AuthController : ControllerBase
     }
 
     [AllowAnonymous]
+    /// <summary>Ends the current cookie session.</summary>
     [HttpPost("logout")]
     public async Task<IActionResult> Logout()
     {
@@ -115,6 +122,7 @@ public class AuthController : ControllerBase
         return NoContent();
     }
 
+    /// <summary>Returns the signed-in user (or the guest identity).</summary>
     [HttpGet("me")]
     public async Task<IActionResult> Me()
     {
@@ -125,6 +133,7 @@ public class AuthController : ControllerBase
     }
 
     [EnableRateLimiting(SecuritySetup.AuthRateLimit)]
+    /// <summary>Changes the caller's password and invalidates other sessions.</summary>
     [HttpPost("password")]
     public async Task<IActionResult> ChangePassword([FromBody] ChangePasswordDto dto)
     {
@@ -144,6 +153,7 @@ public class AuthController : ControllerBase
         return NoContent();
     }
 
+    // Loads the account behind the session cookie, or null for guests.
     private async Task<AppUser?> CurrentUserAsync()
     {
         var id = User.GetUserId();

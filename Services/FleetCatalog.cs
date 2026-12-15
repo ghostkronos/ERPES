@@ -2,15 +2,19 @@ using System.Text.Json;
 
 namespace ERPES.ControlTower.Services;
 
+/// <summary>Plant identity as used by the fleet catalog.</summary>
 public sealed record CatalogPlant(string Code, int Id, string Name, string City);
 
+/// <summary>A named place (port, airport, checkpoint...) with its [latitude, longitude].</summary>
 public sealed record FleetLocation(string Code, string Name, string Kind, double[] At);
 
 /// <summary>A location a route passes and how far along (share of the path length) it lies.</summary>
 public sealed record RouteStop(string Code, double Share);
 
+/// <summary>A route polyline and the places it passes.</summary>
 public sealed record FleetTrack(double[][] Path, RouteStop[] Stops);
 
+/// <summary>Common base of ships, aircraft and trucks in the catalog.</summary>
 public abstract class FleetUnit
 {
     public string Plant { get; init; } = string.Empty;
@@ -24,6 +28,7 @@ public abstract class FleetUnit
     public double Phase => (Id.Aggregate(0, (sum, c) => sum * 31 + c) & 0x7fffffff) % 997 / 997.0;
 }
 
+/// <summary>A catalog cargo ship, routed over the sea lanes.</summary>
 public sealed class ShipSpec : FleetUnit
 {
     public string Mmsi { get; init; } = string.Empty;
@@ -38,6 +43,7 @@ public sealed class ShipSpec : FleetUnit
     public override double Kmh { get => Knots * 1.852; set { } }
 }
 
+/// <summary>A catalog cargo flight following a fixed list of waypoints.</summary>
 public sealed class AircraftSpec : FleetUnit
 {
     public string Callsign { get; init; } = string.Empty;
@@ -53,6 +59,7 @@ public sealed class AircraftSpec : FleetUnit
     public override double Kmh { get => Knots * 1.852; set { } }
 }
 
+/// <summary>A catalog truck on a stored road or an explicit path.</summary>
 public sealed class TruckSpec : FleetUnit
 {
     public string Code { get; init; } = string.Empty;
@@ -88,6 +95,7 @@ public static class FleetCatalog
         AircraftSpec[] Aircraft,
         TruckSpec[] Road);
 
+    // Loaded once at startup from the embedded JSON.
     private static readonly Data Catalog = Load();
     private static readonly Dictionary<string, FleetLocation> ByCode = Catalog.Locations.ToDictionary(l => l.Code);
 
@@ -99,10 +107,13 @@ public static class FleetCatalog
     public static IReadOnlyList<TruckSpec> Trucks => Catalog.Road;
     public static IEnumerable<FleetUnit> Units => Ships.Cast<FleetUnit>().Concat(Aircraft).Concat(Trucks);
 
+    /// <summary>Plant by code; throws if unknown.</summary>
     public static CatalogPlant Plant(string code) => Catalog.Plants.First(p => p.Code == code);
 
+    /// <summary>Place by code, or null.</summary>
     public static FleetLocation? Location(string? code) => code != null ? ByCode.GetValueOrDefault(code) : null;
 
+    /// <summary>Reads the embedded fleet-catalog.json resource.</summary>
     private static Data Load()
     {
         using var stream = typeof(FleetCatalog).Assembly.GetManifestResourceStream("fleet-catalog.json")
@@ -110,8 +121,10 @@ public static class FleetCatalog
         return JsonSerializer.Deserialize<Data>(stream, new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
     }
 
+    /// <summary>Computes every unit's route and stops once at startup.</summary>
     private static void BuildTracks()
     {
+        // Build an undirected sea-lane graph.
         var lanes = new Dictionary<string, HashSet<string>>();
         foreach (var lane in Catalog.SeaLanes)
         {
@@ -127,6 +140,7 @@ public static class FleetCatalog
             next.Add(to);
         }
 
+        // Ships follow the shortest lane path; aircraft and trucks use their own waypoints.
         foreach (var ship in Catalog.Ships)
         {
             var nodes = Shortest(lanes, ship.From, ship.To);
@@ -142,14 +156,17 @@ public static class FleetCatalog
         }
     }
 
+    /// <summary>Coordinates of a place code or an unnamed lane point.</summary>
     private static double[] Point(string node) =>
         ByCode.TryGetValue(node, out var location) ? location.At : Catalog.Points[node];
 
+    /// <summary>Reads a path entry: a place code string or a raw [lat, lon] pair.</summary>
     private static (double[] Point, string? Code) Entry(JsonElement entry) =>
         entry.ValueKind == JsonValueKind.String
             ? (Point(entry.GetString()!), entry.GetString())
             : ([entry[0].GetDouble(), entry[1].GetDouble()], null);
 
+    /// <summary>Builds a track and records each named node as a stop at its share of the path length.</summary>
     private static FleetTrack Track(List<(double[] Point, string? Code)> nodes)
     {
         var path = nodes.Select(n => n.Point).ToArray();
@@ -164,10 +181,12 @@ public static class FleetCatalog
         return new FleetTrack(path, stops.ToArray());
     }
 
+    /// <summary>Finds road and customs places close enough to a road path to count as stops.</summary>
     private static RouteStop[] Checkpoints(double[][] path)
     {
         var length = RoutePlanner.LengthKm(path);
         var stops = new List<RouteStop>();
+        // For each checkpoint, find the closest point along the path.
         foreach (var location in Catalog.Locations.Where(l => l.Kind is "road" or "customs"))
         {
             var best = double.MaxValue;
@@ -204,6 +223,7 @@ public static class FleetCatalog
     {
         var distance = new Dictionary<string, double> { [from] = 0 };
         var previous = new Dictionary<string, string>();
+        // Shortest-path search over lanes.
         var queue = new PriorityQueue<string, double>();
         queue.Enqueue(from, 0);
         while (queue.TryDequeue(out var node, out var reached))
@@ -220,6 +240,7 @@ public static class FleetCatalog
                 queue.Enqueue(next, total);
             }
         }
+        // Walk back from the destination to rebuild the route.
         var route = new List<string> { to };
         while (route[0] != from)
         {

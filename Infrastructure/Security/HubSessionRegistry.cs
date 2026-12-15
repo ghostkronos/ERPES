@@ -11,12 +11,14 @@ public class HubSessionRegistry
 {
     private readonly ConcurrentDictionary<string, (int UserId, HubCallerContext Context)> _connections = new();
 
+    /// <summary>Remembers an authenticated connection under its account id.</summary>
     public void Add(HubCallerContext context)
     {
         if (context.User?.GetUserId() is int userId)
             _connections[context.ConnectionId] = (userId, context);
     }
 
+    /// <summary>Forgets a closed connection.</summary>
     public void Remove(string connectionId) => _connections.TryRemove(connectionId, out _);
 
     /// <summary>Closes every connection of the account; clients with a valid session reconnect.</summary>

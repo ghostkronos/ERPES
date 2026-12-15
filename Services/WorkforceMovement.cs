@@ -8,6 +8,7 @@ namespace ERPES.ControlTower.Services;
 /// </summary>
 public static class WorkforceMovement
 {
+    // Mandatory rest after a completed assignment.
     private static readonly TimeSpan Rest = TimeSpan.FromHours(72);
 
     /// <summary>Leaves the donor now; the assignment lasts <paramref name="duration"/> from arrival.</summary>
@@ -16,6 +17,7 @@ public static class WorkforceMovement
     {
         order.Status = "InTransit";
         order.DepartedAt = simNow;
+        // Arrival follows road distance and simulated traffic; the assignment runs from arrival.
         order.ArrivesAt = TrafficModel.ArrivalAt(simNow, RoutePlanner.TravelTime(
             RoutePlanner.Between(from, to), RoutePlanner.VanKmh));
         order.StartDate = order.ArrivesAt.Value;
@@ -26,6 +28,7 @@ public static class WorkforceMovement
         Leave(from);
     }
 
+    /// <summary>Counts the worker at the host plant, which gains capacity.</summary>
     public static void Arrive(WorkerTransferOrder order, Worker worker, Plant to)
     {
         order.Status = "OnSite";
@@ -40,6 +43,7 @@ public static class WorkforceMovement
     /// </summary>
     public static void Return(WorkerTransferOrder order, Worker worker, Plant host, Plant home, DateTime at)
     {
+        // Only a worker who reached the host plant is counted there and must rest.
         bool reached = order.Status == "OnSite";
         if (reached)
         {
@@ -47,6 +51,7 @@ public static class WorkforceMovement
             host.ActiveCapacityPercent = Math.Round(host.ActiveCapacityPercent + 6.5, 1);
             worker.RestUntil = at + Rest;
         }
+        // The home plant takes the worker back in either case.
         home.CurrentWorkerCount++;
         home.ActiveCapacityPercent = Math.Round(Math.Max(0.0, home.ActiveCapacityPercent - 5.5), 1);
 
@@ -58,6 +63,7 @@ public static class WorkforceMovement
         worker.CurrentPlantId = home.Id;
     }
 
+    /// <summary>Removes one head from the donor plant and frees capacity there.</summary>
     private static void Leave(Plant donor)
     {
         donor.CurrentWorkerCount = Math.Max(0, donor.CurrentWorkerCount - 1);

@@ -15,6 +15,7 @@ const PAGES = {
 
 let currentPage = null;
 
+// Current route key from the URL hash; unknown keys fall back to the overview.
 function pageFromHash() {
     const key = window.location.hash.replace(/^#\/?/, '');
     return Object.hasOwn(PAGES, key) ? key : 'genel';
@@ -62,6 +63,7 @@ function placeMap(key) {
     }, 50);
 }
 
+// Shows the page for the current hash, updates nav state and runs per-page loaders.
 function applyRoute() {
     const key = pageFromHash();
     if (!canOpenPage(key)) {
@@ -73,9 +75,11 @@ function applyRoute() {
     const changed = key !== currentPage;
     currentPage = key;
 
+    // Show only the active page section.
     document.querySelectorAll('[data-page]').forEach(section => {
         section.classList.toggle('hidden', section.dataset.page !== key);
     });
+    // Mark the active menu link.
     document.querySelectorAll('[data-nav]').forEach(link => {
         if (link.dataset.nav === key) link.setAttribute('aria-current', 'page');
         else link.removeAttribute('aria-current');
@@ -101,12 +105,14 @@ function applyRoute() {
     if (key === 'raporlar') openReportsPage();
 }
 
+// Changes the route; re-applies directly when the hash already matches.
 function navigateTo(key) {
     if (pageFromHash() === key) applyRoute();
     else window.location.hash = `/${key}`;
 }
 
 document.addEventListener('DOMContentLoaded', () => {
+    // Route on hash change; realign the nav underline and map segment on resize and font load.
     window.addEventListener('hashchange', applyRoute);
     const realign = () => {
         moveNavIndicator();

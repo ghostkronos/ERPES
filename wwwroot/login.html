@@ -11,13 +11,16 @@
     <link rel="stylesheet" href="/css/style.css?v=38">
 </head>
 <body class="antialiased" data-aura="full">
+    <!-- Gradient backdrop and ASCII pointer-trail canvases -->
     <canvas id="aura" aria-hidden="true"></canvas>
     <canvas id="ascii" aria-hidden="true"></canvas>
 
+    <!-- Theme toggle, fixed top right -->
     <button type="button" class="icon-btn login-theme" onclick="toggleTheme()" aria-label="Açık ve koyu tema arasında geç" title="Tema">
         <i class="fa-solid fa-circle-half-stroke text-sm" aria-hidden="true"></i>
     </button>
 
+    <!-- Sign-in card: brand, mode tabs, login and register forms -->
     <main class="login-page">
         <div class="login-box">
             <a href="/" class="flex flex-col items-center text-center" aria-label="ERPES ana sayfa">
@@ -35,8 +38,10 @@
                 <button type="button" role="tab" id="tab-register" aria-controls="register-form">Kayıt Ol</button>
             </div>
 
+            <!-- Error message area for sign-in and registration -->
             <div id="auth-error" role="alert" class="hidden mt-4 p-3 rounded-xl bg-rose-500/10 border border-rose-500/35 text-[13px] text-rose-300"></div>
 
+            <!-- Sign-in form (default tab) -->
             <form id="login-form" role="tabpanel" class="mt-3 space-y-3">
                     <div class="field">
                         <input id="login-email" name="email" type="email" required autocomplete="username" maxlength="200" placeholder=" ">
@@ -49,6 +54,7 @@
                 <button type="submit" class="btn btn-primary btn-block !mt-6">Giriş Yap</button>
             </form>
 
+            <!-- Registration form (hidden until its tab is chosen) -->
             <form id="register-form" role="tabpanel" class="mt-3 space-y-3 hidden">
                     <div class="field">
                         <input id="register-name" name="fullName" type="text" required autocomplete="name" minlength="2" maxlength="120" placeholder=" ">
@@ -82,6 +88,7 @@
         </div>
     </main>
 
+    <!-- Session helpers, backdrop animation, sign-in logic -->
     <script src="/js/session.js?v=38"></script>
     <script src="/js/ambient.js?v=38"></script>
     <script src="/js/auth.js?v=38"></script>

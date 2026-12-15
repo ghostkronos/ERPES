@@ -13,6 +13,7 @@ using Npgsql;
 
 namespace ERPES.ControlTower.Controllers;
 
+/// <summary>Staff mobility: overview, skill matrix, candidate ranking, dispatch and recall.</summary>
 [ApiController]
 [Route("api/v1/workforce")]
 public class WorkforceController : ControllerBase
@@ -46,6 +47,7 @@ public class WorkforceController : ControllerBase
         _logger = logger;
     }
 
+    /// <summary>Returns plants, workers, staff orders and distinct roles.</summary>
     [HttpGet("overview")]
     public async Task<IActionResult> GetWorkforceOverview()
     {
@@ -57,6 +59,7 @@ public class WorkforceController : ControllerBase
             .ThenByDescending(w => w.SkillScore)
             .ToListAsync();
 
+        // All staff orders with their worker and plants, newest first.
         var transferOrders = await _dbContext.WorkerTransferOrders
             .Include(o => o.Worker)
             .Include(o => o.FromPlant)
@@ -85,6 +88,7 @@ public class WorkforceController : ControllerBase
         var plants = await _dbContext.Plants.AsNoTracking().OrderBy(p => p.Id).ToListAsync();
         var workers = await _dbContext.Workers.AsNoTracking().ToListAsync();
         var history = await WorkforceSelection.LoadHistoryAsync(_dbContext);
+        // Link each worker to its plant (the lists are read untracked).
         var plantsById = plants.ToDictionary(p => p.Id);
         workers.ForEach(w => w.CurrentPlant = plantsById.GetValueOrDefault(w.CurrentPlantId));
 
@@ -99,6 +103,7 @@ public class WorkforceController : ControllerBase
                 plantId = p.Id,
                 plantCode = p.Code,
                 city = p.City,
+                // One cell per plant and role: present, baseline (home roster), gap and lendable.
                 cells = roles.Select(role =>
                 {
                     var here = workers
@@ -118,8 +123,10 @@ public class WorkforceController : ControllerBase
         });
     }
 
+    // Finds a plant by id, or null.
     private async Task<Plant?> ResolvePlantAsync(int plantId) => await _dbContext.Plants.FindAsync(plantId);
 
+    // Adds a worker-order audit entry; saved with the caller's transaction.
     private void AddAudit(string action, int orderId, string summary, string? reason = null)
     {
         var entry = AuditEntry.By(User.GetActor(), action, summary);
@@ -142,6 +149,7 @@ public class WorkforceController : ControllerBase
         if (targetPlant == null)
             return NotFound(new { error = "Hedef fabrika bulunamadı." });
 
+        // Savings already proposed per worker for this target plant.
         int duration = Math.Max(1, request.DurationDays);
         var proposedSavings = (await _dbContext.WorkerTransferOrders
                 .Where(o => o.Status == "Proposed" && o.ToPlantId == targetPlant.Id)
@@ -149,6 +157,7 @@ public class WorkforceController : ControllerBase
             .GroupBy(o => o.WorkerId)
             .ToDictionary(g => g.Key, g => g.First().PreventedPenaltyAmount);
 
+        // Candidate pool: mobile, active workers elsewhere, filtered by role.
         int neededCount = Math.Max(1, request.DeficitCount);
         var pool = await _dbContext.Workers
             .Include(w => w.CurrentPlant)
@@ -160,6 +169,7 @@ public class WorkforceController : ControllerBase
                         w.RoleOrSkill.Contains(request.RequiredRoleOrSkill))
             .ToListAsync();
 
+        // Shared selection rules (resting, donor surplus, ranking) pick the candidates.
         var history = await WorkforceSelection.LoadHistoryAsync(_dbContext);
         var simNow = _clock.Now;
         var candidates = WorkforceSelection.Pick(pool, neededCount, simNow, history);
@@ -167,6 +177,7 @@ public class WorkforceController : ControllerBase
         int restingCount = pool.Count(w => WorkforceSelection.IsResting(w, simNow) &&
             w.CurrentPlant != null && WorkforceSelection.Surplus(w.CurrentPlant, history) > 0);
 
+        // Cost = daily allowance * days + fixed travel cost; ROI = prevented penalty - cost.
         var rankedResults = candidates.Select(w =>
         {
             decimal travelCost = 200m;
@@ -206,8 +217,10 @@ public class WorkforceController : ControllerBase
     public Task<IActionResult> DispatchWorker([FromBody] DirectWorkerDispatchDto dto) =>
         _ingestionChannel.RunExclusiveAsync(() => ApplyDispatchAsync(dto));
 
+    // Runs under the mutation lock; re-checks eligibility before moving the worker.
     private async Task<IActionResult> ApplyDispatchAsync(DirectWorkerDispatchDto dto)
     {
+        // Eligibility checks: contract, status, rest period, plants, donor surplus.
         var worker = await _dbContext.Workers
             .Include(w => w.CurrentPlant)
             .FirstOrDefaultAsync(w => w.Id == dto.WorkerId);
@@ -262,11 +275,13 @@ public class WorkforceController : ControllerBase
             });
         }
 
+        // Cost and sanitized reason for the order.
         int days = Math.Max(1, dto.DurationDays);
         decimal cost = (worker.MobilityAllowanceRate * days) + 200m;
         // Control characters are dropped: PostgreSQL rejects some of them.
         var reason = new string((dto.Reason ?? string.Empty).Where(c => !char.IsControl(c)).ToArray()).Trim();
 
+        // Order, plant status, KPIs and audit commit in one transaction.
         await using var transaction = await _dbContext.Database.BeginTransactionAsync();
 
         // A proposal for the same destination is what gets carried out (its saving counts once);
@@ -280,6 +295,7 @@ public class WorkforceController : ControllerBase
             pending.Status = "Cancelled";
         }
 
+        // Reuse the matching proposal or create a new order.
         var order = proposal ?? new WorkerTransferOrder
         {
             WorkerId = worker.Id,
@@ -294,6 +310,7 @@ public class WorkforceController : ControllerBase
                 order.PreventedPenaltyAmount = Math.Round(order.PreventedPenaltyAmount * days / proposedDays, 0);
         }
 
+        // Fill the order and start the movement on the demo clock.
         order.FromPlantId = fromPlant.Id;
         order.Reason = reason.Length > 0
             ? reason
@@ -302,6 +319,7 @@ public class WorkforceController : ControllerBase
         WorkforceMovement.Depart(order, worker, fromPlant, toPlant, simNow, TimeSpan.FromDays(days));
         if (proposal == null) _dbContext.WorkerTransferOrders.Add(order);
 
+        // Recompute target plant status from its open alerts.
         var openSeverities = await _dbContext.ExternalTelemetryAlerts
             .Where(a => !a.IsResolved && a.TargetPlantId == toPlant.Id)
             .Select(a => a.Severity)
@@ -314,6 +332,7 @@ public class WorkforceController : ControllerBase
 
         await ShortageAlerts.CloseWithoutProposalsAsync(
             _dbContext, pendingProposedOrders.Select(o => o.ToPlantId));
+        // Name the cancelled proposals in the audit entry.
         var cancelledTargetIds = pendingProposedOrders.Where(o => o.Status == "Cancelled").Select(o => o.ToPlantId).ToList();
         var cancelledCities = await _dbContext.Plants
             .Where(p => cancelledTargetIds.Contains(p.Id))
@@ -328,12 +347,14 @@ public class WorkforceController : ControllerBase
         await transaction.CommitAsync();
         _clock.InvalidateArrivals();
 
+        // Reload with navigation properties for the response.
         var hydratedOrder = await _dbContext.WorkerTransferOrders
             .Include(o => o.Worker)
             .Include(o => o.FromPlant)
             .Include(o => o.ToPlant)
             .FirstOrDefaultAsync(o => o.Id == order.Id);
 
+        // Broadcast after commit: action notice, then full state.
         await _hubContext.Clients.All.SendAsync("ReceiveActionApproved", new
         {
             ActionType = "WorkerTransfer",
@@ -348,11 +369,13 @@ public class WorkforceController : ControllerBase
         return Ok(new { success = true, order = hydratedOrder ?? order });
     }
 
+    /// <summary>Brings a travelling or on-site worker back to the home plant.</summary>
     [HttpPost("recall/{orderId}")]
     [Authorize(Policy = Policies.Operate)]
     public Task<IActionResult> RecallWorkerToHomePlant(int orderId) =>
         _ingestionChannel.RunExclusiveAsync(() => ApplyRecallAsync(orderId));
 
+    // Runs under the mutation lock; finished orders are a no-op.
     private async Task<IActionResult> ApplyRecallAsync(int orderId)
     {
         var order = await _dbContext.WorkerTransferOrders
@@ -370,6 +393,7 @@ public class WorkforceController : ControllerBase
         if (order.Status is not ("InTransit" or "OnSite"))
             return BadRequest(new { error = "Yalnızca aktif görevde olan personel ana fabrikasına geri döndürülebilir." });
 
+        // Move the worker back, record audit and KPIs, then broadcast.
         var hostPlant = await _dbContext.Plants.FindAsync(order.ToPlantId);
         var homePlant = await _dbContext.Plants.FindAsync(order.Worker.HomePlantId);
         if (hostPlant == null || homePlant == null)
@@ -389,6 +413,7 @@ public class WorkforceController : ControllerBase
     }
 }
 
+/// <summary>Request body of the direct dispatch endpoint.</summary>
 public class DirectWorkerDispatchDto
 {
     public int WorkerId { get; set; }

@@ -1,5 +1,6 @@
 namespace ERPES.ControlTower.Core.Entities;
 
+/// <summary>Proposed or active temporary move of a worker between two plants.</summary>
 public class WorkerTransferOrder
 {
     public int Id { get; set; }

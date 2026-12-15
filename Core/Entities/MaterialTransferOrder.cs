@@ -1,5 +1,6 @@
 namespace ERPES.ControlTower.Core.Entities;
 
+/// <summary>Proposed or active material shipment between two plants.</summary>
 public class MaterialTransferOrder
 {
     public int Id { get; set; }

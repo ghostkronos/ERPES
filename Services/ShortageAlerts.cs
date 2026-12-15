@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace ERPES.ControlTower.Services;
 
+/// <summary>Housekeeping for staff-shortage alerts.</summary>
 public static class ShortageAlerts
 {
     /// <summary>
@@ -11,6 +12,7 @@ public static class ShortageAlerts
     /// </summary>
     public static async Task CloseWithoutProposalsAsync(ApplicationDbContext db, IEnumerable<int> plantIds)
     {
+        // Per plant: skip while a worker proposal is still pending.
         foreach (var plantId in plantIds.Distinct())
         {
             if (await db.WorkerTransferOrders.AnyAsync(o => o.Status == "Proposed" && o.ToPlantId == plantId))
@@ -22,6 +24,7 @@ public static class ShortageAlerts
             foreach (var alert in open.Where(a => a.SourceType == "Workforce"))
                 alert.IsResolved = true;
 
+            // Plant status follows the worst remaining open alert.
             var plant = await db.Plants.FindAsync(plantId);
             if (plant == null) continue;
             var remaining = open.Where(a => !a.IsResolved).Select(a => a.Severity).ToList();

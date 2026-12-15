@@ -2,6 +2,7 @@ using System.Text.Json.Serialization;
 
 namespace ERPES.ControlTower.Core.DTOs;
 
+/// <summary>Request body for rejecting a proposed action, with the operator's reason.</summary>
 public class ActionRejectionDto
 {
     [JsonPropertyName("actionType")]
@@ -14,6 +15,7 @@ public class ActionRejectionDto
     public string Reason { get; set; } = string.Empty;
 }
 
+/// <summary>Request body for approving a proposed action (alert, material or worker order).</summary>
 public class ActionApprovalDto
 {
     [JsonPropertyName("actionType")]

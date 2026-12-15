@@ -24,6 +24,7 @@ public sealed class ArrivalService : BackgroundService
     private readonly IHubContext<TelemetryHub> _hub;
     private readonly ILogger<ArrivalService> _logger;
 
+    /// <summary>Wires the clock, ingestion channel, scope factory and hub used by the arrival loop.</summary>
     public ArrivalService(SimClock clock, IngestionChannel channel, IServiceScopeFactory scopes,
         IHubContext<TelemetryHub> hub, ILogger<ArrivalService> logger)
     {
@@ -34,26 +35,32 @@ public sealed class ArrivalService : BackgroundService
         _logger = logger;
     }
 
+    /// <summary>Ticks every second and processes arrivals only when something changed or is due.</summary>
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        // Next time any order or hold needs attention; null means nothing is pending.
         DateTime? nextDue = null;
         using var timer = new PeriodicTimer(Tick);
         while (await timer.WaitForNextTickAsync(stoppingToken))
         {
+            // Skip the database read unless the clock or orders changed, or the next due time passed.
             if (!_clock.TakeArrivalsChanged() && !(nextDue <= _clock.Now)) continue;
             try
             {
+                // Run on the single consumer lane so it never overlaps telemetry processing.
                 nextDue = await _channel.RunExclusiveAsync(ProcessDueAsync);
             }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Arrivals could not be processed.");
+                // Force a re-check on the next tick after the retry delay.
                 _clock.InvalidateArrivals();
                 await Task.Delay(RetryDelay, stoppingToken);
             }
         }
     }
 
+    /// <summary>Runs all due work and returns the earliest next due time.</summary>
     private async Task<DateTime?> ProcessDueAsync()
     {
         var arrival = await DeliverDueAsync();
@@ -70,6 +77,7 @@ public sealed class ArrivalService : BackgroundService
         using var scope = _scopes.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
 
+        // Load worker orders that are travelling or on site.
         var open = await db.WorkerTransferOrders
             .Include(o => o.Worker)
             .Include(o => o.FromPlant)
@@ -77,8 +85,10 @@ public sealed class ArrivalService : BackgroundService
             .Where(o => (o.Status == "InTransit" && o.ArrivesAt != null) || o.Status == "OnSite")
             .ToListAsync();
         var now = _clock.Now;
+        // Delivery notices, sent after the transaction commits.
         var messages = new List<string>();
 
+        // Adds an audit entry and a user message for one staff movement.
         void Record(WorkerTransferOrder order, string action, string summary, string message)
         {
             var entry = AuditEntry.By(System, action, summary);
@@ -88,6 +98,7 @@ public sealed class ArrivalService : BackgroundService
             messages.Add($"{message}: {summary}");
         }
 
+        // Move each order forward: arrival first, then return once the assignment has ended.
         foreach (var order in open)
         {
             var worker = order.Worker!;
@@ -110,6 +121,7 @@ public sealed class ArrivalService : BackgroundService
         {
             // One save: state, KPIs and audit entries commit together.
             await KpiCalculator.SaveWithKpisAsync(db);
+            // Broadcast delivery notices.
             foreach (var message in messages)
             {
                 await _hub.Clients.All.SendAsync("ReceiveDelivery", new { Message = message });
@@ -118,6 +130,7 @@ public sealed class ArrivalService : BackgroundService
             await _hub.Clients.All.SendAsync("ReceiveStateUpdate", await engine.GetDashboardStateAsync());
         }
 
+        // Next staff event: arrival time for travelling orders, end date for those on site.
         return open.Min(o => o.Status switch
         {
             "InTransit" => o.ArrivesAt,
@@ -132,11 +145,13 @@ public sealed class ArrivalService : BackgroundService
         using var scope = _scopes.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
 
+        // Open hold alerts that have no pending proposal to decide.
         var open = await db.ExternalTelemetryAlerts
             .Where(a => !a.IsResolved && a.HoldUntil != null &&
                 a.AssociatedMaterialTransferOrderId == null && a.AssociatedWorkerTransferOrderId == null)
             .ToListAsync();
         var now = _clock.Now;
+        // Resolve holds whose window has passed and notify clients.
         var expired = open.Where(a => a.HoldUntil <= now).ToList();
         if (expired.Count > 0)
         {
@@ -155,6 +170,7 @@ public sealed class ArrivalService : BackgroundService
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
 
         // Orders without an arrival time moved their stock before travel was simulated.
+        // Load in-transit shipments that have an arrival time.
         var travelling = await db.MaterialTransferOrders
             .Include(o => o.FromPlant)
             .Include(o => o.ToPlant)
@@ -165,6 +181,7 @@ public sealed class ArrivalService : BackgroundService
         if (due.Count == 0) return travelling.Min(o => o.ArrivesAt);
 
         var messages = new List<string>();
+        // Stock credit, status change and audit commit atomically.
         await using (var transaction = await db.Database.BeginTransactionAsync())
         {
             foreach (var order in due)
@@ -186,10 +203,12 @@ public sealed class ArrivalService : BackgroundService
                     };
                     db.InventoryItems.Add(stock);
                 }
+                // Credit the shipment to the destination plant and mark the order delivered.
                 stock.Quantity += order.Quantity;
                 order.Status = "Delivered";
 
                 var summary = $"{order.Quantity:0.##} {order.Unit} {order.MaterialName}, {order.FromPlant?.City} → {order.ToPlant?.City}";
+                // Record the delivery in the audit trail.
                 var entry = AuditEntry.By(System, AuditActions.MaterialDelivered, summary);
                 entry.OrderType = "Material";
                 entry.OrderId = order.Id;
@@ -200,6 +219,7 @@ public sealed class ArrivalService : BackgroundService
             await transaction.CommitAsync();
         }
 
+        // Broadcast delivery notices.
         foreach (var message in messages)
         {
             await _hub.Clients.All.SendAsync("ReceiveDelivery", new { Message = message });

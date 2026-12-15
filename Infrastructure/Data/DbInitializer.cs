@@ -3,16 +3,20 @@ using Microsoft.EntityFrameworkCore;
 
 namespace ERPES.ControlTower.Infrastructure.Data;
 
+/// <summary>Schema upgrades, baseline seed and reset for both SQLite and PostgreSQL.</summary>
 public static class DbInitializer
 {
+    /// <summary>Creates the schema, upgrades older databases and seeds an empty one.</summary>
     public static void Initialize(ApplicationDbContext context)
     {
+        // Create missing tables, then bring older databases up to date.
         context.Database.EnsureCreated();
         EnsureUserTable(context);
         EnsureTravelSchema(context);
         EnsureEventSchema(context);
         EnsureWorkforceSchema(context);
 
+        // Seed only an empty database; an existing one is changed through reset.
         if (context.Plants.Any())
         {
             return;
@@ -54,6 +58,7 @@ public static class DbInitializer
                 );
                 """);
         }
+        // PostgreSQL: check only, never alter.
         else if (context.Database.IsNpgsql())
         {
             // The live schema is never altered here (run supabase_migration.sql). If the table exists,
@@ -89,6 +94,7 @@ public static class DbInitializer
                     "Speed" INTEGER NOT NULL
                 );
                 """);
+            // Probe a new column to see whether the upgrade already ran.
             var upgraded = context.Database
                 .SqlQueryRaw<int>("""SELECT COUNT(*) AS "Value" FROM pragma_table_info('MaterialTransferOrders') WHERE name = 'ArrivesAt'""")
                 .AsEnumerable().Single() > 0;
@@ -106,6 +112,7 @@ public static class DbInitializer
             }
             transaction.Commit();
         }
+        // PostgreSQL: fail fast when the migration script has not been run.
         else if (context.Database.IsNpgsql())
         {
             context.Database.ExecuteSqlRaw("""
@@ -133,6 +140,7 @@ public static class DbInitializer
         if (context.Database.IsSqlite())
         {
             using var transaction = context.Database.BeginTransaction();
+            // Add each missing column once.
             if (!HasColumn(context, "SimulationStates", "AutoEvents"))
             {
                 context.Database.ExecuteSqlRaw(
@@ -148,6 +156,7 @@ public static class DbInitializer
             }
             transaction.Commit();
         }
+        // PostgreSQL: all four event columns must exist.
         else if (context.Database.IsNpgsql())
         {
             context.Database.ExecuteSqlRaw("""
@@ -164,6 +173,7 @@ public static class DbInitializer
         }
     }
 
+    // SQLite column probe via pragma_table_info.
     private static bool HasColumn(ApplicationDbContext context, string table, string column) => context.Database
         .SqlQueryRaw<int>("""SELECT COUNT(*) AS "Value" FROM pragma_table_info({0}) WHERE name = {1}""", table, column)
         .AsEnumerable().Single() > 0;
@@ -174,6 +184,7 @@ public static class DbInitializer
         if (context.Database.IsSqlite())
         {
             using var transaction = context.Database.BeginTransaction();
+            // Upgrade once: add the column and settle in-flight staff orders from the old release.
             if (!HasColumn(context, "Workers", "RestUntil"))
             {
                 context.Database.ExecuteSqlRaw("""ALTER TABLE "Workers" ADD COLUMN "RestUntil" TEXT NULL;""");
@@ -185,6 +196,7 @@ public static class DbInitializer
             }
             transaction.Commit();
         }
+        // PostgreSQL: the RestUntil column must exist.
         else if (context.Database.IsNpgsql())
         {
             context.Database.ExecuteSqlRaw("""
@@ -200,6 +212,7 @@ public static class DbInitializer
 
         // The previous release counted a sent worker at the target at once and set no arrival time; it may
         // have written such orders after the upgrade above. Every order sent now has an arrival time.
+        // Idempotent; both updates share one transaction.
         using var conversion = context.Database.BeginTransaction();
         context.Database.ExecuteSqlRaw("""
             UPDATE "Workers" SET "Status" = 'OnAssignment' WHERE "Status" = 'InTransit' AND "Id" IN (
@@ -210,9 +223,11 @@ public static class DbInitializer
         conversion.Commit();
     }
 
+    // Seeds plants A-C, their stock and staff, then ExpansionSeed (D-H) and the KPI row.
     private static void SeedBaselineData(ApplicationDbContext context)
     {
 
+        // Plants use explicit ids 1-3; B and C hold surplus staff for mobility.
         var plantA = new Plant
         {
             Id = 1,
@@ -255,9 +270,11 @@ public static class DbInitializer
             Status = "Normal"
         };
 
+        // Save plants first so stock and workers can reference their ids.
         context.Plants.AddRange(plantA, plantB, plantC);
         context.SaveChanges();
 
+        // Stock per plant: quantity, safety threshold, daily consumption.
         var inventory = new List<InventoryItem>
         {
             new InventoryItem
@@ -345,6 +362,7 @@ public static class DbInitializer
         context.InventoryItems.AddRange(inventory);
         context.SaveChanges();
 
+        // Staff per plant; plant head counts must equal these rows.
         var workers = new List<Worker>
         {
             // =====================================================
@@ -395,9 +413,11 @@ public static class DbInitializer
             new Worker { FullName = "Nilüfer Sezer", EmployeeCode = "EMP-IZM-310", HomePlantId = plantC.Id, CurrentPlantId = plantC.Id, RoleOrSkill = "PLC & Otomasyon Uzmanı", SkillScore = 90, IsMobilityAccepted = true, MobilityAllowanceRate = 120, Status = "Active" }
         };
 
+        // Plants D-H are seeded separately.
         context.Workers.AddRange(workers);
         ExpansionSeed.Add(context);
 
+        // Initial KPI row; later values are derived from stored records.
         var kpi = new OperationalKpi
         {
             OtifPercent = 100,
@@ -421,6 +441,7 @@ public static class DbInitializer
         }
     }
 
+    /// <summary>Wipes all domain data and reseeds in one transaction; users and audit log are kept.</summary>
     public static void ResetToBaseline(ApplicationDbContext context, AuditEntry auditEntry, SimulationState clock)
     {
         using var transaction = context.Database.BeginTransaction();
@@ -434,6 +455,7 @@ public static class DbInitializer
         context.InventoryItems.ExecuteDelete();
         context.Plants.ExecuteDelete();
         context.SimulationStates.ExecuteDelete();
+        // Drop stale tracked entities before reseeding.
         context.ChangeTracker.Clear();
 
         SeedBaselineData(context);

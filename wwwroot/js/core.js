@@ -5,6 +5,7 @@
 // ==========================================
 let sharedAudioContext = null;
 
+// Escapes text for safe use in innerHTML and attribute values.
 function escapeHtml(value) {
     if (value === null || value === undefined) return '';
     return String(value)
@@ -15,10 +16,12 @@ function escapeHtml(value) {
         .replace(/'/g, '&#39;');
 }
 
+// Encodes a value as an escaped, quoted string literal for inline onclick arguments.
 function escapeAttrArg(value) {
     return escapeHtml(JSON.stringify(value == null ? '' : String(value)));
 }
 
+// Formats an amount in euros with Turkish digit grouping.
 function formatEur(value) {
     return `€${Number(value || 0).toLocaleString('tr-TR')}`;
 }
@@ -48,6 +51,7 @@ function findByHandler(handler, root = document) {
 // Dialogs move focus inside, keep Tab inside and give focus back when closed.
 let dialogReturnFocus = null;
 
+// Shows or hides a dialog and manages focus.
 function setModalOpen(id, open) {
     const modal = document.getElementById(id);
     if (!modal) return;
@@ -67,6 +71,7 @@ function setModalOpen(id, open) {
     }
 }
 
+// Keeps Tab and Shift+Tab inside the open dialog.
 function trapDialogFocus(event) {
     if (event.key !== 'Tab') return;
     const modal = document.querySelector('[aria-modal="true"]:not(.hidden)');
@@ -93,9 +98,11 @@ function activateRoleButtons(event) {
     event.target.click();
 }
 
+// Global keyboard handlers.
 document.addEventListener('keydown', trapDialogFocus);
 document.addEventListener('keydown', activateRoleButtons);
 
+// Lazily creates the shared audio context and resumes it if the browser suspended it.
 function getAudioContext() {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return null;
@@ -111,6 +118,7 @@ function getAudioContext() {
 // ==========================================
 // 1. SES VE BİLDİRİM MOTORU
 // ==========================================
+// Plays a short synthesized tone: sawtooth for critical, rising chime for success, one beep otherwise.
 function playAlertTone(type = 'info') {
     try {
         const ctx = getAudioContext();
@@ -148,6 +156,7 @@ function playAlertTone(type = 'info') {
     } catch (_) {}
 }
 
+// Appends an auto-dismissing toast; title and message are escaped.
 function showToast(title, message, type = 'info') {
     const container = document.getElementById('toast-container');
     if (!container) return;
@@ -196,6 +205,7 @@ function animateNumber(element, value, format) {
     }
     const duration = 1100;
     const start = performance.now();
+    // One ease-out (quartic) animation frame.
     const step = (now) => {
         const t = Math.min(1, (now - start) / duration);
         if (Number(element.dataset.value) !== to) return;

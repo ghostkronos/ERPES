@@ -14,6 +14,7 @@ public record DisruptionCoverage(int Total, int Covered)
 /// <summary>Every KPI is derived from stored records; nothing is incremented or hard-coded.</summary>
 public static class KpiCalculator
 {
+    // Only orders carried out count towards savings and costs.
     private static bool IsExecuted(string status) => status is "InTransit" or "OnSite" or "Delivered" or "Completed";
 
     /// <summary>What one order counts as saved: nothing unless it was carried out.</summary>
@@ -42,6 +43,7 @@ public static class KpiCalculator
         IEnumerable<ExternalTelemetryAlert> alerts,
         IReadOnlyCollection<WorkerTransferOrder> workers)
     {
+        // Each alert's first linked order anchors it; later orders of the same plant attach to the nearest anchor.
         var ordersById = workers.ToDictionary(o => o.Id);
         var firstOrders = alerts
             .Where(a => a.AssociatedWorkerTransferOrderId is int id && ordersById.ContainsKey(id))
@@ -50,6 +52,7 @@ public static class KpiCalculator
         var savings = firstOrders.ToDictionary(f => f.AlertId, _ => 0m);
         var byPlant = firstOrders.ToLookup(f => f.Order.ToPlantId);
 
+        // Credit each order to the alert created within seconds of it.
         foreach (var order in workers)
         {
             var owner = byPlant[order.ToPlantId]
@@ -70,6 +73,7 @@ public static class KpiCalculator
     public static async Task SaveWithKpisAsync(ApplicationDbContext db, CancellationToken cancellationToken = default)
     {
         // Joins the caller's transaction when one is open; the caller then commits.
+        // Save, recompute KPIs, save again, all in one transaction.
         await using var transaction = db.Database.CurrentTransaction == null
             ? await db.Database.BeginTransactionAsync(cancellationToken)
             : null;
@@ -82,6 +86,7 @@ public static class KpiCalculator
     /// <summary>Recomputes the KPI row from saved records; the caller saves the result.</summary>
     private static async Task RefreshAsync(ApplicationDbContext db, CancellationToken cancellationToken = default)
     {
+        // Workload spread, then worst stock cover, then money and counts.
         var kpi = await db.OperationalKpis.FirstOrDefaultAsync(cancellationToken);
         if (kpi == null) return;
 
@@ -102,6 +107,7 @@ public static class KpiCalculator
         // Summed in memory: SQLite cannot aggregate decimal columns.
         var materials = await db.MaterialTransferOrders.ToListAsync(cancellationToken);
         var workers = await db.WorkerTransferOrders.ToListAsync(cancellationToken);
+        // Totals use executed orders only.
         var executedMaterials = materials.Where(o => IsExecuted(o.Status)).ToList();
         var executedWorkers = workers.Where(o => IsExecuted(o.Status)).ToList();
 
@@ -110,6 +116,7 @@ public static class KpiCalculator
         kpi.TotalEmergencyLogisticsCostEur = executedMaterials.Sum(o => o.EstimatedCost)
             + executedWorkers.Sum(o => o.EstimatedCost);
         kpi.MobileWorkersDeployed = workers.Count(o => o.Status is "InTransit" or "OnSite");
+        // Active crises plus closed alerts that carried a recommendation (needed for coverage).
         var alerts = await db.ExternalTelemetryAlerts
             .Where(a => !a.IsResolved ||
                 a.AssociatedMaterialTransferOrderId != null || a.AssociatedWorkerTransferOrderId != null)
@@ -128,6 +135,7 @@ public static class KpiCalculator
         IEnumerable<MaterialTransferOrder> materialOrders,
         IReadOnlyCollection<WorkerTransferOrder> workers)
     {
+        // Only alerts that came with a recommendation count as disruptions.
         var disruptions = alerts
             .Where(a => a.AssociatedMaterialTransferOrderId != null || a.AssociatedWorkerTransferOrderId != null)
             .ToList();

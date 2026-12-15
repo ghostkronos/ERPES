@@ -6,11 +6,14 @@
     // ------------------------------------------------------------------
     // Logo: blinks at irregular moments, sometimes twice
     // ------------------------------------------------------------------
+    // Restarts the CSS blink animation on every logo mark.
     const blink = () => document.querySelectorAll('.mark').forEach(mark => {
         mark.classList.remove('blink');
+        // Forced reflow so the animation can restart.
         void mark.getBoundingClientRect();
         mark.classList.add('blink');
     });
+    // Schedules the next blink after 3-8 s, with a 20% chance of a quick second one.
     const scheduleBlink = () => setTimeout(() => {
         blink();
         if (Math.random() < 0.2) setTimeout(blink, 420);
@@ -21,16 +24,19 @@
     // ------------------------------------------------------------------
     // Background: slow, soft waves of colour
     // ------------------------------------------------------------------
+    // Fullscreen WebGL shader painting slow noise waves; falls back to a flat canvas.
     function startAura(canvas) {
         const gl = canvas.getContext('webgl', { antialias: false, alpha: false });
         if (!gl) { canvas.classList.add('flat'); return; }
 
+        // Compiles one shader stage.
         const compile = (type, code) => {
             const shader = gl.createShader(type);
             gl.shaderSource(shader, code);
             gl.compileShader(shader);
             return shader;
         };
+        // Link the program and upload one oversized triangle that covers the screen.
         const program = gl.createProgram();
         gl.attachShader(program, compile(gl.VERTEX_SHADER, 'attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}'));
         gl.attachShader(program, compile(gl.FRAGMENT_SHADER, `
@@ -61,6 +67,7 @@
         gl.enableVertexAttribArray(spot);
         gl.vertexAttribPointer(spot, 2, gl.FLOAT, false, 0, 0);
 
+        // Uniform locations, hex-to-RGB conversion and the colours of each theme.
         const uniforms = Object.fromEntries(['res', 'time', 'strength', 'base', 'a', 'b', 'c']
             .map(name => [name, gl.getUniformLocation(program, name)]));
         const toRgb = (hex) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
@@ -71,6 +78,7 @@
         const full = document.body.dataset.aura === 'full';
         let last = 0;
 
+        // Renders one frame at quarter resolution with the current theme palette.
         const draw = (now) => {
             // Soft shapes need few pixels: render small and let the browser scale up.
             const width = Math.ceil(window.innerWidth / 4);
@@ -89,6 +97,7 @@
             gl.drawArrays(gl.TRIANGLES, 0, 3);
         };
 
+        // Draw once, redraw on theme or size change, then loop at about 30 fps (static with reduced motion).
         draw(0);
         window.addEventListener('themechange', () => draw(performance.now()));
         window.addEventListener('resize', () => draw(performance.now()));
@@ -116,6 +125,7 @@
         let brush = null;
         let last = 0;
 
+        // Sizes the canvas for the device pixel ratio and reallocates the grid buffers.
         const resize = () => {
             const ratio = Math.min(window.devicePixelRatio || 1, 2);
             canvas.width = window.innerWidth * ratio;
@@ -126,6 +136,7 @@
             [ink, next, pushX, pushY] = [0, 1, 2, 3].map(() => new Float32Array(cols * rows));
         };
 
+        // Adds ink and push around (x, y), fading quadratically out to `reach`.
         const pour = (x, y, reach, amount, dx, dy) => {
             const c0 = Math.max(0, Math.floor((x - reach) / CELL_W));
             const c1 = Math.min(cols - 1, Math.ceil((x + reach) / CELL_W));
@@ -144,6 +155,7 @@
             }
         };
 
+        // Advances the field one tick: pointer ink, wandering sources, then advection and diffusion.
         const step = (t) => {
             if (target) {
                 // The brush trails the pointer a little, which rounds off sharp turns.
@@ -167,6 +179,7 @@
                 const y = window.innerHeight * (0.55 + 0.36 * Math.sin(t * (0.17 - k * 0.04) + k * 4.1));
                 pour(x, y, 170, 0.034, 0, 0);
             }
+            // Move ink along the push field, blend with the four neighbours, then decay.
             for (let r = 0; r < rows; r++) {
                 for (let c = 0; c < cols; c++) {
                     const i = r * cols + c;
@@ -190,6 +203,7 @@
             [ink, next] = [next, ink];
         };
 
+        // Draws one character per cell, chosen by its ink level.
         const draw = (t) => {
             pen.clearRect(0, 0, window.innerWidth, window.innerHeight);
             pen.font = '500 11px "Geist Mono", ui-monospace, monospace';
@@ -210,11 +224,13 @@
             pen.globalAlpha = 1;
         };
 
+        // Animation loop capped at about 30 fps.
         const frame = (now) => {
             if (now - last >= 32) { last = now; step(now / 1000); draw(now / 1000); }
             window.requestAnimationFrame(frame);
         };
 
+        // Pointer tracking and lifecycle.
         document.addEventListener('pointermove', (e) => {
             target = { x: e.clientX, y: e.clientY };
             brush = brush || { ...target };
@@ -225,6 +241,7 @@
         window.requestAnimationFrame(frame);
     }
 
+    // Start whichever canvases the page provides.
     const aura = document.getElementById('aura');
     if (aura) startAura(aura);
     const ascii = document.getElementById('ascii');

@@ -13,6 +13,7 @@ public sealed class LiveVesselFeed
     public const string ClientName = "vessel-feed";
 
     private const string ServiceUrl = "https://ais.openwaters.io/v1/vessels?bbox=35.5,24.5,43.5,35.5&type=70-79";
+    // Vessels outside this box are ignored.
     private const double MinLat = 35.5, MaxLat = 43.5, MinLon = 24.5, MaxLon = 35.5;
     private const int MaxVessels = 80;
 
@@ -36,6 +37,7 @@ public sealed class LiveVesselFeed
     private DateTime _nextAttempt = DateTime.MinValue;
     private volatile Snapshot? _snapshot;
 
+    /// <summary>Reads the service address and contact from configuration.</summary>
     public LiveVesselFeed(IHttpClientFactory clients, IConfiguration configuration, ILogger<LiveVesselFeed> logger)
     {
         _clients = clients;
@@ -57,6 +59,7 @@ public sealed class LiveVesselFeed
             : $"ERPES-ControlTower/1.0 ({contact})";
     }
 
+    /// <summary>Cached vessels and a Turkish status line; starts a background refresh when one is due.</summary>
     public async Task<(IReadOnlyList<LiveVesselDto> Vessels, string Status)> GetAsync()
     {
         if (!_enabled) return ([], "Canlı gemi verisi kapalı");
@@ -65,6 +68,7 @@ public sealed class LiveVesselFeed
         Task refresh;
         lock (_gate)
         {
+            // Start at most one refresh per interval.
             if (_refresh.IsCompleted && DateTime.UtcNow >= _nextAttempt)
             {
                 _nextAttempt = DateTime.UtcNow + RefreshInterval;
@@ -86,9 +90,11 @@ public sealed class LiveVesselFeed
             : "Canlı yük gemileri: Open Waters AIS");
     }
 
+    /// <summary>Whether the cached snapshot is recent enough to serve.</summary>
     private static bool IsUsable(Snapshot? snapshot) =>
         snapshot != null && DateTime.UtcNow - snapshot.FetchedAt <= StaleAfter;
 
+    /// <summary>Fetches and caches the vessel list; a failure delays the next attempt.</summary>
     private async Task RefreshAsync()
     {
         try
@@ -111,6 +117,7 @@ public sealed class LiveVesselFeed
         }
     }
 
+    /// <summary>Parses the feature list into the newest position per vessel, capped at the maximum.</summary>
     private static List<LiveVesselDto> Read(JsonElement root)
     {
         // The list sits at root.features or one level deeper, at root.features.features.
@@ -128,6 +135,7 @@ public sealed class LiveVesselFeed
             .ToList();
     }
 
+    /// <summary>Maps one feature to a cargo vessel, or null when it is malformed, not allowed, stale or outside the area.</summary>
     private static LiveVesselDto? ToCargoVessel(JsonElement feature)
     {
         if (feature.ValueKind != JsonValueKind.Object
@@ -143,6 +151,7 @@ public sealed class LiveVesselFeed
         if (!source.StartsWith("station:", StringComparison.Ordinal) && !source.StartsWith("udp:", StringComparison.Ordinal))
             return null;
 
+        // Cargo vessels only (AIS type 70-79) with an MMSI.
         var type = Number(properties, "type");
         var mmsi = Number(properties, "mmsi");
         if (Text(properties, "kind") != "vessel" || type is not (>= 70 and <= 79) || mmsi == null) return null;
@@ -152,6 +161,7 @@ public sealed class LiveVesselFeed
             || DateTime.UtcNow - seen > SeenWithin)
             return null;
 
+        // GeoJSON order is [longitude, latitude].
         double longitude = at[0].GetDouble(), latitude = at[1].GetDouble();
         if (latitude < MinLat || latitude > MaxLat || longitude < MinLon || longitude > MaxLon) return null;
 
@@ -172,12 +182,14 @@ public sealed class LiveVesselFeed
     }
 
     // An out-of-range number parses as infinity, which cannot be sent back as JSON.
+    /// <summary>Finite numeric property or null.</summary>
     private static double? Number(JsonElement element, string name) =>
         element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number
             && value.GetDouble() is var number && double.IsFinite(number)
             ? number
             : null;
 
+    /// <summary>Trimmed string property or empty.</summary>
     private static string Text(JsonElement element, string name)
     {
         if (!element.TryGetProperty(name, out var value) || value.ValueKind != JsonValueKind.String)

@@ -24,6 +24,7 @@ public class AppUser
     public static string NormalizeEmail(string email) => email.Trim().ToLowerInvariant();
 }
 
+/// <summary>Role names stored on AppUser.Role.</summary>
 public static class UserRoles
 {
     public const string Viewer = "Viewer";

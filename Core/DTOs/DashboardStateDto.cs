@@ -2,6 +2,7 @@ using ERPES.ControlTower.Core.Entities;
 
 namespace ERPES.ControlTower.Core.DTOs;
 
+/// <summary>Full dashboard snapshot returned by the state endpoint.</summary>
 public class DashboardStateDto
 {
     public OperationalKpi Kpis { get; set; } = new();

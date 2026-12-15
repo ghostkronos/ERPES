@@ -120,10 +120,13 @@ CREATE TABLE IF NOT EXISTS "AppUsers" (
     "SecurityStamp" VARCHAR(64) NOT NULL,
     "CreatedAt" TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+-- Unique e-mail; registration relies on it to resolve races.
 CREATE UNIQUE INDEX IF NOT EXISTS "IX_AppUsers_Email" ON "AppUsers" ("Email");
 
 -- Parola özetleri Supabase'in herkese açık REST API'sinden okunamasın.
 -- Uygulama tablo sahibi (postgres) olarak bağlandığı için etkilenmez.
+-- Revoke public REST API access to the password table (idempotent).
+-- Same revoke for the audit log.
 DO $$
 BEGIN
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
@@ -164,14 +167,17 @@ CREATE TABLE IF NOT EXISTS "SimulationStates" (
     "AnchorSimUtc" TIMESTAMPTZ NOT NULL,
     "Speed" INTEGER NOT NULL
 );
+-- Journey timestamps (demo-clock times) on both order tables.
 ALTER TABLE "MaterialTransferOrders" ADD COLUMN IF NOT EXISTS "DepartedAt" TIMESTAMPTZ NULL;
 ALTER TABLE "MaterialTransferOrders" ADD COLUMN IF NOT EXISTS "ArrivesAt" TIMESTAMPTZ NULL;
 ALTER TABLE "WorkerTransferOrders" ADD COLUMN IF NOT EXISTS "DepartedAt" TIMESTAMPTZ NULL;
 ALTER TABLE "WorkerTransferOrders" ADD COLUMN IF NOT EXISTS "ArrivesAt" TIMESTAMPTZ NULL;
 -- Eski kodla onaylanan sevkiyatların stoku onay anında eklenmişti.
+-- Old code credited stock at approval, so those shipments count as delivered.
 UPDATE "MaterialTransferOrders" SET "Status" = 'Delivered' WHERE "Status" = 'InTransit' AND "ArrivesAt" IS NULL;
 
 -- 9c. KONUMA BAĞLI BEKLEMELER VE OTOMATİK OLAYLAR
+-- Hold window columns and the random-event switch.
 ALTER TABLE "ExternalTelemetryAlerts" ADD COLUMN IF NOT EXISTS "LocationCode" VARCHAR(40) NULL;
 ALTER TABLE "ExternalTelemetryAlerts" ADD COLUMN IF NOT EXISTS "HoldFrom" TIMESTAMPTZ NULL;
 ALTER TABLE "ExternalTelemetryAlerts" ADD COLUMN IF NOT EXISTS "HoldUntil" TIMESTAMPTZ NULL;
@@ -180,6 +186,7 @@ ALTER TABLE "SimulationStates" ADD COLUMN IF NOT EXISTS "AutoEvents" BOOLEAN NOT
 -- 9d. PERSONEL VARIŞI VE DİNLENME SÜRESİ
 -- Yalnızca sütun yokken çalışır: eski kod personeli görevlendirme anında hedef tesise saymıştı.
 -- Betik yeniden çalıştırıldığında yoldaki emirler değiştirilmez.
+-- One-time upgrade, guarded by the missing RestUntil column.
 DO $$
 BEGIN
     IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public'
@@ -191,6 +198,7 @@ BEGIN
 END $$;
 
 -- Önceki sürümün varış zamanı olmadan açtığı emirler de zaten hedef tesise sayılmıştır (tekrar çalıştırılabilir).
+-- Re-runnable: orders without ArrivesAt are already counted at the target, so mark them OnSite.
 UPDATE "Workers" SET "Status" = 'OnAssignment' WHERE "Status" = 'InTransit' AND "Id" IN (
     SELECT "WorkerId" FROM "WorkerTransferOrders" WHERE "Status" = 'InTransit' AND "ArrivesAt" IS NULL);
 UPDATE "WorkerTransferOrders" SET "Status" = 'OnSite' WHERE "Status" = 'InTransit' AND "ArrivesAt" IS NULL;
@@ -198,6 +206,7 @@ UPDATE "WorkerTransferOrders" SET "Status" = 'OnSite' WHERE "Status" = 'InTransi
 -- 10. HERKESE AÇIK API ERİŞİMİNİ KAPAT
 -- Uygulama tablo sahibi (postgres) olarak bağlanır; anon ve authenticated rollerinin
 -- hiçbir tabloya erişmesi gerekmez. Sonradan açılan tablolar da otomatik açılmaz.
+-- Revoke anon/authenticated privileges on all app tables, sequences and future objects.
 DO $$
 DECLARE
     api_role TEXT;
@@ -213,5 +222,6 @@ BEGIN
 END $$;
 
 -- İNDEKSLER (LINQ Performans Optimizasyonu)
+-- Supports the mobility candidate query.
 CREATE INDEX IF NOT EXISTS "IX_Workers_Mobility_Skill" ON "Workers" ("IsMobilityAccepted", "Status", "RoleOrSkill", "MobilityAllowanceRate", "SkillScore" DESC);
 CREATE INDEX IF NOT EXISTS "IX_Inventory_Material_Plant" ON "InventoryItems" ("MaterialCode", "PlantId");

@@ -13,11 +13,13 @@ function plantsNeedingAttention(plants) {
     return (plants || []).filter(p => p.status !== 'Normal' || getThresholdBreaches([p]).length > 0);
 }
 
+// Hero title and lead: the worst situation first (troubled plants, pending proposals, else calm).
 function renderHeadline(state, pending) {
     const troubled = plantsNeedingAttention(state.plants);
     const breaches = getThresholdBreaches(state.plants);
     const openAlert = (state.activeAlerts || []).find(a => !a.isResolved);
 
+    // Title by priority: troubled plants, then pending proposals, then all-clear.
     const title = troubled.length === 1 ? 'Bir tesis dikkatinizi istiyor.'
         : troubled.length > 1 ? `${troubled.length} tesis dikkatinizi istiyor.`
         : pending > 0 ? `${pending} öneri kararınızı bekliyor.`
@@ -27,6 +29,7 @@ function renderHeadline(state, pending) {
         : openAlert ? cleanTitle(openAlert.title)
         : 'Tüm tesisler ve tedarik hatları dengede.';
 
+    // Write date, title, lead and the action button.
     document.getElementById('hero-date').textContent =
         new Date().toLocaleDateString('tr-TR', { weekday: 'long', day: 'numeric', month: 'long' });
     document.getElementById('hero-title').textContent = title;
@@ -59,12 +62,14 @@ function renderWorkloadRange(plants) {
 // Small visuals under the indicators, each drawn from the same data as its number.
 function renderKpiMeters(state) {
     const kpis = state.kpis || {};
+    // Sets a meter's width (clamped to 0..100) and an optional colour.
     const set = (id, percent, colour) => {
         const bar = document.getElementById(id);
         bar.style.setProperty('--w', `${Math.max(0, Math.min(100, percent))}%`);
         if (colour) bar.style.setProperty('--c', colour);
     };
 
+    // OTIF meter turns red below 95%.
     const otif = Number(kpis.otifPercent ?? 100);
     set('kpi-otif-bar', otif, otif >= 95 ? 'var(--ok)' : 'var(--bad)');
 
@@ -76,14 +81,17 @@ function renderKpiMeters(state) {
 
     renderWorkloadRange(state.plants || []);
 
+    // Savings share = avoided penalty / (avoided penalty + emergency logistics cost).
     const saved = Number(kpis.totalAvoidedPenaltyEur ?? 0);
     const cost = Number(kpis.totalEmergencyLogisticsCostEur ?? 0);
     set('kpi-savings-bar', saved + cost > 0 ? saved / (saved + cost) * 100 : 0);
 }
 
+// Redraws the whole overview from one state snapshot.
 function renderOverview(state) {
     const pending = countPendingRecommendations(state);
 
+    // Pending-recommendation badge in the menu.
     const badge = document.getElementById('nav-pending-badge');
     badge.textContent = pending;
     badge.classList.toggle('hidden', pending === 0);
@@ -92,6 +100,7 @@ function renderOverview(state) {
 
     renderHeadline(state, pending);
 
+    // Status strip: active risks, pending approvals, threshold warnings.
     const stats = [
         { label: 'Aktif risk', value: Number(state.kpis?.activeCrisisCount ?? 0), colour: 'var(--bad)' },
         { label: 'Onay bekleyen', value: pending, colour: 'var(--accent)' },
@@ -100,6 +109,7 @@ function renderOverview(state) {
     document.getElementById('overview-status').innerHTML = stats.map(s => `
         <a href="#/kriz"><b style="${s.value > 0 ? `--c:${s.colour}` : ''}">${s.value}</b> ${s.label}</a>`).join('');
 
+    // One row per plant: city, status, crew and a load meter.
     const statusLabels = { Critical: 'Kritik risk', Warning: 'Uyarı', Normal: 'Dengeli' };
     document.getElementById('overview-plants').innerHTML = (state.plants || []).map(plant => {
         const load = Number(plant.activeCapacityPercent);
@@ -118,6 +128,7 @@ function renderOverview(state) {
 // Live cargo flights from the radar feed; company flights are listed with their plants.
 let cargoListHtml = '';
 
+// Lists up to 20 non-company flights; rebuilds only when the markup changes.
 function renderCargoFlights(radar) {
     const list = document.getElementById('overview-flights');
     const flights = (radar.aircraft || []).filter(a => !a.isCompanyFleet).slice(0, 20);
@@ -135,6 +146,7 @@ function renderCargoFlights(radar) {
         }).join('');
     if (html === cargoListHtml) return;
     cargoListHtml = html;
+    // Keep keyboard focus on the same row across the rebuild.
     const focused = list.contains(document.activeElement) ? document.activeElement.getAttribute('onclick') : null;
     list.innerHTML = html;
     findByHandler(focused, list)?.focus({ preventScroll: true });

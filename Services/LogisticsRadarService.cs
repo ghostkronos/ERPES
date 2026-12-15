@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace ERPES.ControlTower.Services;
 
+/// <summary>Builds the radar snapshot: simulated company fleet, order vehicles and live traffic overlays.</summary>
 public class LogisticsRadarService
 {
     private readonly LiveCargoFeed _cargoFeed;
@@ -22,6 +23,7 @@ public class LogisticsRadarService
         _scopeFactory = scopeFactory;
     }
 
+    /// <summary>Assembles one radar snapshot at the current demo-clock time.</summary>
     public async Task<LogisticsRadarDto> GetLiveRadarSnapshotAsync()
     {
         using var scope = _scopeFactory.CreateScope();
@@ -30,6 +32,7 @@ public class LogisticsRadarService
         var clock = _clock.Current;
         var simNow = clock.At(DateTime.UtcNow);
 
+        // Holds that can still shape a trip, and the open orders that need a vehicle.
         var holds = await HoldSchedule.LoadAsync(dbContext, simNow);
 
         var activeMaterialOrders = await dbContext.MaterialTransferOrders
@@ -45,6 +48,7 @@ public class LogisticsRadarService
             .Where(w => w.Status == "InTransit" || w.Status == "Proposed")
             .ToListAsync();
 
+        // Holds still in force become radar events; affected unit codes are filled in while units move.
         var events = holds
             .Where(a => a.HoldFrom != null && a.HoldUntil > simNow && FleetCatalog.Location(a.LocationCode) != null)
             .OrderBy(a => a.HoldUntil)
@@ -57,13 +61,16 @@ public class LogisticsRadarService
             .ToList();
 
         // Both feeds start together, so a first load waits for the slower one only.
+        // Both feeds start together, so a first load waits for the slower one only.
         var vesselTask = _vesselFeed.GetAsync();
         var (liveFlights, flightSourceStatus) = await _cargoFeed.GetAsync();
         var (liveVessels, liveVesselStatus) = await vesselTask;
+        // Company fleet first, then live flights.
         var aircraft = FleetCatalog.Aircraft.Select(spec => Flight(spec, holds, simNow, events)).ToList();
         aircraft.AddRange(liveFlights);
         var vessels = FleetCatalog.Ships.Select(spec => Vessel(spec, holds, simNow, events)).ToList();
 
+        // Order vehicles ride their own schedule; fixed trucks follow holds.
         var landVehicles = GetLandVehicles(activeMaterialOrders, activeWorkerOrders, simNow);
         foreach (var vehicle in landVehicles) PlaceOrderVehicle(vehicle, simNow);
         landVehicles.AddRange(FleetCatalog.Trucks.Select(spec => Truck(spec, holds, simNow, events)));
@@ -83,6 +90,7 @@ public class LogisticsRadarService
         };
     }
 
+    /// <summary>Creates a vehicle for each proposed or travelling material order and each worker shuttle.</summary>
     private List<LandVehiclePositionDto> GetLandVehicles(
         List<MaterialTransferOrder> activeMaterialOrders,
         List<WorkerTransferOrder> activeWorkerOrders,
@@ -91,6 +99,7 @@ public class LogisticsRadarService
         var list = new List<LandVehiclePositionDto>();
 
         // Add any active emergency MaterialTransferOrders dynamically to the Land Fleet
+        // Skip orders with a missing plant or that already arrived.
         foreach (var order in activeMaterialOrders)
         {
             if (order.FromPlant == null || order.ToPlant == null) continue;
@@ -126,10 +135,12 @@ public class LogisticsRadarService
         }
 
         // One shuttle per departure: workers sent together travel together.
+        // Group by route, status and departure hour.
         var shuttles = activeWorkerOrders
             .Where(w => w.FromPlant != null && w.ToPlant != null && (w.Status == "Proposed" || w.ArrivesAt > simNow))
             .GroupBy(w => (w.FromPlantId, w.ToPlantId, w.Status, w.DepartedAt?.Ticks / TimeSpan.TicksPerHour));
 
+        // One shuttle vehicle per group.
         foreach (var grp in shuttles)
         {
             var first = grp.First();
@@ -163,6 +174,7 @@ public class LogisticsRadarService
         return list;
     }
 
+    /// <summary>Speed in km/h after applying simulated traffic.</summary>
     private static int TrafficSpeed(double kmh, DateTime simNow) => (int)Math.Round(kmh * TrafficModel.SpeedShare(simNow));
 
     // A proposal also tells how long the road would take if it left now.
@@ -174,6 +186,7 @@ public class LogisticsRadarService
         return $"{note} · tahmini yol {(int)trip.TotalHours} sa {trip.Minutes} dk";
     }
 
+    /// <summary>License-plate province code of a plant's city; 34 as fallback.</summary>
     private static string PlateProvince(string plantCode) => plantCode switch
     {
         "PLANT-A" => "41", "PLANT-B" => "16", "PLANT-C" => "35", "PLANT-D" => "59",
@@ -182,6 +195,7 @@ public class LogisticsRadarService
     };
 
     // Order vehicles follow the order's own times; holds do not delay them.
+    /// <summary>Sets the vehicle's position from the share of its trip elapsed.</summary>
     private static void PlaceOrderVehicle(LandVehiclePositionDto vehicle, DateTime simNow)
     {
         var share = vehicle.DepartedAt is DateTime departed && vehicle.ArrivesAt is DateTime arrives
@@ -196,9 +210,11 @@ public class LogisticsRadarService
     /// <summary>Where a looping company unit is and what its ETA says.</summary>
     private record Motion(RoutePoint Point, string Eta, bool Standing, RouteWait? Hold);
 
+    /// <summary>Computes timing, position and ETA text for a looping unit and flags it on the events it is held by.</summary>
     private static Motion Move(RoutedUnitDto unit, FleetUnit spec, List<ExternalTelemetryAlert> holds,
         DateTime simNow, List<RadarEventDto> events)
     {
+        // Current trip with its waits.
         var trip = HoldSchedule.At(simNow, spec.Travel, spec.Phase, HoldSchedule.On(spec, holds));
 
         // One hold is reported: the current one, else the next, else the last of this trip.
@@ -207,10 +223,12 @@ public class LogisticsRadarService
         var length = hold?.Length ?? TimeSpan.Zero;
         var departed = trip.Departed + earlier;
         var waiting = hold != null && hold.From <= simNow && simNow < hold.Until;
+        // Progress along the path: before the hold, standing at it, or after it.
         var share = hold == null || simNow < hold.From ? (simNow - departed) / trip.Travel
             : waiting ? hold.Share
             : (simNow - departed - length) / trip.Travel;
 
+        // Timing and hold fields the client uses to animate the unit.
         unit.Path = spec.Track.Path;
         unit.DepartedAt = departed;
         unit.ArrivesAt = departed + trip.Travel + length;
@@ -219,12 +237,14 @@ public class LogisticsRadarService
         unit.HeldUntil = hold?.Until;
         unit.IsAffected = hold != null && hold.Until > simNow;
 
+        // Register this unit on every active event that holds it.
         foreach (var id in trip.Waits.Where(w => w.Until > simNow).SelectMany(w => w.AlertIds))
         {
             var affected = events.FirstOrDefault(e => e.AlertId == id)?.AffectedUnitCodes;
             if (affected != null && !affected.Contains(spec.Id)) affected.Add(spec.Id);
         }
 
+        // ETA text: held, already arrived, or on the way (late if any wait).
         var arrived = trip.Arrives <= simNow;
         string eta;
         if (unit.IsAffected)
@@ -243,6 +263,7 @@ public class LogisticsRadarService
             unit.IsAffected ? hold : null);
     }
 
+    /// <summary>Radar entry for a company flight.</summary>
     private static AircraftPositionDto Flight(AircraftSpec spec, List<ExternalTelemetryAlert> holds,
         DateTime simNow, List<RadarEventDto> events)
     {
@@ -275,6 +296,7 @@ public class LogisticsRadarService
         return flight;
     }
 
+    /// <summary>Radar entry for a company ship.</summary>
     private static VesselPositionDto Vessel(ShipSpec spec, List<ExternalTelemetryAlert> holds,
         DateTime simNow, List<RadarEventDto> events)
     {
@@ -302,6 +324,7 @@ public class LogisticsRadarService
         return vessel;
     }
 
+    /// <summary>Radar entry for a company truck.</summary>
     private static LandVehiclePositionDto Truck(TruckSpec spec, List<ExternalTelemetryAlert> holds,
         DateTime simNow, List<RadarEventDto> events)
     {
@@ -329,6 +352,7 @@ public class LogisticsRadarService
         return vehicle;
     }
 
+    /// <summary>Turkish "time left" text in days, hours or minutes.</summary>
     private static string Remaining(DateTime? arrivesAt, DateTime simNow)
     {
         var left = arrivesAt - simNow ?? TimeSpan.Zero;

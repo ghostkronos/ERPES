@@ -1,5 +1,6 @@
 namespace ERPES.ControlTower.Core.Entities;
 
+/// <summary>Crisis alert raised from external telemetry or random events, with cost and optional hold window.</summary>
 public class ExternalTelemetryAlert
 {
     public int Id { get; set; }

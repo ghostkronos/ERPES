@@ -12,6 +12,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace ERPES.ControlTower.Controllers;
 
+/// <summary>Telemetry ingest (queue only) and recent alert listing.</summary>
 [ApiController]
 [Route("api/v1/telemetry")]
 public class TelemetryController : ControllerBase
@@ -35,6 +36,7 @@ public class TelemetryController : ControllerBase
         [FromServices] ChannelWriter<TelemetryDto> channel,
         [FromServices] IConfiguration configuration)
     {
+        // Authorize: valid API key or admin session; otherwise 401/403.
         if (!HasValidApiKey(configuration["Telemetry:ApiKey"]) && !User.IsInRole(UserRoles.Admin))
         {
             return User.Identity?.IsAuthenticated == true
@@ -42,11 +44,13 @@ public class TelemetryController : ControllerBase
                 : Unauthorized(new { error = "Geçerli bir API anahtarı gerekiyor." });
         }
 
+        // Validate hold location against the static catalog.
         if (payload.LocationCode != null && FleetCatalog.Location(payload.LocationCode) == null)
             return BadRequest(new { error = "Bilinmeyen konum kodu." });
         if (payload.LocationCode != null && !EventCatalog.HoldsSomeone(payload))
             return BadRequest(new { error = "Uçak arızası için bu havalimanını kullanan bir uçuş kodu gerekiyor." });
 
+        // Request path only enqueues; the background consumer does the work.
         _logger.LogInformation("Telemetry payload queued: Source={Source}, Event={Event}",
             payload.SourceType, payload.EventType);
 
@@ -54,6 +58,7 @@ public class TelemetryController : ControllerBase
         return Accepted(new IngestResultDto());
     }
 
+    /// <summary>Returns the 20 latest alerts, optionally only unresolved ones.</summary>
     [HttpGet("alerts")]
     public async Task<ActionResult<List<ExternalTelemetryAlert>>> GetAlerts([FromQuery] bool? unresolvedOnly)
     {
@@ -70,6 +75,7 @@ public class TelemetryController : ControllerBase
         return Ok(alerts);
     }
 
+    // Constant-time key comparison; placeholder keys never count.
     private bool HasValidApiKey(string? expected) =>
         !string.IsNullOrWhiteSpace(expected) &&
         // The example file's placeholder is public: it never counts as a key.

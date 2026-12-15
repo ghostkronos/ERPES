@@ -33,14 +33,17 @@ public class SimulationController : ControllerBase
         _hubContext = hubContext;
     }
 
+    /// <summary>Returns the current demo clock reading.</summary>
     [HttpGet("clock")]
     public ActionResult<ClockDto> GetClock() => Ok(ClockDto.From(_clock.Current));
 
+    /// <summary>Changes speed, jumps forward or returns to today; serialized by the mutation lock.</summary>
     [HttpPut("clock")]
     [Authorize(Policy = Policies.Administer)]
     public Task<IActionResult> ChangeClock([FromBody] ClockChangeDto dto) =>
         _ingestionChannel.RunExclusiveAsync(() => ApplyChangeAsync(dto));
 
+    // Validates the request, applies it in one transaction, then publishes and broadcasts.
     private async Task<IActionResult> ApplyChangeAsync(ClockChangeDto dto)
     {
         if (dto.Speed is int requested && !SimClock.Speeds.Contains(requested))
@@ -51,6 +54,7 @@ public class SimulationController : ControllerBase
         if ((dto.JumpTo is null ? 0 : 1) + (dto.AdvanceMinutes is null ? 0 : 1) + (dto.ResetToNow ? 1 : 0) > 1)
             return BadRequest(new { error = "Tek seferde yalnızca bir zaman değişikliği yapılabilir." });
 
+        // Compute the target demo time for the requested move.
         var realNow = DateTime.UtcNow;
         var simNow = _clock.Current.At(realNow);
         var target = simNow;
@@ -71,6 +75,7 @@ public class SimulationController : ControllerBase
         var next = new ClockReading(realNow, target, dto.Speed ?? _clock.Current.Speed,
             dto.AutoEvents ?? _clock.Current.AutoEvents);
 
+        // Persist the new clock and audit entry atomically; the in-memory clock changes only after commit.
         await using var transaction = await _dbContext.Database.BeginTransactionAsync();
         if (dto.ResetToNow) await SimClock.ShiftTravellingOrdersAsync(_dbContext, realNow - simNow);
 
@@ -86,6 +91,7 @@ public class SimulationController : ControllerBase
         await _dbContext.SaveChangesAsync();
         await transaction.CommitAsync();
 
+        // Publish after commit, then notify all connected dashboards.
         _clock.Publish(next);
         var result = ClockDto.From(next);
         await _hubContext.Clients.All.SendAsync("ReceiveClockUpdate", result);
