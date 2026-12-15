@@ -2,6 +2,7 @@
 // Tailwind colour names are bound to CSS variables, so every utility class follows the theme.
 (() => {
     const SHADES = [50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950];
+    // Maps a space-separated list of 11 hex values onto the shade numbers.
     const ramp = (list) => Object.fromEntries(SHADES.map((shade, i) => [shade, list.split(' ')[i]]));
 
     // Light mode mirrors each ramp: "300" stays "readable text", "950" stays "page-coloured".
@@ -28,15 +29,19 @@
         }
     };
 
+    // Converts 'rrggbb' to 'r g b' so it works inside rgb(var(...) / alpha).
     const rgb = (hex) => [0, 2, 4].map(i => parseInt(hex.slice(i, i + 2), 16)).join(' ');
+    // Builds the CSS custom-property declarations for one palette.
     const variables = (palette) => Object.entries(palette).map(([name, value]) => typeof value === 'string'
         ? `--tw-c-${name}:${rgb(value)};`
         : SHADES.map(shade => `--tw-c-${name}-${shade}:${rgb(value[shade])};`).join('')).join('');
 
+    // Inject the variables for both themes.
     const style = document.createElement('style');
     style.textContent = `:root{${variables(PALETTES.light)}}:root[data-theme="dark"]{${variables(PALETTES.dark)}}`;
     document.head.appendChild(style);
 
+    // Bind Tailwind colour names to the variables (only when the CDN build is present).
     if (window.tailwind) {
         const bound = (name) => `rgb(var(--tw-c-${name}) / <alpha-value>)`;
         const colors = { white: bound('white') };
@@ -58,6 +63,7 @@
     try { saved = window.localStorage.getItem('erpes.theme'); } catch (_) { /* default */ }
     document.documentElement.dataset.theme = saved === 'dark' ? 'dark' : 'light';
 
+    // Flips the theme, remembers it and announces it through the 'themechange' event.
     window.toggleTheme = () => {
         const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
         document.documentElement.dataset.theme = next;

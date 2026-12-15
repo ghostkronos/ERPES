@@ -9,6 +9,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace ERPES.ControlTower.Controllers;
 
+/// <summary>Administrator-only user listing and role management.</summary>
 [ApiController]
 [Route("api/v1/users")]
 [Authorize(Policy = Policies.Administer)]
@@ -32,6 +33,7 @@ public class UsersController : ControllerBase
         _configuration = configuration;
     }
 
+    /// <summary>Lists all accounts.</summary>
     [HttpGet]
     public async Task<ActionResult<List<UserDto>>> GetUsers()
     {
@@ -42,10 +44,12 @@ public class UsersController : ControllerBase
     private UserDto ToDto(AppUser user) =>
         UserDto.From(user) with { IsOwner = AdminBootstrapper.IsOwner(_configuration, user) };
 
+    /// <summary>Changes a user's role under the mutation lock.</summary>
     [HttpPut("{id:int}/role")]
     public Task<IActionResult> ChangeRole(int id, [FromBody] ChangeRoleDto dto) =>
         _ingestionChannel.RunExclusiveAsync(() => ApplyRoleChangeAsync(id, dto));
 
+    // Guards: caller still admin, valid role, no self-change, owner stays admin.
     private async Task<IActionResult> ApplyRoleChangeAsync(int id, ChangeRoleDto dto)
     {
         // Re-checked inside the lock: a parallel request may have just demoted the caller.
@@ -67,6 +71,7 @@ public class UsersController : ControllerBase
         if (dto.Role != UserRoles.Admin && user.Role == UserRoles.Admin && AdminBootstrapper.IsOwner(_configuration, user))
             return StatusCode(StatusCodes.Status403Forbidden, new { error = "Ana yönetici hesabının rolü değiştirilemez." });
 
+        // Audit only real changes.
         if (user.Role != dto.Role)
         {
             _dbContext.AuditEntries.Add(AuditEntry.By(User.GetActor(), AuditActions.RoleChanged,

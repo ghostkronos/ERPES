@@ -1,5 +1,6 @@
 // Plant cards and threshold checks.
 
+// Turkish warnings for plants over the line-load limit and stock items under the critical days.
 function getThresholdBreaches(plants) {
     const formatTr = (n) => Number(n).toLocaleString('tr-TR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
     return (plants || []).flatMap(plant => {
@@ -20,6 +21,7 @@ const PLANT_TABS = ['vehicles', 'workers', 'stock'];
 let plantTabMove = null; // the tab a card just left, so its highlight can slide
 let plantCardsHtml = '';
 
+// Selects a card's tab; remembers the previous one so the highlight can slide.
 function switchPlantSubTab(plantCode, tabName) {
     plantTabMove = { plantCode, from: PLANT_TABS.indexOf(plantSubTabs[plantCode] || 'vehicles') };
     plantSubTabs[plantCode] = tabName;
@@ -36,6 +38,7 @@ function animatePlantCards() {
     setTimeout(() => container.classList.remove('animate'), 1700);
 }
 
+// Radar units serving the plant: land by source or target, sea and air by target.
 function getVehiclesForPlant(plantCode) {
     const land = (currentRadar?.landVehicles || []).filter(v => v.targetPlantCode === plantCode || v.sourcePlantCode === plantCode);
     const sea = (currentRadar?.vessels || []).filter(v => v.targetPlantCode === plantCode);
@@ -43,6 +46,7 @@ function getVehiclesForPlant(plantCode) {
     return { land, sea, air, total: land.length + sea.length + air.length };
 }
 
+// Workers whose current or home plant is this one.
 function getWorkersForPlant(plant) {
     const allWorkers = currentState?.mobileWorkers || workforceData?.workers || [];
     return allWorkers.filter(w => w.currentPlantId === plant.id || w.homePlantId === plant.id);
@@ -61,6 +65,7 @@ function vehicleRow(type, code, icon, colour, title, cargo, eta, alert) {
         </div>`;
 }
 
+// Fleet tab: land, air and sea rows plus a count line.
 function fleetList(fleet) {
     const land = fleet.land.map(v => vehicleRow('land', v.vehicleCode,
         isShuttleUnit(v) ? 'fa-van-shuttle' : 'fa-truck-fast', 'var(--ok)',
@@ -77,6 +82,7 @@ function fleetList(fleet) {
         ${[...land, ...air, ...sea].join('')}`;
 }
 
+// Workers tab: status tag and action per worker, those transferred in listed first.
 function workerList(plant, plantWorkers, activeCount) {
     const sorted = [...plantWorkers].sort((a, b) => {
         const aIn = a.homePlantId !== a.currentPlantId && a.currentPlantId === plant.id ? 1 : 0;
@@ -136,6 +142,7 @@ function workerList(plant, plantWorkers, activeCount) {
         ${rows}`;
 }
 
+// Stock tab: one meter per inventory item.
 function stockList(plant) {
     const items = (plant.inventoryItems || []).map(item => {
         const critical = item.timeToSurviveDays < CRITICAL_STOCK_DAYS;
@@ -159,6 +166,7 @@ function stockList(plant) {
     return `<div class="text-[11px] muted pb-1">Emniyet stokları</div>${items}`;
 }
 
+// Incoming, proposed and outgoing assignments for the plant, if any.
 function assignmentBanner(plant) {
     const transfers = currentState?.workerTransfers || [];
     const incoming = transfers.filter(t => t.toPlantId === plant.id && OPEN_ASSIGNMENT_STATUSES.includes(t.status));
@@ -189,6 +197,7 @@ function assignmentBanner(plant) {
         </div>`;
 }
 
+// Markup of one plant card: header, gauge, facts, assignments, tab bar and list.
 function plantCard(plant) {
     const plantCode = plant.code;
     const activeTab = plantSubTabs[plantCode] || 'vehicles';
@@ -251,6 +260,7 @@ function plantCard(plant) {
         </article>`;
 }
 
+// Renders all plant cards, keeping scroll positions and focus.
 function renderPlantCards(plants) {
     const container = document.getElementById('plant-cards-container');
     if (!container) return;

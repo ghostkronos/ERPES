@@ -19,6 +19,7 @@ public sealed class RandomEventService : BackgroundService
     private readonly ILogger<RandomEventService> _logger;
     private readonly TimeSpan _minRealGap;
 
+    /// <summary>Reads the minimum real-time gap between events from configuration.</summary>
     public RandomEventService(SimClock clock, IngestionChannel channel, IServiceScopeFactory scopes,
         IConfiguration configuration, ILogger<RandomEventService> logger)
     {
@@ -29,8 +30,10 @@ public sealed class RandomEventService : BackgroundService
         _minRealGap = TimeSpan.FromSeconds(configuration.GetValue("Events:MinRealSeconds", 30));
     }
 
+    /// <summary>Each tick, queues an event when the demo clock passes the scheduled time.</summary>
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        // Next demo time to emit; null when automatic events are off.
         DateTime? nextAt = null;
         var lastSim = DateTime.MinValue;
         var lastEmitted = DateTime.MinValue;
@@ -48,6 +51,7 @@ public sealed class RandomEventService : BackgroundService
             // Newly switched on, or the clock was moved back: start over from here.
             if (nextAt == null || simNow < lastSim) nextAt = simNow + Gap();
             lastSim = simNow;
+            // Wait while paused, not yet due, or too soon in real time.
             if (reading.Speed == 0 || simNow < nextAt || DateTime.UtcNow - lastEmitted < _minRealGap) continue;
 
             try
@@ -66,12 +70,14 @@ public sealed class RandomEventService : BackgroundService
     // 2 to 10 demo hours, 6 on average.
     private static TimeSpan Gap() => TimeSpan.FromHours(2 + Random.Shared.NextDouble() * 8);
 
+    /// <summary>Queues one random event unless too many crises are already open.</summary>
     private async Task<bool> TryEmitAsync()
     {
         if (!_clock.Current.AutoEvents) return false;
         using var scope = _scopes.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         var simNow = _clock.Now;
+        // Open alerts and holds still in force.
         var alerts = await db.ExternalTelemetryAlerts
             .Where(a => !a.IsResolved || a.HoldUntil > simNow)
             .ToListAsync();

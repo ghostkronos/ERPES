@@ -8,6 +8,7 @@ public static class TrafficModel
 {
     private static readonly TimeSpan LocalOffset = TimeSpan.FromHours(3);
 
+    /// <summary>Share of free-flow speed at a UTC instant, by local hour (rush hours are slowest).</summary>
     public static double SpeedShare(DateTime utc) => (utc + LocalOffset).Hour switch
     {
         >= 7 and < 10 => 0.65,
@@ -17,6 +18,7 @@ public static class TrafficModel
         _ => 1.0
     };
 
+    /// <summary>Turkish traffic label for the speed share.</summary>
     public static string Level(DateTime utc) => SpeedShare(utc) switch
     {
         < 0.7 => "yoğun",
@@ -27,6 +29,7 @@ public static class TrafficModel
     /// <summary>Arrival time of a trip that needs <paramref name="freeFlow"/> on an empty road.</summary>
     public static DateTime ArrivalAt(DateTime departureUtc, TimeSpan freeFlow)
     {
+        // Step hour by hour: each hour covers its speed share of free-flow time; finish inside the hour that reaches the end.
         var time = departureUtc;
         var remaining = freeFlow;
         while (true)

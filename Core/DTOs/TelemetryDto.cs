@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 
 namespace ERPES.ControlTower.Core.DTOs;
 
+/// <summary>Inbound telemetry event; hold fields are optional.</summary>
 public class TelemetryDto
 {
     public const int MaxHoldHours = 240;

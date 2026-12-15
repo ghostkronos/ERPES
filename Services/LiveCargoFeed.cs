@@ -12,6 +12,7 @@ public sealed class LiveCargoFeed
     public const string ClientName = "flight-feed";
 
     // Western and central Turkey, the Aegean and the nearby approaches.
+    // Flights outside this box are ignored.
     private const double MinLat = 35.5, MaxLat = 43.5, MinLon = 24.5, MaxLon = 35.5;
     private const int MaxFlights = 60;
 
@@ -34,12 +35,14 @@ public sealed class LiveCargoFeed
     private DateTime _lastAttempt = DateTime.MinValue;
     private volatile Snapshot? _snapshot;
 
+    /// <summary>Reads provider URLs and the enable switch from configuration.</summary>
     public LiveCargoFeed(IHttpClientFactory clients, IConfiguration configuration, ILogger<LiveCargoFeed> logger)
     {
         _clients = clients;
         _logger = logger;
         // Set Radar:LiveAircraft=false to run without calling public flight feeds.
         _enabled = configuration.GetValue("Radar:LiveAircraft", true);
+        // Providers in priority order; the first that answers wins.
         _providers =
         [
             new("adsb.fi", configuration["Radar:AdsbFiUrl"]
@@ -51,6 +54,7 @@ public sealed class LiveCargoFeed
         ];
     }
 
+    /// <summary>Cached flights and a Turkish status line; starts a background refresh when one is due.</summary>
     public async Task<(IReadOnlyList<AircraftPositionDto> Flights, string Status)> GetAsync()
     {
         if (!_enabled) return ([], "Canlı uçuş verisi kapalı");
@@ -58,6 +62,7 @@ public sealed class LiveCargoFeed
         Task refresh;
         lock (_gate)
         {
+            // Start at most one refresh per interval.
             if (_refresh.IsCompleted && DateTime.UtcNow - _lastAttempt >= RefreshInterval)
             {
                 _lastAttempt = DateTime.UtcNow;
@@ -77,9 +82,11 @@ public sealed class LiveCargoFeed
             : $"Canlı kargo uçuşları: {snapshot.Source}");
     }
 
+    /// <summary>Whether the cached snapshot is recent enough to serve.</summary>
     private static bool IsUsable(Snapshot? snapshot) =>
         snapshot != null && DateTime.UtcNow - snapshot.FetchedAt <= StaleAfter;
 
+    /// <summary>Tries each provider in turn and caches the first valid answer; failing providers cool down.</summary>
     private async Task RefreshAsync()
     {
         foreach (var provider in _providers)
@@ -107,6 +114,7 @@ public sealed class LiveCargoFeed
         }
     }
 
+    /// <summary>Parses the adsb.fi / adsb.lol format and keeps cargo flights.</summary>
     private static IEnumerable<AircraftPositionDto> ReadAdsb(JsonElement root)
     {
         if (!root.TryGetProperty("ac", out var list) || list.ValueKind != JsonValueKind.Array)
@@ -130,6 +138,7 @@ public sealed class LiveCargoFeed
         return flights;
     }
 
+    /// <summary>Parses OpenSky state vectors (fixed array positions) and keeps cargo flights.</summary>
     private static IEnumerable<AircraftPositionDto> ReadOpenSky(JsonElement root)
     {
         if (!root.TryGetProperty("states", out var states))
@@ -150,6 +159,7 @@ public sealed class LiveCargoFeed
         return flights;
     }
 
+    /// <summary>Maps a raw flight to a DTO, or null when it is not a cargo operator inside the area.</summary>
     private static AircraftPositionDto? ToCargoFlight(
         string icao, string callsign, string country, double lat, double lon,
         double altitudeMeters, double velocityKnots, double heading)
@@ -184,11 +194,13 @@ public sealed class LiveCargoFeed
         };
     }
 
+    /// <summary>Numeric property or null.</summary>
     private static double? Number(JsonElement element, string name) =>
         element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number
             ? value.GetDouble()
             : null;
 
+    /// <summary>Trimmed string property or empty.</summary>
     private static string Text(JsonElement element, string name) =>
         element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
             ? value.GetString()!.Trim()

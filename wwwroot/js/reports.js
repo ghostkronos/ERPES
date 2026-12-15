@@ -22,6 +22,7 @@ const REPORT_EVENT_LABELS = {
 };
 const REPORT_SEVERITY_LABELS = { Critical: 'Kritik', High: 'Yüksek', Medium: 'Orta', Warning: 'Uyarı', Low: 'Düşük' };
 
+// Display formatters; missing values show an em dash.
 const reportLabel = (labels, value) => labels[value] || value || '';
 const reportNumber = (value) => (value === null || value === undefined ? '—' : Number(value).toLocaleString('tr-TR'));
 const reportEur = (value) => (value === null || value === undefined ? '—' : formatEur(value));
@@ -105,6 +106,7 @@ const reportCharts = {};    // canvas id -> { chart, signature }
 
 // ---------- Data ----------
 
+// Current filter values from the form.
 function reportFilters() {
     return {
         from: document.getElementById('report-from').value,
@@ -113,6 +115,7 @@ function reportFilters() {
     };
 }
 
+// Fetches one report tab with the active filters; returns { rows } or { error }.
 async function fetchReport(tab, filters) {
     const query = new URLSearchParams(Object.entries(filters).filter(([, value]) => value)).toString();
     try {
@@ -153,6 +156,7 @@ async function loadReports({ quiet = false } = {}) {
 
 // ---------- Table ----------
 
+// Formats a value for display by column type.
 function reportCell(value, type) {
     if (type === 'eur') return reportEur(value);
     if (type === 'number') return reportNumber(value);
@@ -161,6 +165,7 @@ function reportCell(value, type) {
     return value;
 }
 
+// Filter summary line: date range and plant.
 function reportDescription() {
     const filters = reportFilters();
     const select = document.getElementById('report-plant');
@@ -171,6 +176,7 @@ function reportDescription() {
     return `${range} · ${filters.plantId ? select.selectedOptions[0].textContent : 'Tüm tesisler'}`;
 }
 
+// Table with a totals row that sums only the counted (approved) rows.
 function reportTableMarkup(report, rows) {
     const numeric = (type) => (type === 'eur' || type === 'number' ? ' class="num"' : '');
     const head = report.columns.map(([label, , type]) => `<th scope="col"${numeric(type)}>${escapeHtml(label)}</th>`).join('');
@@ -196,6 +202,7 @@ function reportTableMarkup(report, rows) {
         </div>`;
 }
 
+// Shows the loading, error, empty or table state for the current tab.
 function renderReportTable() {
     const report = REPORTS[reportTab];
     const data = reportData[reportTab];
@@ -224,6 +231,7 @@ function renderReportTable() {
     document.getElementById('report-table').innerHTML = html;
 }
 
+// Switches the tab, updates the segmented control and reloads.
 function setReportTab(tab) {
     reportTab = tab;
     document.querySelectorAll('[data-report-tab]').forEach((button, i) => {
@@ -236,6 +244,7 @@ function setReportTab(tab) {
 
 // ---------- CSV and print ----------
 
+// Quotes a CSV field; text starting with = + - @ gets a prefix so spreadsheets do not run it as a formula.
 function csvField(value, type) {
     let text;
     if (value === null || value === undefined || value === '—') text = '';
@@ -249,6 +258,7 @@ function csvField(value, type) {
     return `"${text.replace(/"/g, '""')}"`;
 }
 
+// Downloads the current tab as a semicolon-separated CSV with a UTF-8 BOM.
 function exportReportCsv() {
     const report = REPORTS[reportTab];
     const rows = reportData[reportTab]?.rows;
@@ -269,6 +279,7 @@ function exportReportCsv() {
 
 // ---------- Charts ----------
 
+// Loads Chart.js from the CDN once, on demand; resolves false on failure.
 function loadChartLibrary() {
     if (window.Chart) return Promise.resolve(true);
     chartLibrary ??= new Promise(resolve => {
@@ -302,12 +313,14 @@ function drawReportChart(id, { title, labels, values, colours, format, emptyText
     details.classList.toggle('hidden', !hasData);
     if (hasData && chartLibraryFailed) details.open = true;
 
+    // Skip the redraw when data, colours and theme are unchanged.
     const theme = document.documentElement.dataset.theme;
     const signature = JSON.stringify([labels, values, colours, theme, drawable]);
     if (reportCharts[id]?.signature === signature) return;
     reportCharts[id]?.chart?.destroy();
     reportCharts[id] = { signature, chart: null };
 
+    // Text alternative of the chart as a table.
     details.querySelector('div').innerHTML = `
         <table class="report-table">
             <caption class="sr-only">${escapeHtml(title)}</caption>
@@ -316,6 +329,7 @@ function drawReportChart(id, { title, labels, values, colours, format, emptyText
         </table>`;
     if (!drawable) return;
 
+    // Chart colours come from the theme's CSS variables.
     const style = getComputedStyle(document.documentElement);
     const colour = (name) => style.getPropertyValue(name).trim();
     const axis = (extra = {}) => ({
@@ -327,6 +341,7 @@ function drawReportChart(id, { title, labels, values, colours, format, emptyText
     const canvas = document.getElementById(id);
     canvas.setAttribute('aria-label', `${title}: ${labels.map((label, i) => `${label} ${format(values[i])}`).join(', ')}`);
 
+    // Bar chart with theme-styled axes.
     reportCharts[id].chart = new window.Chart(canvas, {
         type: 'bar',
         data: { labels, datasets: [{ label: title, data: values, backgroundColor: colours.map(colour), borderRadius: 4, maxBarThickness: 36 }] },
@@ -346,6 +361,7 @@ function drawReportChart(id, { title, labels, values, colours, format, emptyText
     });
 }
 
+// Bar chart of each plant's line load.
 function renderWorkloadChart() {
     const plants = currentState?.plants || [];
     const load = plants.map(p => Number(p.activeCapacityPercent));
@@ -387,6 +403,7 @@ function groupByDay(rows) {
     return [...days.entries()].sort(([a], [b]) => a.localeCompare(b));
 }
 
+// Daily disruption count and avoided penalty, grouped from the disruption rows.
 function renderDailyCharts() {
     const data = reportData.disruptions;
     const days = groupByDay(data?.rows || []);
@@ -410,6 +427,7 @@ function renderDailyCharts() {
     });
 }
 
+// Redraws both chart groups.
 function renderReportCharts() {
     renderWorkloadChart();
     renderDailyCharts();
@@ -417,6 +435,7 @@ function renderReportCharts() {
 
 // ---------- Page ----------
 
+// Fills the plant filter, keeping the selection; rebuilds only when the options change.
 function populateReportPlants() {
     const html = '<option value="">Tüm tesisler</option>' + (currentState?.plants || [])
         .map(p => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name || p.city)}</option>`).join('');
@@ -428,6 +447,7 @@ function populateReportPlants() {
     select.value = selected;
 }
 
+// Entry point when the page opens: filters, charts, data and the lazy Chart.js load.
 function openReportsPage() {
     populateReportPlants();
     renderReportCharts();
@@ -449,11 +469,13 @@ function refreshReports() {
     }, 1500);
 }
 
+// Charts take their colours from the theme, so redraw on change.
 window.addEventListener('themechange', () => {
     if (currentPage === 'raporlar') renderReportCharts();
 });
 
 document.addEventListener('DOMContentLoaded', () => {
+    // Reload reports whenever a filter changes.
     document.getElementById('report-filters').addEventListener('change', () => loadReports());
     document.getElementById('report-filters').addEventListener('submit', event => event.preventDefault());
 });

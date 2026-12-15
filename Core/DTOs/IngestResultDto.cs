@@ -2,6 +2,7 @@ using System.Text.Json.Serialization;
 
 namespace ERPES.ControlTower.Core.DTOs;
 
+/// <summary>Acknowledgement returned when a telemetry message is queued.</summary>
 public class IngestResultDto
 {
     [JsonPropertyName("status")]

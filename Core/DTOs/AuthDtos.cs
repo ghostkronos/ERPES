@@ -3,6 +3,7 @@ using ERPES.ControlTower.Core.Entities;
 
 namespace ERPES.ControlTower.Core.DTOs;
 
+/// <summary>Shared password rules used by register and change-password validation.</summary>
 public static class PasswordPolicy
 {
     public const int MinLength = 8;
@@ -11,6 +12,7 @@ public static class PasswordPolicy
     public const string Message = "Parola en az 8 karakter olmalı, en az bir harf ve bir rakam içermelidir.";
 }
 
+/// <summary>Self-registration payload.</summary>
 public class RegisterDto
 {
     [Required(ErrorMessage = "Ad soyad zorunludur.")]
@@ -28,6 +30,7 @@ public class RegisterDto
     public string Password { get; set; } = string.Empty;
 }
 
+/// <summary>Login payload.</summary>
 public class LoginDto
 {
     [Required(ErrorMessage = "E-posta zorunludur.")]
@@ -39,6 +42,7 @@ public class LoginDto
     public string Password { get; set; } = string.Empty;
 }
 
+/// <summary>Change-password payload.</summary>
 public class ChangePasswordDto
 {
     [Required(ErrorMessage = "Mevcut parola zorunludur.")]
@@ -51,17 +55,20 @@ public class ChangePasswordDto
     public string NewPassword { get; set; } = string.Empty;
 }
 
+/// <summary>Admin request to change a user's role.</summary>
 public class ChangeRoleDto
 {
     [Required(ErrorMessage = "Rol zorunludur.")]
     public string Role { get; set; } = string.Empty;
 }
 
+/// <summary>Public user shape returned by the API; never exposes the password hash.</summary>
 public record UserDto(int Id, string Email, string FullName, string Role, DateTime CreatedAt, bool IsOwner = false,
     bool IsGuest = false)
 {
     public const string GuestName = "Misafir";
 
+    // Anonymous read-only visitor.
     public static UserDto Guest() =>
         new(0, string.Empty, GuestName, UserRoles.Viewer, DateTime.UtcNow, IsGuest: true);
 

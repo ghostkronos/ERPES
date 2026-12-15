@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 namespace ERPES.ControlTower.Infrastructure.Data;
 
+/// <summary>EF Core context for PostgreSQL (Supabase) and the SQLite fallback.</summary>
 public class ApplicationDbContext : DbContext
 {
     public ApplicationDbContext(DbContextOptions<ApplicationDbContext> options)
@@ -11,6 +12,7 @@ public class ApplicationDbContext : DbContext
     {
     }
 
+    // Entity sets.
     public DbSet<Plant> Plants => Set<Plant>();
     public DbSet<InventoryItem> InventoryItems => Set<InventoryItem>();
     public DbSet<Worker> Workers => Set<Worker>();
@@ -22,6 +24,7 @@ public class ApplicationDbContext : DbContext
     public DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
     public DbSet<SimulationState> SimulationStates => Set<SimulationState>();
 
+    // All DateTime columns go through the UTC converter below.
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder) =>
         configurationBuilder.Properties<DateTime>().HaveConversion<UtcDateTimeConverter>();
 
@@ -30,14 +33,17 @@ public class ApplicationDbContext : DbContext
         value => value.Kind == DateTimeKind.Local ? value.ToUniversalTime() : DateTime.SpecifyKind(value, DateTimeKind.Utc),
         value => DateTime.SpecifyKind(value, DateTimeKind.Utc));
 
+    // Relationships, delete behavior and unique indexes.
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
 
+        // E-mail is unique; registration relies on it to resolve races.
         modelBuilder.Entity<AppUser>()
             .HasIndex(u => u.Email)
             .IsUnique();
 
+        // Stock rows go with their plant; staff and orders restrict plant deletion.
         modelBuilder.Entity<InventoryItem>()
             .HasOne(i => i.Plant)
             .WithMany(p => p.InventoryItems)
@@ -86,6 +92,7 @@ public class ApplicationDbContext : DbContext
             .HasForeignKey(o => o.ToPlantId)
             .OnDelete(DeleteBehavior.Restrict);
 
+        // Deleting a plant keeps its alerts, with the target cleared.
         modelBuilder.Entity<ExternalTelemetryAlert>()
             .HasOne(a => a.TargetPlant)
             .WithMany()

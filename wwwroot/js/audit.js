@@ -15,6 +15,7 @@ const AUDIT_LABELS = {
     RoleChanged: ['Rol değişikliği', 'warning']
 };
 
+// Renders one audit entry as a card; unknown actions show their raw name.
 function auditRow(entry) {
     const [label, tone] = AUDIT_LABELS[entry.action] || [entry.action, 'neutral'];
     return `

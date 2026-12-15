@@ -3,12 +3,14 @@
 // ==========================================
 // 7. KRİZ ÇÖZÜM MERKEZİ & AKTİF OPERASYON ÖZETİ
 // ==========================================
+// "From ➔ To" text for a transfer order.
 function routeText(order) {
     const from = resolvePlantCity(order.fromPlant, order.fromPlantId);
     const to = resolvePlantCity(order.toPlant, order.toPlantId);
     return `${from} ➔ ${to}`;
 }
 
+// Renders [label, value, tone] triples as a metric row; callers pass already-safe markup.
 function metricRow(metrics) {
     return `<dl class="metric-row">${metrics.map(([label, value, tone]) =>
         `<div><dt>${label}</dt><dd class="${tone || ''}">${value}</dd></div>`).join('')}</dl>`;
@@ -23,6 +25,7 @@ function balanceBar(cost, penalty) {
     return `<div class="balance" title="Maliyetin önlenen cezaya oranı" aria-hidden="true"><i style="--w:${share.toFixed(1)}%"></i></div>`;
 }
 
+// Decision card for a proposed shipment: cost, avoided penalty and approve/reject buttons.
 function materialProposalCard(m, alert) {
     const fromCity = resolvePlantCity(m.fromPlant, m.fromPlantId);
     const toCity = resolvePlantCity(m.toPlant, m.toPlantId);
@@ -55,6 +58,7 @@ function materialProposalCard(m, alert) {
         </article>`;
 }
 
+// One decision card per target plant, listing every proposed worker.
 function workerProposalCard(group) {
     const primary = group[0];
     const targetCity = resolvePlantCity(primary.toPlant, primary.toPlantId);
@@ -86,6 +90,7 @@ function workerProposalCard(group) {
         </article>`;
 }
 
+// Approve button plus the reject button (operators only).
 function decisionButtons(approveButton, actionType, orderId, label) {
     return `
         <div data-needs="operator" class="flex flex-wrap gap-2">
@@ -96,6 +101,7 @@ function decisionButtons(approveButton, actionType, orderId, label) {
         </div>`;
 }
 
+// Compact card for a shipment or crew that is already under way.
 function inProgressCard(tone, badge, title, detail) {
     return `
         <article class="item-card" data-tone="${tone}">
@@ -107,6 +113,7 @@ function inProgressCard(tone, badge, title, detail) {
         </article>`;
 }
 
+// Builds the decision list: proposals first, then in-progress cards and threshold warnings.
 function renderPrescriptiveDecisionCenter(materialTransfers, workerTransfers, alerts) {
     const container = document.getElementById('prescriptive-action-container');
     if (!container) return;
@@ -120,6 +127,7 @@ function renderPrescriptiveDecisionCenter(materialTransfers, workerTransfers, al
     const cards = proposedMaterials.map(m =>
         materialProposalCard(m, (alerts || []).find(a => a.associatedMaterialTransferOrderId === m.id)));
 
+    // Group proposed workers by target plant.
     const workersByTarget = new Map();
     proposedWorkers.forEach(w => {
         if (!workersByTarget.has(w.toPlantId)) workersByTarget.set(w.toPlantId, []);
@@ -127,10 +135,12 @@ function renderPrescriptiveDecisionCenter(materialTransfers, workerTransfers, al
     });
     workersByTarget.forEach(group => cards.push(workerProposalCard(group)));
 
+    // Shipments in transit.
     inTransitMaterials.forEach(m => cards.push(inProgressCard('success', 'Sevkiyat yolda',
         `${routeText(m)} · ${Number(m.quantity).toLocaleString('tr-TR')} ${m.unit} ${m.materialName}`,
         `${formatEur(m.preventedPenaltyAmount)} ceza önlendi`)));
 
+    // Workers travelling or on site, grouped by route.
     [['Personel yolda', inTransitWorkers],
         ['Personel görevde', workerTransfers.filter(w => w.status === 'OnSite')]].forEach(([label, orders]) => {
         if (orders.length === 0) return;
@@ -160,6 +170,7 @@ function renderPrescriptiveDecisionCenter(materialTransfers, workerTransfers, al
     renderAlertFeed(alerts);
 }
 
+// Latest 8 alerts as a feed.
 function renderAlertFeed(alerts) {
     const list = document.getElementById('recent-alerts-list');
     if (!list) return;
@@ -184,12 +195,14 @@ function renderAlertFeed(alerts) {
     }).join('');
 }
 
+// Badge for a finished order status.
 function closedBadge(status) {
     if (status === 'Rejected') return '<span class="badge badge-critical">Reddedildi</span>';
     const label = status === 'Delivered' ? 'Teslim edildi' : status === 'Recalled' ? 'Geri çağrıldı' : 'Tamamlandı';
     return `<span class="badge badge-neutral">${label}</span>`;
 }
 
+// One ledger row; kind and status are data attributes read by the filter.
 function ledgerRow({ kind, status, tone, icon, title, detail, action }) {
     return `
         <div data-ledger-kind="${kind}" data-ledger-status="${escapeHtml(status)}"
@@ -205,12 +218,14 @@ function ledgerRow({ kind, status, tone, icon, title, detail, action }) {
         </div>`;
 }
 
+// Rebuilds the operations ledger from material and worker orders.
 function renderActiveOperationsSummary(materialTransfers, workerTransfers) {
     const container = document.getElementById('active-operations-summary');
     if (!container) return;
 
     const rows = [];
 
+    // Material orders.
     (materialTransfers || []).forEach(m => {
         const fromCity = resolvePlantCity(m.fromPlant, m.fromPlantId);
         const toCity = resolvePlantCity(m.toPlant, m.toPlantId);
@@ -232,6 +247,7 @@ function renderActiveOperationsSummary(materialTransfers, workerTransfers) {
         }));
     });
 
+    // Worker orders (cancelled ones are not listed).
     (workerTransfers || []).forEach(o => {
         if (o.status === 'Cancelled') return;
         const isProposed = o.status === 'Proposed';
@@ -256,6 +272,7 @@ function renderActiveOperationsSummary(materialTransfers, workerTransfers) {
         }));
     });
 
+    // Write the rows, then re-apply the filters.
     container.innerHTML = rows.length > 0
         ? rows.join('')
         : stateBlock('fa-clipboard-list', 'Henüz kayıt yok', 'Onaylanan sevkiyat ve görevlendirmeler burada listelenir.');
@@ -280,6 +297,7 @@ function applyLedgerFilter() {
     document.getElementById('ledger-no-match').classList.toggle('hidden', rows.length === 0 || visible > 0);
 }
 
+// Reads the error message from a JSON body; appends the HTTP status when it cannot be parsed.
 async function parseApiError(res, fallback) {
     try {
         const data = await res.json();
@@ -289,6 +307,7 @@ async function parseApiError(res, fallback) {
     }
 }
 
+// True while the SignalR connection is up (pushes then replace manual refreshes).
 function isLiveStreamConnected() {
     return Boolean(connection && window.signalR && connection.state === signalR.HubConnectionState.Connected);
 }

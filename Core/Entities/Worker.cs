@@ -1,5 +1,6 @@
 namespace ERPES.ControlTower.Core.Entities;
 
+/// <summary>A plant employee who may accept temporary transfers to other plants.</summary>
 public class Worker
 {
     public int Id { get; set; }

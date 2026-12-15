@@ -9,6 +9,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace ERPES.ControlTower.Controllers;
 
+/// <summary>Dashboard state, radar, decisions on proposals and scenario simulation.</summary>
 [ApiController]
 [Route("api/v1/operations")]
 public class OperationsController : ControllerBase
@@ -36,6 +37,7 @@ public class OperationsController : ControllerBase
         _logger = logger;
     }
 
+    /// <summary>Returns the full dashboard state.</summary>
     [HttpGet("state")]
     public async Task<ActionResult<DashboardStateDto>> GetState()
     {
@@ -43,6 +45,7 @@ public class OperationsController : ControllerBase
         return Ok(state);
     }
 
+    /// <summary>Returns the logistics radar snapshot (fleet and live feeds).</summary>
     [HttpGet("radar")]
     public async Task<ActionResult<LogisticsRadarDto>> GetLiveRadar()
     {
@@ -50,6 +53,7 @@ public class OperationsController : ControllerBase
         return Ok(radar);
     }
 
+    /// <summary>Approves a proposed material or staff transfer order.</summary>
     [HttpPost("approve-action")]
     [Authorize(Policy = Policies.Operate)]
     public async Task<IActionResult> ApproveAction([FromBody] ActionApprovalDto dto)
@@ -59,6 +63,7 @@ public class OperationsController : ControllerBase
         _logger.LogInformation("Prescriptive action approved: Type={Type}, OrderId={OrderId}, UserId={UserId}",
             dto.ActionType, dto.OrderId, User.GetUserId());
 
+        // Dispatch by order type; a null result means the order does not exist.
         if (dto.ActionType == "MaterialTransfer" && dto.OrderId.HasValue)
         {
             var result = await _decisionEngine.ApproveMaterialTransferAsync(dto.OrderId.Value, approver);
@@ -79,10 +84,12 @@ public class OperationsController : ControllerBase
         return BadRequest(new { error = "Geçersiz işlem tipi veya eksik emir numarası." });
     }
 
+    /// <summary>Rejects a proposed transfer order with an operator reason.</summary>
     [HttpPost("reject-action")]
     [Authorize(Policy = Policies.Operate)]
     public async Task<IActionResult> RejectAction([FromBody] ActionRejectionDto dto)
     {
+        // Reason must be 3-300 characters without control characters.
         var reason = dto.Reason?.Trim() ?? string.Empty;
         if (reason.Length is < 3 or > 300 || reason.Any(c => char.IsControl(c) && c is not ('\n' or '\r' or '\t')))
             return BadRequest(new { error = "Red gerekçesi 3-300 karakter olmalı ve özel karakter içermemelidir." });
@@ -101,6 +108,7 @@ public class OperationsController : ControllerBase
             return BadRequest(new { error = "Geçersiz işlem tipi veya eksik emir numarası." });
         }
 
+        // Map the engine result: missing, rejected, or already decided.
         return status switch
         {
             null => NotFound(new { error = "Transfer emri bulunamadı." }),
@@ -109,21 +117,25 @@ public class OperationsController : ControllerBase
         };
     }
 
+    /// <summary>Queues a sea-logistics disruption scenario.</summary>
     [HttpPost("simulate/rotterdam-crisis")]
     [Authorize(Policy = Policies.Administer)]
     public async Task<IActionResult> SimulateRotterdamCrisis() => await QueueScenarioAsync(
         await SupplyDisruptionAsync("MarineLogistics"), "Deniz lojistik krizi senaryosu başlatıldı.");
 
+    /// <summary>Queues an air-cargo delay scenario.</summary>
     [HttpPost("simulate/air-cargo-delay")]
     [Authorize(Policy = Policies.Administer)]
     public async Task<IActionResult> SimulateAirCargoDelay() => await QueueScenarioAsync(
         await SupplyDisruptionAsync("AirCargo"), "Hava kargo rötar senaryosu başlatıldı.");
 
+    /// <summary>Queues a plant staff-shortage scenario.</summary>
     [HttpPost("simulate/workforce-bottleneck")]
     [Authorize(Policy = Policies.Administer)]
     public Task<IActionResult> SimulateWorkforceBottleneck() => QueueScenarioAsync(
         EventCatalog.PlantEvent(), "Personel darboğazı senaryosu başlatıldı.");
 
+    // Builds a supply disruption that avoids places already on hold.
     private async Task<TelemetryDto> SupplyDisruptionAsync(string sourceType)
     {
         var simNow = _clock.Now;
@@ -132,12 +144,14 @@ public class OperationsController : ControllerBase
         return EventCatalog.SupplyDisruption(sourceType, simNow, holds, inventory);
     }
 
+    // Scenarios go through the ingestion channel like real telemetry (202 Accepted).
     private async Task<IActionResult> QueueScenarioAsync(TelemetryDto chosen, string message)
     {
         await _channel.WriteAsync(chosen, HttpContext.RequestAborted);
         return Accepted(new { message, scenarioTitle = chosen.Description, telemetry = chosen });
     }
 
+    /// <summary>Queues one randomly chosen scenario.</summary>
     [HttpPost("simulate/random-crisis")]
     [Authorize(Policy = Policies.Administer)]
     public async Task<IActionResult> SimulateRandomCrisis()
@@ -148,6 +162,7 @@ public class OperationsController : ControllerBase
         return await SimulateWorkforceBottleneck();
     }
 
+    /// <summary>Restores plants, stock and staff to the seeded state (audit log is kept).</summary>
     [HttpPost("reset")]
     [Authorize(Policy = Policies.Administer)]
     public async Task<IActionResult> ResetSystem()

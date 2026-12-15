@@ -8,6 +8,7 @@ namespace ERPES.ControlTower.Infrastructure.Data;
 /// </summary>
 internal static class ExpansionSeed
 {
+    /// <summary>Inserts plants 4-8 first (explicit ids), then their stock and staff.</summary>
     public static void Add(ApplicationDbContext context)
     {
         var tekirdag = Site(4, "PLANT-D", "Tesis D — Tekirdağ Kablo & Şasi", "Tekirdağ (Çorlu)", 41.1592, 27.8000, 82.0, required: 6, current: 7);
@@ -16,9 +17,11 @@ internal static class ExpansionSeed
         var adana = Site(7, "PLANT-G", "Tesis G — Adana Pres & Gövde", "Adana (Sarıçam)", 37.0000, 35.6000, 91.0, required: 6, current: 6);
         var gaziantep = Site(8, "PLANT-H", "Tesis H — Gaziantep Plastik & Trim", "Gaziantep (Başpınar)", 37.1500, 37.3000, 73.0, required: 5, current: 5);
 
+        // Plants are saved first so stock and workers can reference their ids.
         context.Plants.AddRange(tekirdag, ankara, eskisehir, adana, gaziantep);
         context.SaveChanges();
 
+        // Per-plant stock: quantity, safety threshold, daily consumption.
         context.InventoryItems.AddRange(
             Chips(tekirdag, 520, 200, 40), Steel(tekirdag, 1900, 800, 150),
             Chips(ankara, 640, 300, 70), Lidar(ankara, 420, 200, 40),
@@ -26,6 +29,7 @@ internal static class ExpansionSeed
             Steel(adana, 2300, 900, 210), Chips(adana, 450, 200, 35),
             Chips(gaziantep, 380, 150, 30), Gearbox(gaziantep, 170, 80, 15));
 
+        // Staff per plant: name, role, skill score, daily mobility allowance.
         context.Workers.AddRange(
             Staff(tekirdag, "TEK",
                 ("Hande Er", Cnc, 90, 120), ("Okan Bulut", Weld, 88, 115), ("İrem Duman", Quality, 93, 130),
@@ -46,6 +50,7 @@ internal static class ExpansionSeed
                 ("Büşra Nar", Logistics, 88, 109), ("İbrahim Kul", Plc, 90, 0))));
     }
 
+    // Role names shared by the seed rows.
     private const string Cnc = "CNC Operatörü";
     private const string Weld = "Robotik Kaynak Teknisyeni";
     private const string Quality = "Kalite Güvence Uzmanı";
@@ -54,6 +59,7 @@ internal static class ExpansionSeed
     private const string Logistics = "Lojistik & Depo Operatörü";
     private const string Assembly = "Montaj Başteknisyeni";
 
+    // Builds a plant with a Normal status.
     private static Plant Site(int id, string code, string name, string city, double latitude, double longitude,
         double capacity, int required, int current) => new()
         {
@@ -69,6 +75,7 @@ internal static class ExpansionSeed
             Status = "Normal"
         };
 
+    // Material shortcuts over Item().
     private static InventoryItem Chips(Plant plant, double quantity, double safety, double daily) =>
         Item(plant, "CHIP-MCU-AUTO", "Otomotiv Mikrodenetleyici Çip (32-Bit)", "Adet", quantity, safety, daily);
 
@@ -81,6 +88,7 @@ internal static class ExpansionSeed
     private static InventoryItem Gearbox(Plant plant, double quantity, double safety, double daily) =>
         Item(plant, "GEAR-BOX-EV", "Elektrikli Araç Şanzıman Modülü", "Adet", quantity, safety, daily);
 
+    // Builds one stock row.
     private static InventoryItem Item(Plant plant, string code, string name, string unit,
         double quantity, double safety, double daily) => new()
         {

@@ -12,6 +12,7 @@ if (typeof document !== 'undefined') {
     }, true);
 }
 
+// Disables the button and returns a function that restores it.
 function markBusy(button) {
     if (!button || button.disabled) return () => {};
     button.disabled = true;
@@ -22,6 +23,7 @@ function markBusy(button) {
     };
 }
 
+// fetch wrapper: CSRF header, busy button on state-changing calls, 401 redirect.
 async function apiFetch(url, options = {}) {
     // The server rejects state-changing requests without this header (CSRF protection).
     const headers = { 'X-Requested-With': 'erpes', ...(options.headers || {}) };
@@ -41,6 +43,7 @@ async function apiFetch(url, options = {}) {
     return res;
 }
 
+// Extracts the server's error message from a JSON body, else the fallback.
 async function readApiError(res, fallback) {
     try {
         return (await res.json()).error || fallback;

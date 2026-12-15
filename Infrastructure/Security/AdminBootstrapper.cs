@@ -12,12 +12,14 @@ namespace ERPES.ControlTower.Infrastructure.Security;
 /// </summary>
 public static class AdminBootstrapper
 {
+    /// <summary>True when the user holds the configured owner e-mail.</summary>
     public static bool IsOwner(IConfiguration configuration, AppUser user)
     {
         var email = configuration["Admin:Email"];
         return !string.IsNullOrWhiteSpace(email) && user.Email == AppUser.NormalizeEmail(email);
     }
 
+    /// <summary>Creates or restores the owner admin account at startup.</summary>
     public static void EnsureAdmin(
         ApplicationDbContext db,
         IPasswordHasher<AppUser> hasher,
@@ -28,8 +30,10 @@ public static class AdminBootstrapper
         var password = configuration["Admin:Password"];
         var normalized = string.IsNullOrWhiteSpace(email) ? null : AppUser.NormalizeEmail(email);
 
+        // Nothing to do when the owner already is an admin.
         if (normalized != null && db.AppUsers.Any(u => u.Email == normalized && u.Role == UserRoles.Admin)) return;
 
+        // Without configuration, only warn when no admin exists at all.
         if (normalized == null || string.IsNullOrEmpty(password))
         {
             if (normalized != null || !db.AppUsers.Any(u => u.Role == UserRoles.Admin))
@@ -37,6 +41,7 @@ public static class AdminBootstrapper
             return;
         }
 
+        // Validate the configured credentials with the same rules as registration.
         var candidate = new RegisterDto { FullName = "Sistem Yöneticisi", Email = email!.Trim(), Password = password };
         var errors = new List<ValidationResult>();
         if (!Validator.TryValidateObject(candidate, new ValidationContext(candidate), errors, validateAllProperties: true))
@@ -46,6 +51,7 @@ public static class AdminBootstrapper
             return;
         }
 
+        // Reuse an existing row for the address, else create it.
         var user = db.AppUsers.FirstOrDefault(u => u.Email == normalized);
         if (user == null)
         {

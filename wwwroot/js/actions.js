@@ -3,6 +3,7 @@
 // ==========================================
 // 8. SİMÜLASYON VE ONAY AKSİYONLARI
 // ==========================================
+// Starts the sea-logistics crisis scenario; without the live stream it refreshes state manually.
 async function triggerRotterdamSimulation() {
     try {
         const res = await apiFetch('/api/v1/operations/simulate/rotterdam-crisis', { method: 'POST' });
@@ -27,6 +28,7 @@ async function triggerRotterdamSimulation() {
     }
 }
 
+// Starts the air-cargo delay scenario.
 async function triggerAirCargoSimulation() {
     try {
         const res = await apiFetch('/api/v1/operations/simulate/air-cargo-delay', { method: 'POST' });
@@ -51,6 +53,7 @@ async function triggerAirCargoSimulation() {
     }
 }
 
+// Starts the workforce bottleneck scenario.
 async function triggerWorkforceSimulation() {
     try {
         const res = await apiFetch('/api/v1/operations/simulate/workforce-bottleneck', { method: 'POST' });
@@ -73,6 +76,7 @@ async function triggerWorkforceSimulation() {
     }
 }
 
+// Starts a random crisis scenario.
 async function triggerRandomCrisisSimulation() {
     try {
         const res = await apiFetch('/api/v1/operations/simulate/random-crisis', { method: 'POST' });
@@ -97,6 +101,7 @@ async function triggerRandomCrisisSimulation() {
     }
 }
 
+// Approves a proposed shipment, then focuses the map on its route.
 async function approveMaterialTransfer(orderId, fromCity = '', toCity = '') {
     try {
         const res = await apiFetch('/api/v1/operations/approve-action', {
@@ -142,6 +147,7 @@ function focusRoute(fromCity, toCity) {
     focusMapOn((a.latitude + b.latitude) / 2, (a.longitude + b.longitude) / 2, zoom);
 }
 
+// Approves a proposed worker dispatch; a stale proposal comes back as Cancelled.
 async function approveWorkerTransfer(orderId) {
     try {
         const res = await apiFetch('/api/v1/operations/approve-action', {
@@ -188,6 +194,7 @@ async function approveWorkerTransfer(orderId) {
 // ------------------------------------------------------------------
 let pendingRejection = null;
 
+// Opens the rejection dialog for the given proposal.
 function openRejectModal(actionType, orderId, label) {
     pendingRejection = { actionType, orderId };
     document.getElementById('reject-form').reset();
@@ -195,11 +202,13 @@ function openRejectModal(actionType, orderId, label) {
     setModalOpen('reject-modal', true);
 }
 
+// Closes the rejection dialog and forgets the pending proposal.
 function closeRejectModal() {
     setModalOpen('reject-modal', false);
     pendingRejection = null;
 }
 
+// Sends the rejection; a reason of at least 3 characters is required.
 async function submitRejection(event) {
     event.preventDefault();
     if (!pendingRejection) return;
@@ -241,10 +250,12 @@ function openResetConfirmModal() {
     setModalOpen('reset-confirm-modal', true);
 }
 
+// Closes the reset confirmation dialog.
 function closeResetConfirmModal() {
     setModalOpen('reset-confirm-modal', false);
 }
 
+// Resets plants, stock, fleet and workforce to the starting state.
 async function triggerResetSystem() {
     closeResetConfirmModal();
     try {

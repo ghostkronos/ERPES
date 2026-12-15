@@ -21,12 +21,14 @@ public class ReportsController : ControllerBase
     /// <summary>Created at or after <c>Start</c> and before <c>End</c>.</summary>
     private sealed record Filter(DateTime? Start, DateTime? End, int? PlantId);
 
+    /// <summary>Disruption alerts with plant, penalty and executed savings.</summary>
     [HttpGet("disruptions")]
     public async Task<ActionResult<List<DisruptionReportDto>>> GetDisruptions(
         [FromQuery] string? from, [FromQuery] string? to, [FromQuery] string? plantId)
     {
         if (!TryParse(from, to, plantId, out var filter, out var error)) return BadRequest(new { error });
 
+        // Optional date range and plant filters, newest first, capped at MaxRows.
         var query = _dbContext.ExternalTelemetryAlerts.AsNoTracking();
         if (filter.Start is DateTime start) query = query.Where(a => a.CreatedAt >= start);
         if (filter.End is DateTime end) query = query.Where(a => a.CreatedAt < end);
@@ -44,6 +46,7 @@ public class ReportsController : ControllerBase
             .ToListAsync();
 
         // The savings live on the orders behind each alert.
+        // Savings are looked up from the orders linked to each alert.
         var materialIds = rows.Select(r => r.Alert.AssociatedMaterialTransferOrderId).OfType<int>().ToList();
         var materials = await _dbContext.MaterialTransferOrders.AsNoTracking()
             .Where(o => materialIds.Contains(o.Id))
@@ -66,12 +69,14 @@ public class ReportsController : ControllerBase
             KpiCalculator.AlertSaved(r.Alert, materials, staffSavings) ?? 0, r.Alert.IsResolved)).ToList());
     }
 
+    /// <summary>Material transfer orders with cost and savings.</summary>
     [HttpGet("transfers")]
     public async Task<ActionResult<List<TransferReportDto>>> GetTransfers(
         [FromQuery] string? from, [FromQuery] string? to, [FromQuery] string? plantId)
     {
         if (!TryParse(from, to, plantId, out var filter, out var error)) return BadRequest(new { error });
 
+        // Same filter shape; a plant matches as donor or target.
         var query = _dbContext.MaterialTransferOrders.AsNoTracking();
         if (filter.Start is DateTime start) query = query.Where(o => o.CreatedAt >= start);
         if (filter.End is DateTime end) query = query.Where(o => o.CreatedAt < end);
@@ -87,12 +92,14 @@ public class ReportsController : ControllerBase
             .ToListAsync());
     }
 
+    /// <summary>Staff transfer orders with cost and savings.</summary>
     [HttpGet("mobility")]
     public async Task<ActionResult<List<MobilityReportDto>>> GetMobility(
         [FromQuery] string? from, [FromQuery] string? to, [FromQuery] string? plantId)
     {
         if (!TryParse(from, to, plantId, out var filter, out var error)) return BadRequest(new { error });
 
+        // Same filter shape; a plant matches as donor or target.
         var query = _dbContext.WorkerTransferOrders.AsNoTracking();
         if (filter.Start is DateTime start) query = query.Where(o => o.CreatedAt >= start);
         if (filter.End is DateTime end) query = query.Where(o => o.CreatedAt < end);
@@ -132,6 +139,7 @@ public class ReportsController : ControllerBase
         return error.Length == 0;
     }
 
+    // Parses an optional yyyy-MM-dd day; null text is valid (no bound).
     private static bool TryParseDay(string? text, out DateOnly? day)
     {
         day = null;

@@ -30,6 +30,7 @@ public static class CostModel
     /// </summary>
     public static decimal MaterialDelayPenalty(string materialCode, double quantity, double dailyConsumption, int delayHours)
     {
+        // Units the plant would consume during the delay, capped by what is being moved.
         var affected = Math.Min(quantity, dailyConsumption * delayHours / 24.0);
         return Math.Round((decimal)Math.Max(0, affected) * RateFor(materialCode), 0);
     }
@@ -47,13 +48,16 @@ public static class CostModel
     /// <summary>Fixed handling fee plus a per-kilometre rate over the estimated road distance.</summary>
     public static decimal FreightCost(Plant from, Plant to, string transportMode)
     {
+        // Van is cheaper than the default truck rate.
         var (handling, perKm) = transportMode == "ExpressVan" ? (500m, 6m) : (900m, 9m);
         var roadKm = (decimal)(DistanceKm(from, to) * RoadFactor);
         return Math.Round(handling + perKm * roadKm, 0);
     }
 
+    /// <summary>Penalty for leaving a number of specialist posts empty for a number of days.</summary>
     public static decimal WorkerShortagePenalty(int workers, int days) => workers * days * ShortagePenaltyPerWorkerDay;
 
+    /// <summary>Great-circle distance in km (haversine) between two plants.</summary>
     private static double DistanceKm(Plant a, Plant b)
     {
         static double Radians(double degrees) => degrees * Math.PI / 180;

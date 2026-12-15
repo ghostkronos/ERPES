@@ -26,6 +26,7 @@ public class AuditEntry
 /// <summary>The signed-in user performing a change.</summary>
 public record Actor(int? UserId, string Name);
 
+/// <summary>Action codes written to AuditEntry.Action.</summary>
 public static class AuditActions
 {
     public const string MaterialApproved = "MaterialApproved";

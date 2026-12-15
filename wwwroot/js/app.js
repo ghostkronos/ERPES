@@ -29,6 +29,7 @@ let plantSubTabs = {};
 // ==========================================
 // 5. EKRAN GÜNCELLEME (KPI, KARAR MERKEZİ, FABRİKA KARTLARI)
 // ==========================================
+// Applies one state snapshot: KPIs, map markers, plant cards, decision center and the other pages.
 function updateUI(state) {
     if (!state) return;
     currentState = state;
@@ -48,6 +49,7 @@ function updateUI(state) {
     animateNumber(document.getElementById('kpi-savings'), kpis.totalAvoidedPenaltyEur ?? 0, n => formatEur(Math.round(n)));
     document.getElementById('kpi-cost').textContent = `Acil operasyon maliyeti: ${formatEur(kpis.totalEmergencyLogisticsCostEur)}`;
 
+    // OTIF detail line and target status (95%).
     const otifValue = Number(kpis.otifPercent ?? 100);
     const total = Number(state.disruptionCount ?? 0);
     document.getElementById('kpi-otif-detail').textContent = total === 0
@@ -109,6 +111,7 @@ function updateUI(state) {
 // ==========================================
 // 10. VERİ AKIŞI VE GERÇEK ZAMANLI GÜNCELLEME
 // ==========================================
+// Loads the full state over REST and redraws the UI.
 async function fetchState() {
     try {
         const res = await apiFetch('/api/v1/operations/state');
@@ -125,10 +128,12 @@ async function fetchState() {
     }
 }
 
+// Shows or hides the data-error banner.
 function setDataError(visible) {
     document.getElementById('data-error').classList.toggle('hidden', !visible);
 }
 
+// Loads the fleet radar, redraws map layers and the cargo list, and updates the counters.
 async function fetchRadar() {
     try {
         const res = await apiFetch('/api/v1/operations/radar');
@@ -138,6 +143,7 @@ async function fetchRadar() {
             renderRadarOnMap(radar);
             renderCargoFlights(radar);
 
+            // Header counters and data-source labels.
             const landCountEl = document.getElementById('live-land-count');
             const flightCountEl = document.getElementById('live-flight-count');
             const vesselCountEl = document.getElementById('live-vessel-count');
@@ -171,26 +177,31 @@ async function fetchRadar() {
     }
 }
 
+// Updates the live-stream badge status and label.
 function setLiveStreamStatus(status, label) {
     document.getElementById('live-stream').dataset.status = status;
     document.getElementById('live-stream-badge').textContent = label;
 }
 
+// Opens the SignalR connection and registers the server event handlers.
 function setupLiveStream() {
     connection = new signalR.HubConnectionBuilder()
         .withUrl('/hubs/control-tower')
         .withAutomaticReconnect([0, 2000, 5000, 10000])
         .build();
 
+    // Connection confirmed.
     connection.on('ConnectedConfirmation', () => {
         setLiveStreamStatus('connected', 'Canlı Veri Akışı Aktif');
     });
 
+    // Full state push: redraw and refresh the radar.
     connection.on('ReceiveStateUpdate', (state) => {
         updateUI(state);
         fetchRadar();
     });
 
+    // Telemetry alert: sound and toast by severity.
     connection.on('ReceiveTelemetryAlert', (alert) => {
         if (!alert) return;
         const tone = alert.severity === 'Critical' ? 'critical' : 'warning';
@@ -198,27 +209,32 @@ function setupLiveStream() {
         showToast(cleanTitle(alert.title) || 'Yeni operasyon uyarısı', alert.description || '', tone);
     });
 
+    // Approval confirmation broadcast.
     connection.on('ReceiveActionApproved', (payload) => {
         if (!payload?.message) return;
         playAlertTone('success');
         showToast('Karar onaylandı', cleanTitle(payload.message), 'success');
     });
 
+    // Delivery notice.
     connection.on('ReceiveDelivery', (payload) => {
         if (!payload?.message) return;
         showToast('Teslimat', payload.message, 'success');
     });
 
+    // Demo clock change: resync the local clock and the radar.
     connection.on('ReceiveClockUpdate', (clock) => {
         syncDemoClock(clock);
         fetchRadar();
     });
 
+    // Rejection confirmation broadcast.
     connection.on('ReceiveActionRejected', (payload) => {
         if (!payload?.message) return;
         showToast('Karar kaydedildi', payload.message, 'info');
     });
 
+    // Reconnect lifecycle: update the badge and reload data once back.
     connection.onreconnecting(() => {
         setLiveStreamStatus('reconnecting', 'Yeniden Bağlanıyor...');
     });
@@ -229,6 +245,7 @@ function setupLiveStream() {
         fetchRadar();
     });
 
+    // After a final disconnect, try one manual restart after 5 s.
     connection.onclose(() => {
         setLiveStreamStatus('disconnected', 'Bağlantı Kesildi');
         setTimeout(() => {
@@ -244,6 +261,7 @@ function setupLiveStream() {
         }, 5000);
     });
 
+    // Initial connection.
     connection.start().then(() => {
         setLiveStreamStatus('connected', 'Canlı Veri Akışı Aktif');
     }).catch(err => {
@@ -253,6 +271,7 @@ function setupLiveStream() {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
+    // Boot: map, live stream and first data load.
     initMap();
     setupLiveStream();
     fetchState();
@@ -265,6 +284,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // Marker colours differ between themes.
     window.addEventListener('themechange', () => applyMapBase());
 
+    // Wall-clock display in the header.
     const updateClock = () => {
         const el = document.getElementById('live-clock');
         if (el) el.innerText = new Date().toLocaleTimeString('tr-TR');

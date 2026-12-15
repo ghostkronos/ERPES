@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.SignalR;
 
 namespace ERPES.ControlTower.Hubs;
 
+/// <summary>SignalR hub that pushes live telemetry to authenticated dashboard clients.</summary>
 [Authorize]
 public class TelemetryHub : Hub
 {
@@ -17,6 +18,7 @@ public class TelemetryHub : Hub
         _sessions = sessions;
     }
 
+    /// <summary>Registers the session and confirms the connection to the caller.</summary>
     public override async Task OnConnectedAsync()
     {
         _sessions.Add(Context);
@@ -30,6 +32,7 @@ public class TelemetryHub : Hub
         await base.OnConnectedAsync();
     }
 
+    /// <summary>Drops the session from the registry.</summary>
     public override async Task OnDisconnectedAsync(Exception? exception)
     {
         _sessions.Remove(Context.ConnectionId);

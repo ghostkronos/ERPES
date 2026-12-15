@@ -12,10 +12,12 @@
     <link rel="stylesheet" href="/css/style.css?v=38">
 </head>
 <body class="min-h-screen antialiased landing-body" data-aura="full">
+    <!-- Fixed full-page animated gradient backdrop -->
     <canvas id="aura" aria-hidden="true"></canvas>
 
     <a href="#icerik" class="skip-link" onclick="event.preventDefault(); document.getElementById('icerik').focus();">İçeriğe geç</a>
 
+    <!-- Top bar: brand, section anchors, theme and sign-in controls -->
     <header class="app-header">
         <div class="app-bar">
             <a href="/" class="brand" aria-label="ERPES ana sayfa">
@@ -23,6 +25,7 @@
                 <span class="word">ERPES</span>
             </a>
 
+            <!-- In-page section anchors (large screens only) -->
             <nav class="app-nav hidden lg:flex whitespace-nowrap" aria-label="Sayfa bölümleri">
                 <a href="#vitrin" class="nav-link">Önizleme</a>
                 <a href="#yetkinlikler" class="nav-link">Yetkinlikler</a>
@@ -55,6 +58,7 @@
         </div>
     </header>
 
+    <!-- Landing content: hero, showcase, sections, final call to action -->
     <main id="icerik" tabindex="-1" class="focus:outline-none">
         <div class="landing-shell">
 
@@ -376,6 +380,7 @@
         </div>
     </main>
 
+    <!-- Footer: tagline and links -->
     <footer class="border-t mt-8" style="border-color:var(--line)">
         <div class="landing-shell py-6 flex flex-wrap items-center justify-between gap-3 text-xs muted">
             <span>ERPES Operasyon Kulesi — Çoklu tesis kaynak, filo ve personel kontrol platformu.</span>
@@ -389,6 +394,7 @@
         </div>
     </footer>
 
+    <!-- Backdrop animation and landing page behaviour -->
     <script src="/js/ambient.js?v=38"></script>
     <script src="/js/landing.js?v=38"></script>
 </body>

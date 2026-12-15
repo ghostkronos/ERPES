@@ -1,5 +1,6 @@
 namespace ERPES.ControlTower.Core.Entities;
 
+/// <summary>Single-row snapshot of dashboard KPIs.</summary>
 public class OperationalKpi
 {
     public int Id { get; set; }

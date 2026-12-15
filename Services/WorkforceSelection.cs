@@ -14,6 +14,7 @@ public sealed record WorkforceHistory(
 /// <summary>The one rule set for who may be sent where; used by the engine and the workforce API.</summary>
 public static class WorkforceSelection
 {
+    /// <summary>Counts visitors per host plant and carried-out assignments per worker.</summary>
     public static async Task<WorkforceHistory> LoadHistoryAsync(
         ApplicationDbContext db, CancellationToken cancellationToken = default)
     {
@@ -28,6 +29,7 @@ public static class WorkforceSelection
         return new WorkforceHistory(CountById(visitors), CountById(assigned));
     }
 
+    /// <summary>Occurrences per id.</summary>
     private static Dictionary<int, int> CountById(IEnumerable<int> ids) =>
         ids.GroupBy(id => id).ToDictionary(g => g.Key, g => g.Count());
 
@@ -35,8 +37,10 @@ public static class WorkforceSelection
     public static int Surplus(Plant plant, WorkforceHistory history) =>
         plant.CurrentWorkerCount - plant.RequiredWorkerCount - history.Visitors.GetValueOrDefault(plant.Id);
 
+    /// <summary>Whether the worker is still in the post-assignment rest.</summary>
     public static bool IsResting(Worker worker, DateTime simNow) => worker.RestUntil > simNow;
 
+    /// <summary>Whether the worker agreed to mobility, is at work and is not resting.</summary>
     public static bool CanMove(Worker worker, DateTime simNow) =>
         worker.IsMobilityAccepted && worker.Status == "Active" && !IsResting(worker, simNow);
 
@@ -48,7 +52,9 @@ public static class WorkforceSelection
         IEnumerable<Worker> candidates, int needed, DateTime simNow, WorkforceHistory history)
     {
         var selected = new List<Worker>();
+        // Spare head count left per donor plant while picking.
         var remainingSurplusByPlant = new Dictionary<int, int>();
+        // Fair rotation first, then cost, then skill.
         var ranked = candidates
             .Where(w => CanMove(w, simNow))
             .OrderBy(w => history.Assignments.GetValueOrDefault(w.Id))
@@ -56,6 +62,7 @@ public static class WorkforceSelection
             .ThenByDescending(w => w.SkillScore)
             .ThenBy(w => w.Id);
 
+        // Take workers in rank order while their plant can still spare one.
         foreach (var worker in ranked)
         {
             if (selected.Count >= needed) break;

@@ -6,6 +6,7 @@ let stageAutoTimer = null;
 let stageUserPaused = false;
 let simOrderTimer = null;
 
+// Shows the stage tab and panel by name; a user click stops the auto-rotation.
 function selectStageTab(name, byUser = false) {
     const idx = STAGE_TABS.indexOf(name);
     if (idx < 0) return;
@@ -27,6 +28,7 @@ function selectStageTab(name, byUser = false) {
     });
 }
 
+// Scripted offline order-approval preview (no API call); a second press resets it.
 function runStockDemoPreview() {
     const btn = document.getElementById('demo-approve-btn');
     const statusBadge = document.getElementById('demo-order-status');
@@ -45,6 +47,7 @@ function runStockDemoPreview() {
         });
     };
 
+    // Second press: back to the waiting state.
     if (btn.dataset.state === 'done') {
         btn.dataset.state = 'idle';
         btn.textContent = 'Öneriyi Onayla (Önizle)';
@@ -57,6 +60,7 @@ function runStockDemoPreview() {
         return;
     }
 
+    // First press: show the order in transit.
     btn.disabled = true;
     btn.textContent = 'Ekspres tır yolda…';
     statusBadge.textContent = 'Yolda · Ekspres Tır';
@@ -66,6 +70,7 @@ function runStockDemoPreview() {
     note.textContent = 'Bursa (Nilüfer) → Kocaeli (Gebze) · Tahmini varış: 2 sa 15 dk (simülasyon)';
     setStep(3);
 
+    // After a short delay, show the delivered state.
     simOrderTimer = setTimeout(() => {
         btn.disabled = false;
         btn.dataset.state = 'done';
@@ -78,6 +83,7 @@ function runStockDemoPreview() {
     }, 1100);
 }
 
+// Fades sections in when scrolled into view; skipped for reduced motion.
 function initScrollReveal() {
     const nodes = document.querySelectorAll('.landing-reveal[data-scroll]');
     if (!nodes.length) return;
@@ -96,6 +102,7 @@ function initScrollReveal() {
     nodes.forEach((n) => io.observe(n));
 }
 
+// Feeds the pointer position to glow cards as --mx/--my for the CSS sheen.
 function initPointerGlow() {
     const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (reduced) return;
@@ -108,6 +115,7 @@ function initPointerGlow() {
     });
 }
 
+// Highlights the step card that is hovered or clicked.
 function initStepCards() {
     const cards = document.querySelectorAll('.landing-step-card');
     if (!cards.length) return;
@@ -120,6 +128,7 @@ function initStepCards() {
     });
 }
 
+// Swaps the sign-in CTAs for signed-in ones when a session exists.
 async function checkActiveSession() {
     try {
         const res = await fetch('/api/v1/auth/me', {
@@ -146,6 +155,7 @@ async function checkActiveSession() {
     }
 }
 
+// Smooth-scrolls in-page anchors and keeps the hash in the URL.
 function initSmoothAnchors() {
     const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     document.querySelectorAll('a[href^="#"]').forEach((link) => {
@@ -170,6 +180,7 @@ document.addEventListener('DOMContentLoaded', () => {
     initPointerGlow();
     initStepCards();
 
+    // Tab buttons and the stock-demo button.
     STAGE_TABS.forEach((key) => {
         const btn = document.getElementById(`stage-tab-${key}`);
         if (btn) btn.addEventListener('click', () => selectStageTab(key, true));
@@ -180,6 +191,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     selectStageTab('stok', false);
 
+    // Rotate the stage tabs every 7 s until the user picks one (not with reduced motion).
     const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (!reduced) {
         stageAutoTimer = setInterval(() => {

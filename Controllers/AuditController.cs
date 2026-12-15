@@ -17,6 +17,7 @@ public class AuditController : ControllerBase
 
     public AuditController(ApplicationDbContext dbContext) => _dbContext = dbContext;
 
+    /// <summary>Returns the latest audit entries (1-500, default 100).</summary>
     [HttpGet]
     public async Task<ActionResult<List<AuditEntry>>> GetEntries([FromQuery] int take = 100) =>
         Ok(await _dbContext.AuditEntries

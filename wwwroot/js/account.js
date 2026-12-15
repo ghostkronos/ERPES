@@ -3,6 +3,7 @@
 
 let currentUser = null;
 
+// Loads the current user, applies role and guest flags to the page and fills the user menu.
 async function loadSession() {
     try {
         const res = await apiFetch('/api/v1/auth/me');
@@ -26,6 +27,7 @@ async function loadSession() {
     if (roleChanged) refreshAuditLog();
     // The users page may also have opened before the session was known.
     if (roleChanged && currentUser.isGuest && currentPage === 'kullanicilar') renderUsers();
+    // Avatar initials from the first two name parts.
     const initials = currentUser.fullName.split(/\s+/).filter(Boolean).slice(0, 2)
         .map(part => part[0].toLocaleUpperCase('tr-TR')).join('');
     document.getElementById('user-initials').textContent = initials;
@@ -36,6 +38,7 @@ async function loadSession() {
     document.getElementById('user-menu-email').textContent = currentUser.email;
 }
 
+// Opens or closes the user menu.
 function toggleUserMenu(force) {
     const menu = document.getElementById('user-menu');
     const open = force ?? menu.classList.contains('hidden');
@@ -43,6 +46,7 @@ function toggleUserMenu(force) {
     document.getElementById('user-menu-button').setAttribute('aria-expanded', String(open));
 }
 
+// Ends the session and returns to the sign-in page.
 async function logout() {
     try {
         await apiFetch('/api/v1/auth/logout', { method: 'POST' });
@@ -52,6 +56,7 @@ async function logout() {
     }
 }
 
+// Opens the password dialog with a clean form.
 function openAccountModal() {
     toggleUserMenu(false);
     // The menu item is hidden now; the dialog returns focus to the menu button instead.
@@ -61,6 +66,7 @@ function openAccountModal() {
     document.getElementById('current-password').focus();
 }
 
+// Validates and posts the password change.
 async function submitPasswordChange(event) {
     event.preventDefault();
     const data = new FormData(event.target);
@@ -85,6 +91,7 @@ async function submitPasswordChange(event) {
     }
 }
 
+// Admin-only users list with a role selector per user.
 async function renderUsers() {
     const list = document.getElementById('users-list');
     if (document.body.dataset.guest === 'true') {
@@ -99,6 +106,7 @@ async function renderUsers() {
             return;
         }
         const users = await res.json();
+        // Own row and the protected owner administrator are not editable.
         list.innerHTML = users.map(user => {
             const isSelf = user.id === currentUser?.id;
             const options = Object.entries(ROLE_LABELS).map(([value, label]) =>
@@ -120,6 +128,7 @@ async function renderUsers() {
     }
 }
 
+// Saves a role change; on failure reloads the list to revert the selector.
 async function changeUserRole(userId, role) {
     try {
         const res = await apiFetch(`/api/v1/users/${userId}/role`, {
@@ -153,6 +162,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // Picks up role changes made by an administrator while the page is open.
     setInterval(loadSession, 30000);
 
+    // Wire the password form, role selects, outside-click close and Escape.
     document.getElementById('password-form').addEventListener('submit', submitPasswordChange);
     document.getElementById('users-list').addEventListener('change', (e) => {
         const select = e.target.closest('select[data-user-id]');

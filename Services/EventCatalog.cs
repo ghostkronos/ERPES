@@ -10,6 +10,7 @@ public sealed record HoldKind(string EventType, string Title, string SourceType,
 /// <summary>
 /// Every simulated disruption: holds bound to a place, and plant events handled by the decision engine.
 /// </summary>
+/// <remarks>Random events pick places and units from FleetCatalog.</remarks>
 public static class EventCatalog
 {
     private const string AircraftFault = "AircraftFault";
@@ -28,6 +29,7 @@ public static class EventCatalog
     private static readonly string[] Roles =
         ["CNC Operatörü", "Robotik Kaynak Teknisyeni", "Kalite Güvence Uzmanı", "PLC & Otomasyon Uzmanı"];
 
+    /// <summary>Turkish display title of a hold type, with a generic fallback.</summary>
     public static string TitleFor(string eventType) =>
         Holds.FirstOrDefault(k => k.EventType == eventType)?.Title ?? "Geçiş beklemesi";
 
@@ -47,6 +49,7 @@ public static class EventCatalog
     public static TelemetryDto RandomEvent(DateTime simNow, IReadOnlyCollection<ExternalTelemetryAlert> holds,
         IReadOnlyCollection<InventoryItem>? inventory = null)
     {
+        // Equal odds: sea supply, air supply, plant staff event, general route hold.
         return Random.Shared.Next(4) switch
         {
             0 => SupplyDisruption("MarineLogistics", simNow, holds, inventory),
@@ -56,8 +59,10 @@ public static class EventCatalog
         };
     }
 
+    /// <summary>A hold at a place on some unit's route; stops every unit passing there.</summary>
     private static TelemetryDto RouteHold()
     {
+        // Pick a hold kind, then a unit whose route passes a matching place.
         var kind = Pick(Holds);
         var unit = Pick(FleetCatalog.Units
             .Where(u => u.Track.Stops.Any(s => IsAt(kind, s.Code)))
@@ -81,6 +86,7 @@ public static class EventCatalog
     /// <summary>A staff gap or demand surge at one plant; the engine proposes worker transfers.</summary>
     public static TelemetryDto PlantEvent()
     {
+        // Random plant, skill and head count; a surge is more severe than an absence.
         var plant = Pick(FleetCatalog.Plants);
         var role = Pick(Roles);
         var count = Random.Shared.Next(2, 4);
@@ -107,13 +113,16 @@ public static class EventCatalog
     public static TelemetryDto SupplyDisruption(string sourceType, DateTime simNow,
         IReadOnlyCollection<ExternalTelemetryAlert> holds, IReadOnlyCollection<InventoryItem>? inventory = null)
     {
+        // Candidate units of the requested mode with their cargo material and display label.
         var units = sourceType == "AirCargo"
             ? FleetCatalog.Aircraft.Select(a => (Unit: (FleetUnit)a, a.Material, Label: a.Callsign))
             : FleetCatalog.Ships.Select(s => (Unit: (FleetUnit)s, s.Material, Label: s.Name));
 
+        // Try units in random order until one yields a valid, meaningful disruption.
         foreach (var (unit, material, label) in units.OrderBy(_ => Random.Shared.Next()).ToList())
         {
             var plant = FleetCatalog.Plant(unit.Plant);
+            // With inventory known, require a donor plant and a hold long enough to eat the safety buffer.
             int minCrisisHours = 0;
             if (inventory != null)
             {
@@ -139,6 +148,7 @@ public static class EventCatalog
             }
 
             // The trip as it is really sailed, with the waits earlier holds already cause.
+            // Find the first place the unit has not yet reached.
             var trip = HoldSchedule.At(simNow, unit.Travel, unit.Phase, HoldSchedule.On(unit, holds));
             DateTime ReachedAt(RouteStop s) => trip.Waits.Where(w => w.Share < s.Share)
                 .Aggregate(trip.Departed + trip.Travel * s.Share, (time, w) => time + w.Length);
@@ -148,6 +158,7 @@ public static class EventCatalog
             var kind = Pick(Holds.Where(k => k.SourceType == sourceType && IsAt(k, stop.Code)).ToList());
             // Long enough to still be in force when the unit gets there, outlast any existing wait, and breach safety stock.
             var free = trip.Waits.FirstOrDefault(w => w.Share == stop.Share)?.Until ?? ReachedAt(stop);
+            // Hold length: outlast current waits and any buffer, else a random length for the kind.
             var needed = (int)Math.Ceiling((free - simNow).TotalHours) + 2;
             var hours = Math.Max(Math.Max(needed, minCrisisHours), Random.Shared.Next(kind.MinHours, kind.MaxHours + 1));
             if (hours > TelemetryDto.MaxHoldHours) continue;
@@ -174,8 +185,10 @@ public static class EventCatalog
 
     private static readonly System.Globalization.CultureInfo Turkish = new("tr-TR");
 
+    /// <summary>Whether a location is of a kind the hold can occur at.</summary>
     private static bool IsAt(HoldKind kind, string locationCode) =>
         kind.LocationKinds.Contains(FleetCatalog.Location(locationCode)!.Kind);
 
+    /// <summary>Uniform random element.</summary>
     private static T Pick<T>(IReadOnlyList<T> items) => items[Random.Shared.Next(items.Count)];
 }

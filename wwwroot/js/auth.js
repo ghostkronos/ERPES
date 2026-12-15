@@ -13,12 +13,14 @@ async function openDashboard() {
     window.location.replace('/index.html');
 }
 
+// Shows or hides the error box.
 function showAuthError(message) {
     const box = document.getElementById('auth-error');
     box.textContent = message || '';
     box.classList.toggle('hidden', !message);
 }
 
+// Switches between the login and register forms.
 function selectAuthView(view) {
     Object.keys(AUTH_VIEWS).forEach(name => {
         const active = name === view;
@@ -32,6 +34,7 @@ function selectAuthView(view) {
     showAuthError('');
 }
 
+// POSTs credentials; enters the dashboard on success, else shows the error.
 async function submitAuth(form, url, payload) {
     const button = form.querySelector('button[type="submit"]');
     button.disabled = true;
@@ -53,6 +56,7 @@ async function submitAuth(form, url, payload) {
     button.disabled = false;
 }
 
+// Starts a read-only visitor session.
 async function enterAsGuest() {
     showAuthError('');
     try {
@@ -68,6 +72,7 @@ async function enterAsGuest() {
 }
 
 document.addEventListener('DOMContentLoaded', async () => {
+    // Wire the guest button, the tabs and the password visibility toggle.
     document.getElementById('guest-button').addEventListener('click', enterAsGuest);
     selectAuthView(window.location.hash === '#kayit' ? 'register' : 'login');
     document.getElementById('tab-login').addEventListener('click', () => selectAuthView('login'));
@@ -79,12 +84,14 @@ document.addEventListener('DOMContentLoaded', async () => {
         });
     });
 
+    // Login submit.
     document.getElementById('login-form').addEventListener('submit', (e) => {
         e.preventDefault();
         const data = new FormData(e.target);
         submitAuth(e.target, '/api/v1/auth/login', { email: data.get('email'), password: data.get('password') });
     });
 
+    // Registration submit; the two passwords must match before sending.
     document.getElementById('register-form').addEventListener('submit', (e) => {
         e.preventDefault();
         const data = new FormData(e.target);

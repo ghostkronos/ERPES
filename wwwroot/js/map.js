@@ -3,12 +3,14 @@
 // ==========================================
 // 2. HARİTA VE FİLO KATMANLARI
 // ==========================================
+// Creates the Leaflet map, base tile layers, wheel-zoom guard and the layer groups.
 function initMap() {
     map = L.map('map', { zoomControl: false }).setView(NETWORK_CENTRE, networkZoom());
     // Tile providers must be credited; the library credit is not needed.
     map.attributionControl.setPrefix(false);
     L.control.zoom({ position: 'bottomleft' }).addTo(map);
 
+    // Esri gray basemap (base plus labels) and the OpenStreetMap road layer.
     const esri = (name) => L.layerGroup(['Base', 'Reference'].map(kind => L.tileLayer(
         `https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/${name}_${kind}/MapServer/tile/{z}/{y}/{x}`,
         { maxZoom: 16, attribution: 'Harita © Esri · Yol rotaları © OpenStreetMap' })));
@@ -35,6 +37,7 @@ function initMap() {
         }
     }, { capture: true, passive: true });
 
+    // One layer group per fleet category, added in drawing order.
     routeLayerGroup = L.layerGroup().addTo(map);
     plantLayerGroup = L.layerGroup().addTo(map);
     landLayerGroup = L.layerGroup().addTo(map);
@@ -45,6 +48,7 @@ function initMap() {
     overlayLayerGroup = L.layerGroup().addTo(map);
     eventLayerGroup = L.layerGroup().addTo(map);
 
+    // Zoom-dependent marker detail and click-to-deselect.
     map.on('zoomend', updateMapDetail);
     map.on('click', () => selectUnitRoute(null));
     updateMapDetail();
@@ -88,6 +92,7 @@ function centrePopup({ popup }) {
 let mapBases = null;
 let activeMapBase = 'plain';
 
+// Shows the base layer that matches the choice and theme; removes the others.
 function applyMapBase() {
     if (!map || !mapBases) return;
     const dark = document.documentElement.dataset.theme === 'dark';
@@ -98,6 +103,7 @@ function applyMapBase() {
     });
 }
 
+// Switches between the plain and road base and updates the toggle buttons.
 function setMapBase(name) {
     activeMapBase = name;
     document.querySelectorAll('[data-base]').forEach(button => {
@@ -116,6 +122,7 @@ function moveMapSegment() {
     pill.style.width = `${active.offsetWidth}px`;
 }
 
+// Shows only the layer groups of the chosen filter and clears the route selection.
 function setMapFilter(filter) {
     activeRadarFilter = filter;
     ['all', 'plants', 'land', 'vessels', 'aircraft'].forEach(f => {
@@ -125,6 +132,7 @@ function setMapFilter(filter) {
 
     if (!map) return;
 
+    // Detach all category layers, then re-add those the filter allows.
     if (routeLayerGroup) map.removeLayer(routeLayerGroup);
     if (plantLayerGroup) map.removeLayer(plantLayerGroup);
     if (landLayerGroup) map.removeLayer(landLayerGroup);
@@ -141,6 +149,7 @@ function setMapFilter(filter) {
     selectUnitRoute(null);
 }
 
+// Toggles the affected-units-only view and redraws.
 function toggleOnlyAffected() {
     onlyAffected = !onlyAffected;
     document.getElementById('affected-toggle').setAttribute('aria-pressed', String(onlyAffected));
@@ -155,6 +164,7 @@ function showWholeFleet() {
     if (map && points.length > 0) map.fitBounds(points, { padding: [24, 24] });
 }
 
+// Live flights show only under the "all" and "aircraft" filters when enabled.
 function applyTrafficVisibility() {
     if (!map || !trafficLayerGroup) return;
     const visible = showAirTraffic && (activeRadarFilter === 'all' || activeRadarFilter === 'aircraft');
@@ -162,12 +172,14 @@ function applyTrafficVisibility() {
     else map.removeLayer(trafficLayerGroup);
 }
 
+// Toggles live cargo flights.
 function toggleAirTraffic() {
     showAirTraffic = !showAirTraffic;
     document.getElementById('traffic-toggle').setAttribute('aria-pressed', String(showAirTraffic));
     applyTrafficVisibility();
 }
 
+// Live ships show only under the "all" and "vessels" filters when enabled.
 function applyLiveVesselVisibility() {
     if (!map || !liveVesselLayerGroup) return;
     const visible = showLiveVessels && (activeRadarFilter === 'all' || activeRadarFilter === 'vessels');
@@ -175,6 +187,7 @@ function applyLiveVesselVisibility() {
     else map.removeLayer(liveVesselLayerGroup);
 }
 
+// Toggles live AIS ships.
 function toggleLiveVessels() {
     showLiveVessels = !showLiveVessels;
     document.getElementById('ship-toggle').setAttribute('aria-pressed', String(showLiveVessels));
@@ -184,6 +197,7 @@ function toggleLiveVessels() {
 // Focus requested while the map was on a hidden page; applied when it becomes visible.
 let pendingMapFocus = null;
 
+// True when the map container is laid out on screen.
 function isMapVisible() {
     return Boolean(map && map.getContainer().offsetParent !== null);
 }
@@ -204,6 +218,7 @@ function focusMapOn(lat, lng, zoom = 9) {
     map.flyTo([lat, lng], zoom, { duration: 1.0 });
 }
 
+// Applies a focus that was queued while the map was hidden.
 function applyPendingFocus() {
     if (!pendingMapFocus || !isMapVisible()) return;
     const [lat, lng, zoom] = pendingMapFocus;
@@ -224,6 +239,7 @@ function showOnMap(lat, lng, zoom = 9) {
 // ==========================================
 // 3. TESİS ADI ÇÖZÜMLEYİCİ
 // ==========================================
+// City name of a plant object, else looked up by id in the current state.
 function resolvePlantCity(plantObj, fallbackId) {
     if (plantObj?.city) return plantObj.city;
     return currentState?.plants?.find(p => p.id === fallbackId)?.city || 'Tesis';
@@ -244,6 +260,7 @@ const MAP_ICONS = {
     plane: '<path class="solid" d="M12 2c.8 0 1.4.8 1.4 2v5l8 4.6v2l-8-2.4v4.6l2.4 1.8V21l-3.8-1-3.8 1v-1.4l2.4-1.8v-4.6l-8 2.4v-2l8-4.6V4c0-1.2.6-2 1.4-2z"/>'
 };
 
+// Inline SVG markup of a named icon.
 function mapSvg(kind) {
     return `<svg viewBox="0 0 24 24" aria-hidden="true">${MAP_ICONS[kind]}</svg>`;
 }
@@ -257,6 +274,7 @@ function unitIcon(kind, colour, state = '', label = '') {
         iconAnchor: [12, 12]
     });
 }
+// Redraws the plant pins, each with a popup of load, crew and stock.
 function renderPlantMarkers(plants) {
     if (!plantLayerGroup) return;
     plantLayerGroup.clearLayers();
@@ -277,6 +295,7 @@ function renderPlantMarkers(plants) {
 
         const marker = L.marker([plant.latitude, plant.longitude], { icon, zIndexOffset: 500 }).addTo(plantLayerGroup);
 
+        // Stock rows for the popup.
         const invList = (plant.inventoryItems || []).map(i =>
             `<div class="flex justify-between gap-3 py-1 border-b border-white/[0.06] text-xs">
                 <span class="text-zinc-300">${escapeHtml(i.materialName)}</span>
@@ -317,6 +336,7 @@ const isShuttleUnit = (lv) => lv.status.startsWith('Worker') || lv.vehicleCode.s
 const isOrderUnit = (lv) => isShuttleUnit(lv) || lv.status === 'Proposed' || lv.status === 'EmergencyActive'
     || lv.vehicleCode.startsWith('ACİL-');
 
+// Syncs the demo clock from the radar reading, then draws the units.
 function renderRadarOnMap(radar) {
     if (!radar || !vesselLayerGroup || !aircraftLayerGroup || !landLayerGroup || !routeLayerGroup) return;
     syncDemoClock(radar.clock);
@@ -412,6 +432,7 @@ function drawRadarUnits(radar) {
         m.on('click', () => openVehicleDetailModal('live-sea', v.mmsi));
     });
 
+    // Affected count, route overlays, event markers and the first marker move.
     document.getElementById('live-affected-count').textContent =
         [...(radar.landVehicles || []), ...(radar.vessels || []), ...(radar.aircraft || [])].filter(isAffectedUnit).length;
     drawRouteOverlays();
@@ -420,6 +441,7 @@ function drawRadarUnits(radar) {
     moveUnits();
 }
 
+// Highlights the route of the selected unit (null clears it).
 function selectUnitRoute(code) {
     selectedUnitCode = code;
     drawRouteOverlays();
@@ -451,6 +473,7 @@ function drawRouteOverlays() {
 // ==========================================
 // OLAYLAR (haritadaki olay noktaları ve listesi)
 // ==========================================
+// Events whose hold has not ended yet.
 function activeEvents() {
     const now = demoNow();
     return (currentRadar?.events || []).filter(e => !(Date.parse(e.holdUntil) <= now));
@@ -485,6 +508,7 @@ function drawEventMarkers() {
     });
 }
 
+// Remaining or upcoming time text for an event.
 function eventTimeText(event, now) {
     const from = Date.parse(event.holdFrom);
     const until = Date.parse(event.holdUntil);
@@ -494,6 +518,7 @@ function eventTimeText(event, now) {
 
 let eventListHtml = '';
 
+// Event list beside the map; rebuilt only when the markup changes, keeping focus.
 function renderEventList() {
     const list = document.getElementById('event-list');
     if (!list || !currentRadar) return;
@@ -520,6 +545,7 @@ function renderEventList() {
     findByHandler(focused, list)?.focus({ preventScroll: true });
 }
 
+// Shows the event's location on the map.
 function focusEvent(alertId) {
     const event = (currentRadar?.events || []).find(e => String(e.alertId) === alertId);
     if (!event) return;

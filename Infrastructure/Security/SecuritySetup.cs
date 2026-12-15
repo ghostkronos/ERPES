@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Identity;
 
 namespace ERPES.ControlTower.Infrastructure.Security;
 
+/// <summary>Authorization policy names.</summary>
 public static class Policies
 {
     /// <summary>Operators and admins: approve, dispatch, recall.</summary>
@@ -21,6 +22,7 @@ public static class Policies
     public const string Administer = "Administer";
 }
 
+/// <summary>Cookie auth, roles, rate limit, CSRF header check and claim helpers.</summary>
 public static class SecuritySetup
 {
     public const string AuthRateLimit = "auth";
@@ -39,6 +41,7 @@ public static class SecuritySetup
 
     public static IServiceCollection AddErpesSecurity(this IServiceCollection services, IConfiguration configuration)
     {
+        // Password hashing and hub connection tracking.
         services.AddSingleton<IPasswordHasher<AppUser>, PasswordHasher<AppUser>>();
         services.AddSingleton<HubSessionRegistry>();
 
@@ -50,6 +53,7 @@ public static class SecuritySetup
             options.KnownProxies.Clear();
         });
 
+        // Cookie session: HttpOnly, SameSite=Strict, 8 h sliding.
         services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
             .AddCookie(options =>
             {
@@ -65,11 +69,13 @@ public static class SecuritySetup
                 options.Events.OnValidatePrincipal = ValidateSessionAsync;
             });
 
+        // Everything needs sign-in unless marked anonymous; role policies for state changes.
         services.AddAuthorizationBuilder()
             .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build())
             .AddPolicy(Policies.Operate, p => p.RequireRole(UserRoles.Operator, UserRoles.Admin))
             .AddPolicy(Policies.Administer, p => p.RequireRole(UserRoles.Admin));
 
+        // Per-IP fixed-window limiter for login/register/password endpoints.
         var permitsPerMinute = configuration.GetValue("Auth:RateLimitPerMinute", 10);
         services.AddRateLimiter(options =>
         {
@@ -96,6 +102,7 @@ public static class SecuritySetup
     public static bool TrustsProxy(IConfiguration configuration) =>
         configuration.GetValue("Proxy:TrustForwardedHeaders", !string.IsNullOrEmpty(configuration["RENDER"]));
 
+    /// <summary>Builds the cookie identity (id, name, role, security stamp) for an account.</summary>
     public static ClaimsPrincipal CreatePrincipal(AppUser user)
     {
         var identity = new ClaimsIdentity(
@@ -117,13 +124,16 @@ public static class SecuritySetup
         new Claim(GuestClaim, "1")
     ], CookieAuthenticationDefaults.AuthenticationScheme));
 
+    /// <summary>True for a visitor session.</summary>
     public static bool IsGuest(this ClaimsPrincipal principal) => principal.HasClaim(c => c.Type == GuestClaim);
 
+    /// <summary>Account id from the claims, or null (guest).</summary>
     public static int? GetUserId(this ClaimsPrincipal principal) =>
         int.TryParse(principal.FindFirstValue(ClaimTypes.NameIdentifier), CultureInfo.InvariantCulture, out var id)
             ? id
             : null;
 
+    /// <summary>Who performed an action, for audit entries.</summary>
     public static Actor GetActor(this ClaimsPrincipal principal) =>
         new(principal.GetUserId(), principal.Identity?.Name ?? string.Empty);
 
@@ -153,6 +163,7 @@ public static class SecuritySetup
     // Runs per authenticated request so role changes and password changes apply immediately.
     private static async Task ValidateSessionAsync(CookieValidatePrincipalContext context)
     {
+        // Guests are valid only while guest access is on.
         var principal = context.Principal;
         if (principal != null && principal.IsGuest())
         {
@@ -164,6 +175,7 @@ public static class SecuritySetup
             return;
         }
 
+        // Accounts: reject sessions whose account is gone or whose stamp changed.
         var db = context.HttpContext.RequestServices.GetRequiredService<ApplicationDbContext>();
         var userId = principal?.GetUserId();
         var user = userId.HasValue ? await db.AppUsers.FindAsync(userId.Value) : null;
@@ -175,6 +187,7 @@ public static class SecuritySetup
             return;
         }
 
+        // Pick up a role change without requiring a new sign-in.
         if (!principal.IsInRole(user.Role))
         {
             context.ReplacePrincipal(CreatePrincipal(user));
@@ -182,6 +195,7 @@ public static class SecuritySetup
         }
     }
 
+    // Turkish JSON body for API 401/403 instead of a redirect.
     private static Task WriteStatus(HttpResponse response, int status)
     {
         response.StatusCode = status;

@@ -11,6 +11,7 @@ using Microsoft.EntityFrameworkCore;
 var builder = WebApplication.CreateBuilder(args);
 
 // 1. Controllers & JSON Serialization
+// Cycle-safe JSON and a uniform { error } body for model validation failures.
 builder.Services.AddControllers()
     .AddJsonOptions(options =>
     {
@@ -31,6 +32,7 @@ builder.Services.AddControllers()
     });
 
 // 2. EF Core Code-First DbContext (PostgreSQL / Supabase compatible + SQLite zero-config fallback)
+// PostgreSQL only when the Supabase connection string has Host=; otherwise SQLite.
 var supabaseConn = builder.Configuration.GetConnectionString("SupabaseConnection");
 var defaultConn = builder.Configuration.GetConnectionString("DefaultConnection") ?? "Data Source=controltower.db";
 
@@ -47,6 +49,7 @@ builder.Services.AddDbContext<ApplicationDbContext>(options =>
 });
 
 // 3. System.Threading.Channels Decoupled Ingestion Pipeline
+// One bounded channel instance shared as writer/reader through DI.
 var ingestionChannel = new IngestionChannel(capacity: 5000);
 builder.Services.AddSingleton(ingestionChannel);
 builder.Services.AddSingleton(ingestionChannel.Writer);
@@ -80,9 +83,11 @@ builder.Services.AddHostedService<RandomEventService>();
 // 6. Cookie authentication, roles, login rate limit (same-origin app: no CORS)
 builder.Services.AddErpesSecurity(builder.Configuration);
 
+// Build the pipeline: seed data first, then middleware, then endpoints.
 var app = builder.Build();
 
 // Auto-initialize & seed database
+// Scoped work at startup: schema/seed, demo clock, KPI refresh, owner admin account.
 using (var scope = app.Services.CreateScope())
 {
     var dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
@@ -97,6 +102,7 @@ using (var scope = app.Services.CreateScope())
         app.Logger);
 }
 
+// Honor X-Forwarded-* only behind a trusted proxy (e.g. Render).
 if (SecuritySetup.TrustsProxy(app.Configuration))
 {
     app.UseForwardedHeaders();
@@ -123,16 +129,19 @@ app.Use(async (context, next) =>
     await next(context);
 });
 
+// Serve landing.html at "/" instead of index.html.
 var defaultFiles = new DefaultFilesOptions();
 defaultFiles.DefaultFileNames.Clear();
 defaultFiles.DefaultFileNames.Add("landing.html");
 app.UseDefaultFiles(defaultFiles);
+// Order matters: routing, rate limiter, CSRF header check, then authorization.
 app.UseStaticFiles();
 app.UseRouting();
 app.UseRateLimiter();
 app.UseCsrfHeaderCheck();
 app.UseAuthorization();
 
+// Endpoints: REST controllers and both SignalR hub paths.
 app.MapControllers();
 app.MapHub<TelemetryHub>("/hubs/telemetry");
 app.MapHub<TelemetryHub>("/hubs/control-tower");

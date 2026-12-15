@@ -2,6 +2,7 @@ using System.Text.Json.Serialization;
 
 namespace ERPES.ControlTower.Core.DTOs;
 
+/// <summary>Request to staff a plant's worker deficit from other plants.</summary>
 public class WorkerTransferRequestDto
 {
     [JsonPropertyName("targetPlantId")]

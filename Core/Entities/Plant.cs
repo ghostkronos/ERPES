@@ -1,5 +1,6 @@
 namespace ERPES.ControlTower.Core.Entities;
 
+/// <summary>A production plant with its staffing level, stock and current workers.</summary>
 public class Plant
 {
     public int Id { get; set; }

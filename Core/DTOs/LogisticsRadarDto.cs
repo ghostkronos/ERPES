@@ -1,5 +1,6 @@
 namespace ERPES.ControlTower.Core.DTOs;
 
+/// <summary>Radar snapshot: fleet units, active holds and live-traffic overlays.</summary>
 public class LogisticsRadarDto
 {
     public DateTime Timestamp { get; set; } = DateTime.UtcNow;
@@ -16,6 +17,7 @@ public class LogisticsRadarDto
     public string LiveVesselStatus { get; set; } = string.Empty;
 }
 
+/// <summary>Real AIS cargo vessel shown for context only.</summary>
 public class LiveVesselDto
 {
     public string Mmsi { get; set; } = string.Empty;
@@ -31,6 +33,7 @@ public class LiveVesselDto
     public DateTime SeenAt { get; set; }
 }
 
+/// <summary>A hold at a place and the fleet units it affects.</summary>
 public record RadarEventDto(int AlertId, string LocationCode, string LocationName, double Latitude, double Longitude,
     string EventType, string Title, string Severity, DateTime HoldFrom, DateTime HoldUntil, List<string> AffectedUnitCodes);
 
@@ -52,6 +55,7 @@ public abstract class RoutedUnitDto
     public bool IsAffected { get; set; }
 }
 
+/// <summary>Cargo or surrounding flight on the radar.</summary>
 public class AircraftPositionDto : RoutedUnitDto
 {
     public string Icao24 { get; set; } = string.Empty;
@@ -82,6 +86,7 @@ public class AircraftPositionDto : RoutedUnitDto
     public string Registration { get; set; } = string.Empty;
 }
 
+/// <summary>Cargo vessel on a catalog sea route.</summary>
 public class VesselPositionDto : RoutedUnitDto
 {
     public string Mmsi { get; set; } = string.Empty;
@@ -102,6 +107,7 @@ public class VesselPositionDto : RoutedUnitDto
     public int DelayHours { get; set; } = 0;
 }
 
+/// <summary>Truck on a road route, from the fixed fleet or from a transfer order.</summary>
 public class LandVehiclePositionDto : RoutedUnitDto
 {
     public string VehicleCode { get; set; } = string.Empty;
