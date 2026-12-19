@@ -23,7 +23,19 @@ function escapeAttrArg(value) {
 
 // Formats an amount in euros with Turkish digit grouping.
 function formatEur(value) {
-    return `€${Number(value || 0).toLocaleString('tr-TR')}`;
+    const amount = Number(value || 0);
+    return `${amount < 0 ? '-' : ''}€${Math.abs(amount).toLocaleString('tr-TR')}`;
+}
+
+// Turkish digits with at most one decimal (9,3).
+function formatNumber(value) {
+    return Number(value || 0).toLocaleString('tr-TR', { maximumFractionDigits: 1 });
+}
+
+// Search form of a text: "IZMIR", "izmir" and "İzmir" are the same word.
+function foldText(value) {
+    return String(value ?? '').toLocaleLowerCase('tr-TR')
+        .normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ı/g, 'i');
 }
 
 // Older records carry emoji prefixes in titles.
@@ -46,6 +58,37 @@ function findByHandler(handler, root = document) {
     return handler
         ? [...root.querySelectorAll('[onclick]')].find(el => el.getAttribute('onclick') === handler)
         : null;
+}
+
+// Brings a list in line with `items` (one root element each) and leaves unchanged entries in the
+// page, so a live update neither replays their animations nor takes the focus away.
+function syncList(container, items) {
+    if (!container) return;
+    const focused = container.contains(document.activeElement) ? document.activeElement : null;
+    const handler = focused?.getAttribute('onclick');
+    const linkIndex = focused ? [...container.querySelectorAll('a[href]')].indexOf(focused) : -1;
+
+    const kept = new Map();
+    [...container.children].forEach(node => {
+        if (items.includes(node.sourceHtml) && !kept.has(node.sourceHtml)) kept.set(node.sourceHtml, node);
+        else node.remove();
+    });
+    items.forEach((html, i) => {
+        let node = kept.get(html);
+        kept.delete(html);
+        if (!node) {
+            const template = document.createElement('template');
+            template.innerHTML = html.trim();
+            node = template.content.firstElementChild;
+            node.sourceHtml = html;
+        }
+        if (container.children[i] !== node) container.insertBefore(node, container.children[i] || null);
+    });
+
+    if (focused && !focused.isConnected) {
+        const next = findByHandler(handler, container) || container.querySelectorAll('a[href]')[linkIndex];
+        next?.focus({ preventScroll: true });
+    }
 }
 
 // Dialogs move focus inside, keep Tab inside and give focus back when closed.
@@ -156,10 +199,11 @@ function playAlertTone(type = 'info') {
     } catch (_) {}
 }
 
-// Appends an auto-dismissing toast; title and message are escaped.
+// Appends an auto-dismissing toast and returns it; title and message are escaped.
+// Errors stay longer, and the time stops while the pointer or the focus is on the toast.
 function showToast(title, message, type = 'info') {
     const container = document.getElementById('toast-container');
-    if (!container) return;
+    if (!container) return null;
 
     const icons = {
         critical: 'fa-triangle-exclamation',
@@ -183,13 +227,34 @@ function showToast(title, message, type = 'info') {
         </button>
     `;
 
+    let left = tone === 'critical' ? 10000 : 5500;
+    toast.style.setProperty('--life', `${left}ms`);
+
     container.appendChild(toast);
-    // Keep the stack short so it does not bury the page (one toast on phones).
+    // Keep the stack short so it does not bury the page (one toast on phones); errors go last.
     const maxToasts = window.matchMedia('(max-width: 639px)').matches ? 1 : 3;
-    while (container.children.length > maxToasts) container.firstElementChild.remove();
-    setTimeout(() => {
-        if (toast.parentElement) toast.remove();
-    }, 5500);
+    while (container.children.length > maxToasts) {
+        const older = [...container.children].filter(t => t !== toast);
+        (older.find(t => t.dataset.tone !== 'critical') || older[0]).remove();
+    }
+
+    let timer = null;
+    let startedAt = 0;
+    const run = () => {
+        if (timer) return;
+        startedAt = Date.now();
+        timer = setTimeout(() => toast.remove(), left);
+    };
+    const hold = () => {
+        if (!timer) return;
+        clearTimeout(timer);
+        timer = null;
+        left = Math.max(1500, left - (Date.now() - startedAt));
+    };
+    ['mouseenter', 'focusin'].forEach(name => toast.addEventListener(name, hold));
+    ['mouseleave', 'focusout'].forEach(name => toast.addEventListener(name, run));
+    run();
+    return toast;
 }
 
 // Counts from the shown value to the new one. The final text is set even if frames are paused.

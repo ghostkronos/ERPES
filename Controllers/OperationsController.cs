@@ -179,6 +179,6 @@ public class OperationsController : ControllerBase
     public async Task<IActionResult> ResetSystem()
     {
         await _decisionEngine.ResetStateAsync(User.GetActor());
-        return Ok(new { message = "Tüm fabrikalar, stoklar ve personel kadroları başlangıç durumuna sıfırlandı." });
+        return Ok(new { message = "Tüm tesisler, stoklar ve personel kadroları başlangıç durumuna sıfırlandı." });
     }
 }

@@ -126,9 +126,10 @@ function moveUnits() {
     }
 }
 
-// Opens or closes the demo panel.
+// Opens or closes the demo panel; closing it from inside gives the focus back to its button.
 function toggleDemoPanel(force) {
     const panel = document.getElementById('demo-panel');
+    if (panel.contains(document.activeElement)) document.getElementById('demo-toggle').focus();
     const open = force ?? panel.classList.contains('hidden');
     panel.classList.toggle('hidden', !open);
     document.getElementById('demo-toggle').setAttribute('aria-expanded', String(open));
@@ -143,13 +144,13 @@ async function changeDemoClock(change) {
             body: JSON.stringify(change)
         });
         if (!res.ok) {
-            showToast('autoEvents' in change ? 'Rastgele Olay Ayarı Değiştirilemedi' : 'Demo Saati Değiştirilemedi', await readApiError(res, 'İşlem tamamlanamadı.'), 'critical');
+            showToast('autoEvents' in change ? 'Rastgele olay ayarı değiştirilemedi' : 'Demo saati değiştirilemedi', await readApiError(res, 'İşlem tamamlanamadı.'), 'critical');
             return;
         }
         syncDemoClock(await res.json());
         fetchRadar();
     } catch (_) {
-        showToast('Bağlantı Hatası', 'Sunucuya ulaşılamadı.', 'critical');
+        showToast('Bağlantı hatası', 'Sunucuya ulaşılamadı.', 'critical');
     }
 }
 
@@ -162,6 +163,9 @@ function jumpDemoClock() {
 document.addEventListener('DOMContentLoaded', () => {
     // Move units four times a second; refresh the clock label and event list every second.
     setInterval(moveUnits, 250);
+    document.addEventListener('click', (event) => {
+        if (!event.target.closest('.demo')) toggleDemoPanel(false);
+    });
     setInterval(() => {
         renderDemoTime();
         renderEventList();

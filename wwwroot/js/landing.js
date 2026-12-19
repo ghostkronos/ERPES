@@ -1,20 +1,12 @@
 // Public landing page: session-aware CTAs, interactive Control Tower stage, scroll reveal and card sheen.
 
 const STAGE_TABS = ['stok', 'radar', 'personel'];
-let stageIndex = 0;
-let stageAutoTimer = null;
-let stageUserPaused = false;
 let simOrderTimer = null;
 
-// Shows the stage tab and panel by name; a user click stops the auto-rotation.
-function selectStageTab(name, byUser = false) {
+// Shows the stage tab and panel by name.
+function selectStageTab(name) {
     const idx = STAGE_TABS.indexOf(name);
     if (idx < 0) return;
-    stageIndex = idx;
-    if (byUser) {
-        stageUserPaused = true;
-        if (stageAutoTimer) clearInterval(stageAutoTimer);
-    }
 
     const tablist = document.getElementById('stage-tablist');
     if (tablist) tablist.style.setProperty('--i', idx);
@@ -23,7 +15,10 @@ function selectStageTab(name, byUser = false) {
         const active = key === name;
         const btn = document.getElementById(`stage-tab-${key}`);
         const panel = document.getElementById(`stage-panel-${key}`);
-        if (btn) btn.setAttribute('aria-selected', String(active));
+        if (btn) {
+            btn.setAttribute('aria-selected', String(active));
+            btn.tabIndex = active ? 0 : -1;
+        }
         if (panel) panel.classList.toggle('hidden', !active);
     });
 }
@@ -37,8 +32,6 @@ function runStockDemoPreview() {
     const steps = document.querySelectorAll('[data-demo-step]');
     if (!btn || !statusBadge || !progress || !note) return;
 
-    stageUserPaused = true;
-    if (stageAutoTimer) clearInterval(stageAutoTimer);
     if (simOrderTimer) clearTimeout(simOrderTimer);
 
     const setStep = (activeStep) => {
@@ -128,15 +121,18 @@ function initStepCards() {
     });
 }
 
-// Hides the sign-up links while registration is closed.
-async function hideClosedRegistration() {
+// Offers only the ways in that the server has open.
+async function applyAuthOptions() {
     try {
         const res = await fetch('/api/v1/auth/options');
-        if (!res.ok || (await res.json()).selfRegistration) return;
-        document.querySelectorAll('a[href="/login.html#kayit"]').forEach((el) => { el.style.display = 'none'; });
-    } catch (_) { /* the server still refuses the registration */ }
+        if (!res.ok) return;
+        const options = await res.json();
+        const hide = (selector) => document.querySelectorAll(selector).forEach((el) => { el.style.display = 'none'; });
+        if (!options.selfRegistration) hide('a[href="/login.html#kayit"], [data-registration]');
+        if (!options.guestAccess) hide('a[href="/login.html#misafir"]');
+    } catch (_) { /* the server still refuses what is closed */ }
 }
-document.addEventListener('DOMContentLoaded', hideClosedRegistration);
+document.addEventListener('DOMContentLoaded', applyAuthOptions);
 
 // Swaps the sign-in CTAs for signed-in ones when a session exists.
 async function checkActiveSession() {
@@ -193,20 +189,30 @@ document.addEventListener('DOMContentLoaded', () => {
     // Tab buttons and the stock-demo button.
     STAGE_TABS.forEach((key) => {
         const btn = document.getElementById(`stage-tab-${key}`);
-        if (btn) btn.addEventListener('click', () => selectStageTab(key, true));
+        if (btn) btn.addEventListener('click', () => selectStageTab(key));
     });
 
     const approveBtn = document.getElementById('demo-approve-btn');
     if (approveBtn) approveBtn.addEventListener('click', runStockDemoPreview);
 
-    selectStageTab('stok', false);
+    selectStageTab('stok');
 
-    // Rotate the stage tabs every 7 s until the user picks one (not with reduced motion).
-    const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (!reduced) {
-        stageAutoTimer = setInterval(() => {
-            if (stageUserPaused) return;
-            selectStageTab(STAGE_TABS[(stageIndex + 1) % STAGE_TABS.length], false);
-        }, 7000);
+    // Arrow keys move between the tabs.
+    document.getElementById('stage-tablist')?.addEventListener('keydown', (e) => {
+        const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+        if (!step) return;
+        e.preventDefault();
+        const current = STAGE_TABS.findIndex((key) => e.target.id === `stage-tab-${key}`);
+        const next = STAGE_TABS[(current + step + STAGE_TABS.length) % STAGE_TABS.length];
+        selectStageTab(next);
+        document.getElementById(`stage-tab-${next}`).focus();
+    });
+
+    // CSS cannot stop SVG motion: with reduced motion the dots stand still along their routes.
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        document.querySelectorAll('.landing-radar-svg').forEach((svg) => {
+            svg.setCurrentTime(3);
+            svg.pauseAnimations();
+        });
     }
 });

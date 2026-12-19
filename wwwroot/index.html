@@ -3,14 +3,14 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>ERPES Operasyon Kulesi</title>
+    <title>ERPES Kontrol Kulesi</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23ffffff'/%3E%3Cpath d='M3 16C7 10 11 8 16 8s9 2 13 8c-4 6-8 8-13 8S7 22 3 16Z' fill='none' stroke='%2314151a' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='4.5' fill='%233550d8'/%3E%3Ccircle cx='16' cy='16' r='2' fill='%2314151a'/%3E%3C/svg%3E">
     <!-- Tailwind CDN; theme.js sets the colour ramps and the saved light/dark theme -->
     <script src="https://cdn.tailwindcss.com"></script>
-    <script src="/js/theme.js?v=39"></script>
+    <script src="/js/theme.js?v=40"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-    <link rel="stylesheet" href="/css/style.css?v=39">
+    <link rel="stylesheet" href="/css/style.css?v=40">
 </head>
 <body class="min-h-screen antialiased">
     <!-- Fixed full-page animated gradient backdrop -->
@@ -48,9 +48,9 @@
 
             <!-- Live stream status, crisis counter, theme toggle, account menu -->
             <div class="tools">
-                <span id="live-stream" class="live hidden md:flex" data-status="reconnecting">
+                <span data-live class="live header-live" data-status="reconnecting" title="Canlı veri bağlantısı">
                     <span class="dot" aria-hidden="true"></span>
-                    <span id="live-stream-badge">Bağlanıyor...</span>
+                    <span data-live-label role="status">Bağlanıyor…</span>
                     <span id="live-clock" class="font-mono text-xs muted tabular-nums">--:--:--</span>
                 </span>
 
@@ -76,8 +76,8 @@
                         <button type="button" data-account onclick="openAccountModal()">
                             <i class="fa-solid fa-user-gear w-4 muted" aria-hidden="true"></i> Hesabım
                         </button>
-                        <button type="button" onclick="logout()" class="text-rose-400">
-                            <i class="fa-solid fa-right-from-bracket w-4" aria-hidden="true"></i> Çıkış Yap
+                        <button id="logout-button" type="button" onclick="logout()" class="text-rose-400">
+                            <i class="fa-solid fa-right-from-bracket w-4" aria-hidden="true"></i> <span id="logout-label">Çıkış yap</span>
                         </button>
                     </div>
                 </div>
@@ -91,7 +91,7 @@
 
             <!-- Banner shown when the state or radar fetch fails -->
             <div id="data-error" role="alert" class="hidden mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-500/35 bg-rose-500/10 px-4 py-3">
-                <span class="text-[13px] text-rose-200"><i class="fa-solid fa-plug-circle-xmark mr-2" aria-hidden="true"></i>Güncel veriler alınamadı. Gösterilen bilgiler eski olabilir.</span>
+                <span class="text-[13px] text-rose-200"><i class="fa-solid fa-plug-circle-xmark mr-2" aria-hidden="true"></i><span id="data-error-text">Güncel veriler alınamadı. Gösterilen bilgiler eski olabilir.</span></span>
                 <button type="button" onclick="fetchState(); fetchRadar();" class="btn btn-secondary">Tekrar dene</button>
             </div>
 
@@ -153,7 +153,7 @@
                         <div class="surface-card rise" style="--d:8">
                             <div class="card-head">
                                 <h2 class="card-title">Canlı kargo uçuşları</h2>
-                                <span class="dot" aria-hidden="true"></span>
+                                <span id="flights-live" class="live" data-status="off" aria-hidden="true"><span class="dot"></span></span>
                             </div>
                             <div id="overview-flights"><div class="skeleton mx-4 mb-4" aria-hidden="true"></div></div>
                         </div>
@@ -234,7 +234,7 @@
                         </div>
 
                         <div class="legend">
-                            <span style="--c:var(--accent)"><i data-map-icon="plant"></i>Fabrika</span>
+                            <span style="--c:var(--accent)"><i data-map-icon="plant"></i>Tesis</span>
                             <span style="--c:var(--ok)"><i data-map-icon="truck"></i>Kara filosu</span>
                             <span style="--c:var(--sea)"><i data-map-icon="ship"></i>Şirket gemisi</span>
                             <span style="--c:var(--ink)"><i data-map-icon="liveShip"></i>Canlı gemi</span>
@@ -286,7 +286,7 @@
                     <div class="surface-card rise min-w-0" style="--d:2">
                         <div class="card-head">
                             <h2 class="card-title">Operasyon bildirimleri</h2>
-                            <span class="live"><span class="dot" aria-hidden="true"></span> Canlı</span>
+                            <span data-live class="live" data-status="reconnecting"><span class="dot" aria-hidden="true"></span> <span data-live-label>Bağlanıyor…</span></span>
                         </div>
                         <div id="recent-alerts-list" class="timeline"><div class="skeleton" aria-hidden="true"></div></div>
                     </div>
@@ -322,7 +322,7 @@
                     <div data-needs="operator" class="xl:col-span-5 surface-card p-5">
                         <div class="border-b border-white/[0.08] pb-3 mb-4">
                             <h2 class="font-semibold text-sm text-white flex items-center gap-2">
-                                Personel Takviyesi Planlayıcı
+                                Personel takviyesi planlayıcı
                             </h2>
                             <p class="text-xs text-zinc-400 mt-0.5">
                                 Rotasyona uygun ve en düşük maliyetli uzmanları kadro fazlası olan tesislerden eşleştirir.
@@ -331,24 +331,24 @@
 
                         <form id="matcher-form" class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[13px]">
                             <div>
-                                <label for="wf-opt-plant" class="block text-zinc-400 font-medium mb-1.5">Hedef Fabrika</label>
+                                <label for="wf-opt-plant" class="block text-zinc-400 font-medium mb-1.5">Hedef tesis</label>
                                 <select id="wf-opt-plant" class="form-control"></select>
                             </div>
                             <div>
-                                <label for="wf-opt-role" class="block text-zinc-400 font-medium mb-1.5">Uzmanlık Alanı</label>
+                                <label for="wf-opt-role" class="block text-zinc-400 font-medium mb-1.5">Uzmanlık alanı</label>
                                 <select id="wf-opt-role" class="form-control"></select>
                             </div>
                             <div>
-                                <label for="wf-opt-count" class="block text-zinc-400 font-medium mb-1.5">Talep Edilen Kişi Sayısı</label>
+                                <label for="wf-opt-count" class="block text-zinc-400 font-medium mb-1.5">Talep edilen kişi sayısı</label>
                                 <input id="wf-opt-count" type="number" min="1" max="6" value="3" required class="form-control font-mono">
                             </div>
                             <div>
-                                <label for="wf-opt-days" class="block text-zinc-400 font-medium mb-1.5">Görevlendirme Süresi (Gün)</label>
+                                <label for="wf-opt-days" class="block text-zinc-400 font-medium mb-1.5">Görevlendirme süresi (gün)</label>
                                 <input id="wf-opt-days" type="number" min="1" max="30" value="7" required class="form-control font-mono">
                             </div>
                             <button type="submit"
                                     class="sm:col-span-2 btn btn-primary">
-                                <i class="fa-solid fa-magnifying-glass-chart" aria-hidden="true"></i> Uygun Personelleri Listele
+                                <i class="fa-solid fa-magnifying-glass-chart" aria-hidden="true"></i> Uygun personeli listele
                             </button>
                         </form>
 
@@ -362,7 +362,7 @@
                     <div class="worker-directory xl:col-span-7 surface-card p-5">
                         <div class="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.08] pb-3 mb-3">
                             <div>
-                                <h2 class="font-semibold text-sm text-white">Personel Listesi</h2>
+                                <h2 class="font-semibold text-sm text-white">Personel listesi</h2>
                                 <p id="worker-directory-count" class="text-xs text-zinc-400 mt-0.5"></p>
                             </div>
                             <input id="worker-search" type="search" placeholder="Ad, uzmanlık veya şehir ara" aria-label="Personel ara" class="form-control text-[13px] sm:w-64">
@@ -375,7 +375,7 @@
                 <div class="surface-card p-5 mt-5 rise" style="--d:2">
                     <div class="pb-3 mb-3 border-b border-white/[0.08]">
                         <h2 class="font-semibold text-sm text-white">Yetkinlik açığı</h2>
-                        <p class="text-xs text-zinc-400 mt-0.5">Tesis ve uzmanlığa göre mevcut / temel kadro</p>
+                        <p class="text-xs text-zinc-400 mt-0.5">Tesis ve uzmanlığa göre mevcut / temel kadro; yalnızca eksik ve fazla olanlar işaretlenir</p>
                     </div>
                     <div id="skill-matrix"><div class="skeleton" aria-hidden="true"></div></div>
                 </div>
@@ -393,7 +393,7 @@
                 <!-- Shipments and worker assignments card -->
                 <div class="surface-card p-5 rise" style="--d:1">
                     <div class="pb-3 mb-3 border-b border-white/[0.08]">
-                        <h2 class="font-semibold text-sm text-white">Sevkiyat ve Personel Görevlendirmeleri</h2>
+                        <h2 class="font-semibold text-sm text-white">Sevkiyat ve personel görevlendirmeleri</h2>
                         <p class="text-xs text-zinc-400 mt-0.5">Onay bekleyenlerin tümü ile son 10 sevkiyat ve son 15 görevlendirme</p>
                     </div>
                     <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 mb-3 text-[13px]">
@@ -419,7 +419,7 @@
                 <!-- Action audit log card (operator only) -->
                 <div data-needs="operator" class="surface-card p-5 mt-5 rise" style="--d:2">
                     <div class="pb-3 mb-3 border-b border-white/[0.08]">
-                        <h2 class="font-semibold text-sm text-white">İşlem Kaydı</h2>
+                        <h2 class="font-semibold text-sm text-white">İşlem kaydı</h2>
                         <p class="text-xs text-zinc-400 mt-0.5">Kim, neyi, ne zaman yaptı. Sistem sıfırlansa da korunur; son 100 işlem.</p>
                     </div>
                     <div id="audit-list" class="space-y-2"><div class="skeleton" aria-hidden="true"></div></div>
@@ -463,14 +463,14 @@
                     </div>
                     <div class="surface-card p-5 chart-block">
                         <h3 class="card-title">Günlük aksama sayısı</h3>
-                        <p class="card-sub">Seçili filtredeki kayıtlar; gün sınırı UTC</p>
+                        <p id="chart-disruptions-sub" class="card-sub">Seçili filtredeki kayıtlar; Türkiye saatiyle gün</p>
                         <p class="chart-empty text-[13px] muted py-6 text-center"></p>
                         <div class="chart-frame hidden"><canvas id="chart-disruptions" role="img" aria-label="Günlük aksama sayısı"></canvas></div>
                         <details class="hidden mt-2 text-xs"><summary class="muted cursor-pointer">Grafik verisi</summary><div class="table-scroll"></div></details>
                     </div>
                     <div class="surface-card p-5 chart-block">
                         <h3 class="card-title">Günlük önlenen ceza</h3>
-                        <p class="card-sub">Aksamanın kaydedildiği güne göre</p>
+                        <p id="chart-savings-sub" class="card-sub">Aksamanın kaydedildiği güne göre</p>
                         <p class="chart-empty text-[13px] muted py-6 text-center"></p>
                         <div class="chart-frame hidden"><canvas id="chart-savings" role="img" aria-label="Günlük önlenen ceza"></canvas></div>
                         <details class="hidden mt-2 text-xs"><summary class="muted cursor-pointer">Grafik verisi</summary><div class="table-scroll"></div></details>
@@ -517,12 +517,12 @@
                 <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 rise" style="--d:1">
                     <button type="button" onclick="triggerRotterdamSimulation()" class="scenario-card">
                         <i class="fa-solid fa-ship text-rose-400" aria-hidden="true"></i>
-                        <span class="scenario-title">Deniz Krizi</span>
+                        <span class="scenario-title">Deniz krizi</span>
                         <span class="scenario-text">Liman grevi, yoğunluk veya gümrük beklemesi nedeniyle gemi gecikir.</span>
                     </button>
                     <button type="button" onclick="triggerAirCargoSimulation()" class="scenario-card">
                         <i class="fa-solid fa-plane text-sky-400" aria-hidden="true"></i>
-                        <span class="scenario-title">Hava Kargo</span>
+                        <span class="scenario-title">Hava kargo</span>
                         <span class="scenario-text">Kargo uçağı rötar yapar, komşu tesisten acil transfer önerilir.</span>
                     </button>
                     <button type="button" onclick="triggerWorkforceSimulation()" class="scenario-card">
@@ -532,14 +532,14 @@
                     </button>
                     <button type="button" onclick="triggerRandomCrisisSimulation()" class="scenario-card">
                         <i class="fa-solid fa-bolt text-violet-400" aria-hidden="true"></i>
-                        <span class="scenario-title">Rastgele Kriz</span>
+                        <span class="scenario-title">Rastgele kriz</span>
                         <span class="scenario-text">Üç senaryodan biri rastgele başlatılır.</span>
                     </button>
                 </div>
 
                 <div class="surface-card p-5 flex flex-wrap items-center justify-between gap-3 rise" style="--d:2">
                     <div>
-                        <h3 class="font-semibold text-sm text-white">Rastgele Olaylar</h3>
+                        <h3 class="font-semibold text-sm text-white">Rastgele olaylar</h3>
                         <p class="text-xs text-zinc-400 mt-0.5">Açıkken olaylar kendiliğinden oluşur ve etkilenen araçlar bekler. Ayar herkes için ortaktır.</p>
                     </div>
                     <div class="flex items-center gap-3">
@@ -550,8 +550,8 @@
 
                 <div class="surface-card p-5 flex flex-wrap items-center justify-between gap-3 rise" style="--d:3">
                     <div>
-                        <h3 class="font-semibold text-sm text-white">Sistemi Sıfırla</h3>
-                        <p class="text-xs text-zinc-400 mt-0.5">Tüm fabrikaları, stokları ve kadroları başlangıç durumuna döndürür. Kullanıcı hesapları korunur.</p>
+                        <h3 class="font-semibold text-sm text-white">Sistemi sıfırla</h3>
+                        <p class="text-xs text-zinc-400 mt-0.5">Tüm tesisleri, stokları ve kadroları başlangıç durumuna döndürür. Kullanıcı hesapları korunur.</p>
                     </div>
                     <button type="button" onclick="openResetConfirmModal()" class="btn btn-secondary text-rose-400">
                         <i class="fa-solid fa-rotate-left" aria-hidden="true"></i> Sıfırla
@@ -592,7 +592,7 @@
                         <h3 id="veh-modal-title" class="font-semibold text-sm text-white mt-1">--</h3>
                     </div>
                 </div>
-                <button aria-label="Kapat" onclick="closeVehicleDetailModal()" class="w-7 h-7 rounded-md hover:bg-zinc-800 text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer">
+                <button type="button" aria-label="Kapat" onclick="closeVehicleDetailModal()" class="w-7 h-7 rounded-md hover:bg-zinc-800 text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer">
                     <i class="fa-solid fa-xmark text-sm" aria-hidden="true"></i>
                 </button>
             </div>
@@ -600,11 +600,11 @@
             <div id="veh-modal-body" class="space-y-2.5 text-[13px]"></div>
 
             <div class="flex justify-end gap-2 mt-5 pt-3.5 border-t border-white/[0.08]">
-                <button onclick="closeVehicleDetailModal()" class="btn btn-secondary">
+                <button type="button" onclick="closeVehicleDetailModal()" class="btn btn-secondary">
                     Kapat
                 </button>
-                <button id="veh-modal-focus-btn" class="btn btn-primary">
-                    <i class="fa-solid fa-location-crosshairs" aria-hidden="true"></i> Haritada Odaklan
+                <button type="button" id="veh-modal-focus-btn" class="btn btn-primary">
+                    <i class="fa-solid fa-location-crosshairs" aria-hidden="true"></i> Haritada göster
                 </button>
             </div>
         </div>
@@ -616,13 +616,14 @@
         <div class="sheet max-w-md w-full p-6">
             <div class="flex items-center justify-between border-b border-white/[0.08] pb-3.5 mb-4">
                 <h3 id="dispatch-title" class="font-semibold text-sm text-white flex items-center gap-2">
-                    <i class="fa-solid fa-user-check text-amber-400" aria-hidden="true"></i> Personel Görevlendirme Emri
+                    <i class="fa-solid fa-user-check text-amber-400" aria-hidden="true"></i> Personel görevlendirme emri
                 </h3>
-                <button aria-label="Kapat" onclick="closeDispatchModal()" class="w-7 h-7 rounded-md hover:bg-zinc-800 text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer">
+                <button type="button" aria-label="Kapat" onclick="closeDispatchModal()" class="w-7 h-7 rounded-md hover:bg-zinc-800 text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer">
                     <i class="fa-solid fa-xmark text-sm" aria-hidden="true"></i>
                 </button>
             </div>
 
+            <form id="dispatch-form">
             <input type="hidden" id="dispatch-worker-id" />
 
             <div class="space-y-3 text-[13px]">
@@ -632,29 +633,31 @@
                 </div>
 
                 <div>
-                    <label for="dispatch-target-plant" class="block text-zinc-400 mb-1.5 font-medium">Hedef Fabrika</label>
-                    <select id="dispatch-target-plant" class="form-control"></select>
+                    <label for="dispatch-target-plant" class="block text-zinc-400 mb-1.5 font-medium">Hedef tesis</label>
+                    <select id="dispatch-target-plant" required class="form-control"></select>
                 </div>
 
                 <div>
-                    <label for="dispatch-duration-days" class="block text-zinc-400 mb-1.5 font-medium">Görevlendirme Süresi (Gün)</label>
-                    <input id="dispatch-duration-days" type="number" min="1" max="30" value="7" class="form-control font-mono" />
+                    <label for="dispatch-duration-days" class="block text-zinc-400 mb-1.5 font-medium">Görevlendirme süresi (gün)</label>
+                    <input id="dispatch-duration-days" type="number" min="1" max="30" value="7" required aria-describedby="dispatch-duration-hint" class="form-control font-mono" />
+                    <p id="dispatch-duration-hint" class="text-xs text-zinc-400 mt-1">1 ile 30 gün arası</p>
                 </div>
 
                 <div>
-                    <label for="dispatch-reason" class="block text-zinc-400 mb-1.5 font-medium">Görevlendirme Nedeni</label>
-                    <input id="dispatch-reason" type="text" value="Üretim hattı kapasite dengeleme ve uzman personel takviyesi" class="form-control" />
+                    <label for="dispatch-reason" class="block text-zinc-400 mb-1.5 font-medium">Görevlendirme nedeni</label>
+                    <input id="dispatch-reason" type="text" value="Üretim hattı kapasite dengeleme ve uzman personel takviyesi" maxlength="200" class="form-control" />
                 </div>
             </div>
 
             <div class="flex justify-end gap-2 mt-5 pt-3.5 border-t border-white/[0.08]">
-                <button onclick="closeDispatchModal()" class="btn btn-secondary">
-                    İptal
+                <button type="button" onclick="closeDispatchModal()" class="btn btn-secondary">
+                    Vazgeç
                 </button>
-                <button onclick="confirmDirectWorkerDispatch()" class="btn btn-primary">
-                    <i class="fa-solid fa-paper-plane" aria-hidden="true"></i> Onayla & Sevk Et
+                <button type="submit" data-needs="operator" class="btn btn-primary">
+                    <i class="fa-solid fa-paper-plane" aria-hidden="true"></i> Onayla ve sevk et
                 </button>
             </div>
+            </form>
         </div>
     </div>
 
@@ -669,12 +672,25 @@
                 Tüm uyarılar, transfer emirleri ve personel görevlendirmeleri silinir; stoklar ve kadrolar başlangıç değerlerine döner. Bu işlem geri alınamaz.
             </p>
             <div class="flex justify-end gap-2 mt-5 pt-3.5 border-t border-white/[0.08]">
-                <button id="reset-cancel-btn" onclick="closeResetConfirmModal()" class="btn btn-secondary">
+                <button type="button" id="reset-cancel-btn" onclick="closeResetConfirmModal()" class="btn btn-secondary">
                     Vazgeç
                 </button>
-                <button onclick="triggerResetSystem()" class="btn btn-danger">
-                    Evet, Sıfırla
+                <button type="button" onclick="triggerResetSystem()" class="btn btn-danger">
+                    Evet, sıfırla
                 </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL 6: RECALL CONFIRMATION; the first control is the safe one, as in the reset dialog -->
+    <div id="recall-modal" role="alertdialog" aria-modal="true" aria-labelledby="recall-title" aria-describedby="recall-text"
+         class="fixed inset-0 z-[999] hidden items-center justify-center backdrop p-4">
+        <div class="sheet max-w-sm w-full p-6">
+            <h3 id="recall-title" class="font-semibold text-sm text-white">Personel geri çağrılsın mı?</h3>
+            <p id="recall-text" class="text-[13px] text-zinc-400 mt-2 leading-relaxed"></p>
+            <div class="flex justify-end gap-2 mt-5 pt-3.5 border-t border-white/[0.08]">
+                <button type="button" onclick="closeRecallModal()" class="btn btn-secondary">Vazgeç</button>
+                <button type="button" data-needs="operator" onclick="confirmRecall()" class="btn btn-danger">Geri çağır</button>
             </div>
         </div>
     </div>
@@ -683,7 +699,7 @@
     <div id="reject-modal" role="dialog" aria-modal="true" aria-labelledby="reject-title"
          class="fixed inset-0 z-[999] hidden items-center justify-center backdrop p-4">
         <div class="sheet max-w-md w-full p-6">
-            <h3 id="reject-title" class="font-semibold text-sm text-white">Öneriyi Reddet</h3>
+            <h3 id="reject-title" class="font-semibold text-sm text-white">Öneriyi reddet</h3>
             <p id="reject-target" class="text-[13px] text-zinc-300 mt-1"></p>
             <form id="reject-form" class="mt-4">
                 <label for="reject-reason" class="auth-label">Red gerekçesi</label>
@@ -702,7 +718,7 @@
     <div id="account-modal" role="dialog" aria-modal="true" aria-labelledby="account-title"
          class="fixed inset-0 z-[999] hidden items-center justify-center backdrop p-4">
         <div class="sheet max-w-sm w-full p-6">
-            <h3 id="account-title" class="font-semibold text-sm text-white border-b border-white/[0.08] pb-3.5 mb-4">Parola Değiştir</h3>
+            <h3 id="account-title" class="font-semibold text-sm text-white border-b border-white/[0.08] pb-3.5 mb-4">Parola değiştir</h3>
             <form id="password-form" class="space-y-3">
                 <div>
                     <label for="current-password" class="auth-label">Mevcut parola</label>
@@ -710,15 +726,17 @@
                 </div>
                 <div>
                     <label for="new-password" class="auth-label">Yeni parola</label>
-                    <input id="new-password" name="newPassword" type="password" required autocomplete="new-password" minlength="8" maxlength="128" class="auth-input">
+                    <input id="new-password" name="newPassword" type="password" required autocomplete="new-password" minlength="8" maxlength="128" aria-describedby="new-password-hint" class="auth-input">
+                    <p id="new-password-hint" class="text-xs text-zinc-400 mt-1">En az 8 karakter, bir harf ve bir rakam; mevcut paroladan farklı.</p>
                 </div>
                 <div>
                     <label for="confirm-password" class="auth-label">Yeni parola (tekrar)</label>
                     <input id="confirm-password" name="confirm" type="password" required autocomplete="new-password" maxlength="128" class="auth-input">
                 </div>
+                <p id="password-error" role="alert" class="hidden text-[13px] text-rose-400"></p>
                 <div class="flex justify-end gap-2 pt-3.5 border-t border-white/[0.08]">
                     <button type="button" onclick="setModalOpen('account-modal', false)" class="btn btn-secondary">Vazgeç</button>
-                    <button type="submit" class="btn btn-primary">Parolayı Güncelle</button>
+                    <button type="submit" class="btn btn-primary">Parolayı güncelle</button>
                 </div>
             </form>
         </div>
@@ -728,21 +746,21 @@
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.0/signalr.min.js"></script>
     <!-- Classic scripts sharing one global scope; app.js holds state and boots, router.js runs last. -->
-    <script src="/js/session.js?v=39"></script>
-    <script src="/js/core.js?v=39"></script>
-    <script src="/js/ambient.js?v=39"></script>
-    <script src="/js/map.js?v=39"></script>
-    <script src="/js/demo.js?v=39"></script>
-    <script src="/js/plants.js?v=39"></script>
-    <script src="/js/vehicles.js?v=39"></script>
-    <script src="/js/operations.js?v=39"></script>
-    <script src="/js/actions.js?v=39"></script>
-    <script src="/js/workforce.js?v=39"></script>
-    <script src="/js/overview.js?v=39"></script>
-    <script src="/js/audit.js?v=39"></script>
-    <script src="/js/reports.js?v=39"></script>
-    <script src="/js/app.js?v=39"></script>
-    <script src="/js/account.js?v=39"></script>
-    <script src="/js/router.js?v=39"></script>
+    <script src="/js/session.js?v=40"></script>
+    <script src="/js/core.js?v=40"></script>
+    <script src="/js/ambient.js?v=40"></script>
+    <script src="/js/map.js?v=40"></script>
+    <script src="/js/demo.js?v=40"></script>
+    <script src="/js/plants.js?v=40"></script>
+    <script src="/js/vehicles.js?v=40"></script>
+    <script src="/js/operations.js?v=40"></script>
+    <script src="/js/actions.js?v=40"></script>
+    <script src="/js/workforce.js?v=40"></script>
+    <script src="/js/overview.js?v=40"></script>
+    <script src="/js/audit.js?v=40"></script>
+    <script src="/js/reports.js?v=40"></script>
+    <script src="/js/app.js?v=40"></script>
+    <script src="/js/account.js?v=40"></script>
+    <script src="/js/router.js?v=40"></script>
 </body>
 </html>

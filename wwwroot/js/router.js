@@ -85,7 +85,7 @@ function applyRoute() {
         else link.removeAttribute('aria-current');
     });
     document.getElementById('page-title').textContent = PAGES[key].title;
-    document.title = `${PAGES[key].title} — ERPES Operasyon Kulesi`;
+    document.title = `${PAGES[key].title} — ERPES Kontrol Kulesi`;
     // Role-gated entries appear after the session loads, which moves the others.
     moveNavIndicator();
 

@@ -106,23 +106,22 @@ function renderOverview(state) {
         { label: 'Onay bekleyen', value: pending, colour: 'var(--accent)' },
         { label: 'Eşik uyarısı', value: getThresholdBreaches(state.plants).length, colour: 'var(--warn)' }
     ];
-    document.getElementById('overview-status').innerHTML = stats.map(s => `
-        <a href="#/kriz"><b style="${s.value > 0 ? `--c:${s.colour}` : ''}">${s.value}</b> ${s.label}</a>`).join('');
+    syncList(document.getElementById('overview-status'), stats.map(s => `
+        <a href="#/kriz"><b style="${s.value > 0 ? `--c:${s.colour}` : ''}">${s.value}</b> ${s.label}</a>`));
 
     // One row per plant: city, status, crew and a load meter.
-    const statusLabels = { Critical: 'Kritik risk', Warning: 'Uyarı', Normal: 'Dengeli' };
-    document.getElementById('overview-plants').innerHTML = (state.plants || []).map(plant => {
+    syncList(document.getElementById('overview-plants'), (state.plants || []).map(plant => {
         const load = Number(plant.activeCapacityPercent);
-        const colour = load > MAX_LINE_LOAD_PERCENT ? 'var(--bad)' : load > 85 ? 'var(--warn)' : 'var(--accent)';
+        const [label, tone] = plantCondition(plant);
         return `
             <a href="#/tesisler" class="row">
                 <span class="min-w-0 truncate">${escapeHtml(plant.city)}
-                    <span class="sub">· ${statusLabels[plant.status] || statusLabels.Normal} · Kadro ${Number(plant.currentWorkerCount)}/${Number(plant.requiredWorkerCount)}</span>
+                    <span class="sub">· <span style="${CONDITION_COLOURS[tone] ? `color:${CONDITION_COLOURS[tone]}` : ''}">${label}</span> · Kadro ${Number(plant.currentWorkerCount)}/${Number(plant.requiredWorkerCount)}</span>
                 </span>
                 <span class="tabular-nums" style="${load > MAX_LINE_LOAD_PERCENT ? 'color:var(--bad)' : ''}">%${load.toLocaleString('tr-TR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}</span>
-                <span class="meter"><i style="--w:${Math.min(100, load)}%;--c:${colour}"></i></span>
+                <span class="meter"><i style="--w:${Math.min(100, load)}%;--c:${loadColour(load)}"></i></span>
             </a>`;
-    }).join('');
+    }));
 }
 
 // Live cargo flights from the radar feed; company flights are listed with their plants.
@@ -132,6 +131,8 @@ let cargoListHtml = '';
 function renderCargoFlights(radar) {
     const list = document.getElementById('overview-flights');
     const flights = (radar.aircraft || []).filter(a => !a.isCompanyFleet).slice(0, 20);
+    // The dot pulses only while there really are live flights.
+    document.getElementById('flights-live').dataset.status = flights.length > 0 ? 'connected' : 'off';
     const html = flights.length === 0
         ? `<div class="px-5 pb-5 text-[13px] muted">${escapeHtml(radar.flightDataSource || 'Şu an kargo uçuşu görünmüyor.')}</div>`
         : flights.map(a => {

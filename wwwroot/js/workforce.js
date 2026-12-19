@@ -56,7 +56,7 @@ function workerAvailability(worker) {
 // Recall button for an open assignment (operators only); empty when there is none.
 function recallButton(order) {
     return order
-        ? `<button data-needs="operator" onclick="recallWorker(${Number(order.id)})" class="btn btn-secondary shrink-0">Geri çağır</button>`
+        ? `<button type="button" data-needs="operator" onclick="openRecallModal(${Number(order.id)})" class="btn btn-secondary shrink-0">Geri çağır</button>`
         : '';
 }
 
@@ -73,12 +73,15 @@ function setWorkerDirectory(html) {
 function renderWorkerDirectory() {
     if (!currentState) return;
     const workers = currentState.mobileWorkers || [];
-    const query = document.getElementById('worker-search').value.trim().toLocaleLowerCase('tr-TR');
+    const query = document.getElementById('worker-search').value;
+    const words = foldText(query).split(/\s+/).filter(Boolean);
     const cityOf = (w) => (currentState?.plants || []).find(p => p.id === w.currentPlantId)?.city || '';
 
-    // Match name, role, employee code or city.
-    const matches = workers.filter(w => !query ||
-        `${w.fullName} ${w.roleOrSkill} ${w.employeeCode} ${cityOf(w)}`.toLocaleLowerCase('tr-TR').includes(query));
+    // Every word must match the name, role, employee code or city.
+    const matches = workers.filter(w => {
+        const text = foldText(`${w.fullName} ${w.roleOrSkill} ${w.employeeCode} ${cityOf(w)}`);
+        return words.every(word => text.includes(word));
+    });
 
     document.getElementById('worker-directory-count').textContent = `${matches.length} / ${workers.length} personel`;
 
@@ -141,9 +144,10 @@ function skillCell(cell) {
     const baseline = Number(cell?.baseline ?? 0);
     if (present === 0 && baseline === 0) return '<td class="muted">—</td>';
     const difference = present - baseline;
-    const label = difference < 0 ? `<span class="font-semibold text-rose-400">Eksik −${-difference}</span>`
-        : difference > 0 ? `<span class="font-semibold text-emerald-400">Fazla +${difference}</span>`
-        : '<span class="muted">Tam</span>';
+    // Only a difference gets a badge, so shortages and surpluses stand out from complete crews.
+    const label = difference < 0 ? `<span class="badge badge-critical mb-1">${-difference} eksik</span>`
+        : difference > 0 ? `<span class="badge badge-success mb-1">${difference} fazla</span>`
+        : '';
     const lendable = Number(cell.lendable ?? 0);
     return `<td class="whitespace-nowrap">${label}
         <span class="block muted tabular-nums">${present} / ${baseline}${lendable > 0 ? ` · ${lendable} verilebilir` : ''}</span></td>`;
@@ -223,7 +227,7 @@ async function runWorkforceOptimizer() {
 
             if (!data.candidates || data.candidates.length === 0) {
                 box.innerHTML = `<div class="p-3 rounded-xl bg-rose-950/60 border border-rose-500/50 text-[13px] text-rose-200">
-                    Seçilen kriterlerde diğer fabrikalarda kadro fazlası ve rotasyon onayı bulunan personel bulunamadı.
+                    Seçilen kriterlerde diğer tesislerde kadro fazlası ve rotasyon onayı bulunan personel bulunamadı.
                 </div>${resting}`;
                 return;
             }
@@ -231,8 +235,8 @@ async function runWorkforceOptimizer() {
             // Candidate list with a dispatch button each.
             box.innerHTML = `
                 <div class="flex items-center justify-between text-[13px] mb-2">
-                    <span class="font-semibold text-emerald-400"><i class="fa-solid fa-circle-check mr-1"></i> ${Number(data.matchedCount)} Uygun Uzman Bulundu</span>
-                    <span class="font-mono text-amber-300">Toplam Maliyet: €${Number(data.totalCost).toLocaleString('tr-TR')}</span>
+                    <span class="font-semibold text-emerald-400"><i class="fa-solid fa-circle-check mr-1"></i> ${Number(data.matchedCount)} uygun uzman bulundu</span>
+                    <span class="font-mono text-amber-300">Toplam maliyet: €${Number(data.totalCost).toLocaleString('tr-TR')}</span>
                 </div>
                 ${resting}
                 <div class="space-y-2">
@@ -240,7 +244,7 @@ async function runWorkforceOptimizer() {
                         <div class="p-2.5 rounded-xl bg-zinc-950 border border-zinc-800 flex items-center justify-between gap-2 text-[13px]">
                             <div>
                                 <div class="font-semibold text-white">#${idx + 1} ${escapeHtml(c.worker.fullName)} <span class="text-sky-400 font-mono">(Yetkinlik: ${Number(c.worker.skillScore)}/100)</span></div>
-                                <div class="text-[11px] text-zinc-400">${escapeHtml(c.worker.currentPlant?.city || '—')} • ${escapeHtml(c.worker.roleOrSkill)} • Günlük Harcırah: €${Number(c.dailyAllowance)} • Görev sayısı: ${Number(c.assignmentCount ?? 0)}</div>
+                                <div class="text-[11px] text-zinc-400">${escapeHtml(c.worker.currentPlant?.city || '—')} • ${escapeHtml(c.worker.roleOrSkill)} • Günlük harcırah: €${Number(c.dailyAllowance)} • Görev sayısı: ${Number(c.assignmentCount ?? 0)}</div>
                             </div>
                             <button data-needs="operator" onclick="quickDispatchWorkerFromMatcher(${Number(c.worker.id)}, ${targetPlantId}, ${durationDays})"
                                     class="btn btn-primary shrink-0">
@@ -251,18 +255,18 @@ async function runWorkforceOptimizer() {
                 </div>
             `;
         } else {
-            showToast('Eşleştirme Hatası', await parseApiError(res, 'Uygun personel listesi getirilemedi.'), 'critical');
+            showToast('Eşleştirme yapılamadı', await parseApiError(res, 'Uygun personel listesi getirilemedi.'), 'critical');
         }
     } catch (e) {
         console.error(e);
-        showToast('Bağlantı Hatası', 'Sunucuya ulaşılamadı.', 'critical');
+        showToast('Bağlantı hatası', 'Sunucuya ulaşılamadı.', 'critical');
     }
 }
 
 // Explains why a fixed-contract worker cannot be dispatched.
 function attemptLockedWorkerDispatch(fullName) {
     playAlertTone('critical');
-    showToast('Sözleşme Kısıtı', `${fullName} isimli personelin sözleşmesi sabit kadro statüsünde olduğu için başka bir fabrikaya görevlendirilemez.`, 'critical');
+    showToast('Sözleşme kısıtı', `${fullName} isimli personelin sözleşmesi sabit kadro statüsünde olduğu için başka bir tesise görevlendirilemez.`, 'critical');
 }
 
 // Fills and opens the dispatch dialog for one worker; targets exclude the current plant.
@@ -273,7 +277,7 @@ function openDispatchModal(workerId) {
 
     document.getElementById('dispatch-worker-id').value = worker.id;
     document.getElementById('dispatch-worker-name').innerText = `${worker.fullName} (${worker.employeeCode})`;
-    document.getElementById('dispatch-worker-meta').innerText = `${worker.roleOrSkill} • Yetkinlik: ${worker.skillScore}/100 • Günlük Harcırah: €${worker.mobilityAllowanceRate} • Mevcut Fabrika: ${worker.currentPlant?.city || resolvePlantCity(worker.currentPlant, worker.currentPlantId)}`;
+    document.getElementById('dispatch-worker-meta').innerText = `${worker.roleOrSkill} • Yetkinlik: ${worker.skillScore}/100 • Günlük harcırah: €${worker.mobilityAllowanceRate} • Mevcut tesis: ${worker.currentPlant?.city || resolvePlantCity(worker.currentPlant, worker.currentPlantId)}`;
 
     const durationEl = document.getElementById('dispatch-duration-days');
     if (durationEl) durationEl.value = '7';
@@ -294,8 +298,9 @@ function closeDispatchModal() {
     setModalOpen('worker-dispatch-modal', false);
 }
 
-// Dispatches from the dialog values and closes it on success.
-async function confirmDirectWorkerDispatch() {
+// Dispatches from the dialog form (the browser checks its limits) and closes it on success.
+async function confirmDirectWorkerDispatch(event) {
+    event.preventDefault();
     const workerId = parseInt(document.getElementById('dispatch-worker-id').value, 10);
     const toPlantId = parseInt(document.getElementById('dispatch-target-plant').value, 10);
     const durationDays = parseInt(document.getElementById('dispatch-duration-days').value || '7', 10);
@@ -330,16 +335,16 @@ async function quickDispatchWorker(workerId, toPlantId, durationDays = 7, reason
             })
         });
 
-        const data = await res.json();
         if (res.ok) {
+            const data = await res.json();
             playAlertTone('success');
             // Show the target plant's workers tab so the arrival is visible.
             const targetPlantObj = (currentState?.plants || []).find(p => p.id === toPlantId);
             if (targetPlantObj && targetPlantObj.code) {
                 plantSubTabs[targetPlantObj.code] = 'workers';
             }
-            const workerName = data.order?.worker?.fullName || 'Uzman Personel';
-            const targetCity = targetPlantObj?.city || 'Hedef Fabrika';
+            const workerName = data.order?.worker?.fullName || 'Uzman personel';
+            const targetCity = targetPlantObj?.city || 'Hedef tesis';
             if (!isLiveStreamConnected()) {
                 showToast('Personel görevlendirildi', `${workerName} ➔ ${targetCity}`, 'success');
                 await fetchState();
@@ -348,17 +353,44 @@ async function quickDispatchWorker(workerId, toPlantId, durationDays = 7, reason
             return true;
         } else {
             playAlertTone('critical');
-            showToast('Görevlendirme Yapılamadı', data.error || 'İşlem gerçekleştirilemedi.', 'critical');
+            showToast('Görevlendirme yapılamadı', await parseApiError(res, 'İşlem gerçekleştirilemedi.'), 'critical');
             return false;
         }
     } catch (e) {
         console.error(e);
-        showToast('Bağlantı Hatası', 'Sunucuya ulaşılamadı.', 'critical');
+        showToast('Bağlantı hatası', 'Sunucuya ulaşılamadı.', 'critical');
         return false;
     }
 }
 
-// Ends an open assignment and brings the worker home.
+let pendingRecallId = null;
+
+// Asks before ending an assignment and says what the recall means at its current stage.
+function openRecallModal(orderId) {
+    const order = (currentState?.workerTransfers || []).find(o => o.id === orderId);
+    if (!order) return;
+    pendingRecallId = orderId;
+    const name = order.worker?.fullName || 'Uzman personel';
+    document.getElementById('recall-text').textContent = order.status === 'InTransit'
+        ? `${name} henüz yolda (${routeText(order)}). Geri çağrılırsa görevlendirme iptal olur ve kendi tesisine döner.`
+        : `${name} görevde (${routeText(order)}). Geri çağrılırsa görev şimdi biter, kendi tesisine döner ve 72 saat dinlenir.`;
+    setModalOpen('recall-modal', true);
+}
+
+// Closes the recall confirmation.
+function closeRecallModal() {
+    setModalOpen('recall-modal', false);
+    pendingRecallId = null;
+}
+
+// Ends the confirmed assignment; the dialog stays open with a busy button until the answer.
+async function confirmRecall() {
+    if (pendingRecallId === null) return;
+    await recallWorker(pendingRecallId);
+    closeRecallModal();
+}
+
+// Sends the recall.
 async function recallWorker(orderId) {
     try {
         const res = await apiFetch(`/api/v1/workforce/recall/${orderId}`, { method: 'POST' });
@@ -371,10 +403,10 @@ async function recallWorker(orderId) {
             }
         } else {
             playAlertTone('critical');
-            showToast('Geri Döndürme Hatası', await parseApiError(res, 'Personel geri döndürülemedi.'), 'critical');
+            showToast('Geri çağrılamadı', await parseApiError(res, 'Personel geri çağrılamadı.'), 'critical');
         }
     } catch (e) {
         console.error(e);
-        showToast('Bağlantı Hatası', 'Sunucuya ulaşılamadı.', 'critical');
+        showToast('Bağlantı hatası', 'Sunucuya ulaşılamadı.', 'critical');
     }
 }

@@ -26,9 +26,12 @@ const REPORT_SEVERITY_LABELS = { Critical: 'Kritik', High: 'Yüksek', Medium: 'O
 const reportLabel = (labels, value) => labels[value] || value || '';
 const reportNumber = (value) => (value === null || value === undefined ? '—' : Number(value).toLocaleString('tr-TR'));
 const reportEur = (value) => (value === null || value === undefined ? '—' : formatEur(value));
-const reportDate = (value) => (value ? new Date(value).toLocaleDateString('tr-TR') : '—');
+// Türkiye time everywhere, so the rows agree with the date filter of the server.
+const REPORT_TIME_ZONE = 'Europe/Istanbul';
+const reportDate = (value) => (value
+    ? new Date(value).toLocaleDateString('tr-TR', { timeZone: REPORT_TIME_ZONE }) : '—');
 const reportDateTime = (value) => (value
-    ? new Date(value).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' })
+    ? new Date(value).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short', timeZone: REPORT_TIME_ZONE })
     : '—');
 
 // Column: [heading, value, type]. The type decides how the table and the CSV format the value.
@@ -95,7 +98,7 @@ const REPORTS = {
 };
 
 let reportTab = 'disruptions';
-const reportData = {};      // tab -> { rows } or { error }
+const reportData = {};      // tab -> { rows, stale? } or { error }; stale: the last refresh failed
 let reportRequest = 0;
 let reportRefreshTimer = null;
 let reportTableHtml = '';
@@ -146,8 +149,13 @@ async function loadReports({ quiet = false } = {}) {
         const tabs = [...new Set(['disruptions', reportTab])];
         const results = await Promise.all(tabs.map(tab => fetchReport(tab, filters)));
         if (request !== reportRequest) return; // a newer filter or tab won
+        const previous = { ...reportData };
         Object.keys(reportData).forEach(key => delete reportData[key]);
-        tabs.forEach((tab, i) => { reportData[tab] = results[i]; });
+        tabs.forEach((tab, i) => {
+            // A failed background refresh keeps the rows that are already on screen.
+            const keep = quiet && results[i].error && previous[tab]?.rows;
+            reportData[tab] = keep ? { rows: keep, stale: true } : results[i];
+        });
     }
 
     renderReportTable();
@@ -176,6 +184,12 @@ function reportDescription() {
     return `${range} · ${filters.plantId ? select.selectedOptions[0].textContent : 'Tüm tesisler'}`;
 }
 
+// Label of the totals row; when not every row counts, it says how many do.
+function reportTotalLabel(report, rows) {
+    const counted = rows.filter(report.counts).length;
+    return `${report.totalLabel} · ${counted === rows.length ? counted : `${counted} / ${rows.length}`} kayıt`;
+}
+
 // Table with a totals row that sums only the counted (approved) rows.
 function reportTableMarkup(report, rows) {
     const numeric = (type) => (type === 'eur' || type === 'number' ? ' class="num"' : '');
@@ -197,7 +211,7 @@ function reportTableMarkup(report, rows) {
             <table class="report-table">
                 <caption class="sr-only">${escapeHtml(report.title)}</caption>
                 <thead><tr>${head}</tr></thead>
-                <tbody>${body}<tr class="total"><th scope="row" colspan="${first}">${escapeHtml(report.totalLabel)} · ${rows.length} kayıt</th>${foot}</tr></tbody>
+                <tbody>${body}<tr class="total"><th scope="row" colspan="${first}">${escapeHtml(reportTotalLabel(report, rows))}</th>${foot}</tr></tbody>
             </table>
         </div>`;
 }
@@ -209,7 +223,8 @@ function renderReportTable() {
     document.getElementById('report-title').textContent = report.title;
     // The server returns at most 1000 rows, newest first; say so, because totals cover only those.
     document.getElementById('report-description').textContent = reportDescription()
-        + (data?.rows?.length >= REPORT_ROW_LIMIT ? ` · Yalnızca en yeni ${REPORT_ROW_LIMIT} kayıt gösterilir` : '');
+        + (data?.rows?.length >= REPORT_ROW_LIMIT ? ` · Yalnızca en yeni ${REPORT_ROW_LIMIT} kayıt gösterilir` : '')
+        + (data?.stale ? ' · Son yenileme başarısız, önceki veriler gösteriliyor' : '');
 
     let html;
     if (!data) html = '<div class="skeleton" aria-hidden="true"></div><div class="skeleton" aria-hidden="true"></div>';
@@ -266,6 +281,13 @@ function exportReportCsv() {
 
     const lines = [report.columns.map(([label, , type]) => csvField(type === 'eur' ? `${label} (EUR)` : label)).join(';')];
     rows.forEach(row => lines.push(report.columns.map(([, value, type]) => csvField(value(row), type)).join(';')));
+    // Closing totals row, the same figures as on screen.
+    const counted = rows.filter(report.counts);
+    lines.push(report.columns.map((_, i) => {
+        if (i === 0) return csvField(reportTotalLabel(report, rows));
+        const key = report.totals.find(name => report.totalColumns[name] === i);
+        return key ? csvField(counted.reduce((sum, row) => sum + Number(row[key] || 0), 0), 'eur') : csvField('');
+    }).join(';'));
 
     const url = URL.createObjectURL(new Blob([`﻿${lines.join('\r\n')}\r\n`], { type: 'text/csv;charset=utf-8' }));
     const link = document.createElement('a');
@@ -298,16 +320,18 @@ function loadChartLibrary() {
 }
 
 // Draws one bar chart and its text alternative. `colours` are CSS variable names, one per bar.
-function drawReportChart(id, { title, labels, values, colours, format, emptyText }) {
+function drawReportChart(id, { title, labels, values, colours, format, emptyText, zeroText }) {
     const box = document.getElementById(id).closest('.chart-block');
     const empty = box.querySelector('.chart-empty');
     const frame = box.querySelector('.chart-frame');
     const details = box.querySelector('details');
-    const hasData = labels.length > 0;
+    // With `zeroText`, a chart without a single bar shows that text instead of an empty frame.
+    const allZero = Boolean(zeroText) && labels.length > 0 && values.every(value => !value);
+    const hasData = labels.length > 0 && !allZero;
     const drawable = hasData && Boolean(window.Chart);
 
     empty.classList.toggle('hidden', drawable);
-    empty.textContent = !hasData ? emptyText
+    empty.textContent = allZero ? zeroText : !hasData ? emptyText
         : chartLibraryFailed ? 'Grafik kütüphanesi yüklenemedi; veriler aşağıda tablo olarak gösterilir.' : 'Grafik yükleniyor…';
     frame.classList.toggle('hidden', !drawable);
     details.classList.toggle('hidden', !hasData);
@@ -376,13 +400,13 @@ function renderWorkloadChart() {
     });
 }
 
-// Groups by UTC day, the boundary the date filter uses on the server.
+// Groups by Türkiye day, the boundary the date filter uses on the server.
 // Days without a record between the first and last one count as zero.
 function groupByDay(rows) {
     const key = (date) => date.toISOString().slice(0, 10);
     const days = new Map();
     rows.forEach(row => {
-        const day = key(new Date(row.createdAt));
+        const day = new Date(row.createdAt).toLocaleDateString('sv-SE', { timeZone: REPORT_TIME_ZONE });
         const entry = days.get(day) || { count: 0, saved: 0 };
         entry.count += 1;
         entry.saved += Number(row.savedEur || 0);
@@ -408,6 +432,10 @@ function renderDailyCharts() {
     const data = reportData.disruptions;
     const days = groupByDay(data?.rows || []);
     const labels = days.map(([day]) => day.split('-').reverse().join('.'));
+    const limited = data?.rows?.length >= REPORT_ROW_LIMIT
+        ? ` · Yalnızca en yeni ${REPORT_ROW_LIMIT} kayıt` : '';
+    document.getElementById('chart-disruptions-sub').textContent = `Seçili filtredeki kayıtlar; Türkiye saatiyle gün${limited}`;
+    document.getElementById('chart-savings-sub').textContent = `Aksamanın kaydedildiği güne göre${limited}`;
     const emptyText = !data ? 'Veriler yükleniyor…' : data.error || 'Bu filtrede aksama kaydı yok.';
     drawReportChart('chart-disruptions', {
         title: 'Günlük aksama sayısı',
@@ -423,7 +451,8 @@ function renderDailyCharts() {
         values: days.map(([, d]) => d.saved),
         colours: days.map(() => '--ok'),
         format: value => formatEur(value),
-        emptyText
+        emptyText,
+        zeroText: 'Bu filtrede önlenen ceza yok.'
     });
 }
 

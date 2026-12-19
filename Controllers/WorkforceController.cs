@@ -145,12 +145,17 @@ public class WorkforceController : ControllerBase
     [Authorize(Policy = Policies.Operate)]
     public async Task<IActionResult> OptimizeWorkforceAllocation([FromBody] WorkerTransferRequestDto request)
     {
+        if (request.DurationDays is < 1 or > 30)
+            return BadRequest(new { error = "Görev süresi 1-30 gün olmalıdır." });
+        if (request.DeficitCount is < 1 or > 50)
+            return BadRequest(new { error = "Personel sayısı 1-50 arasında olmalıdır." });
+
         var targetPlant = await ResolvePlantAsync(request.TargetPlantId);
         if (targetPlant == null)
-            return NotFound(new { error = "Hedef fabrika bulunamadı." });
+            return NotFound(new { error = "Hedef tesis bulunamadı." });
 
         // Savings already proposed per worker for this target plant.
-        int duration = Math.Max(1, request.DurationDays);
+        int duration = request.DurationDays;
         var proposedSavings = (await _dbContext.WorkerTransferOrders
                 .Where(o => o.Status == "Proposed" && o.ToPlantId == targetPlant.Id)
                 .ToListAsync())
@@ -158,7 +163,7 @@ public class WorkforceController : ControllerBase
             .ToDictionary(g => g.Key, g => g.First().PreventedPenaltyAmount);
 
         // Candidate pool: mobile, active workers elsewhere, filtered by role.
-        int neededCount = Math.Max(1, request.DeficitCount);
+        int neededCount = request.DeficitCount;
         var pool = await _dbContext.Workers
             .Include(w => w.CurrentPlant)
             .Include(w => w.HomePlant)
@@ -215,7 +220,9 @@ public class WorkforceController : ControllerBase
     [HttpPost("dispatch")]
     [Authorize(Policy = Policies.Operate)]
     public Task<IActionResult> DispatchWorker([FromBody] DirectWorkerDispatchDto dto) =>
-        _ingestionChannel.RunExclusiveAsync(() => ApplyDispatchAsync(dto));
+        dto.DurationDays is < 1 or > 30
+            ? Task.FromResult<IActionResult>(BadRequest(new { error = "Görev süresi 1-30 gün olmalıdır." }))
+            : _ingestionChannel.RunExclusiveAsync(() => ApplyDispatchAsync(dto));
 
     // Runs under the mutation lock; re-checks eligibility before moving the worker.
     private async Task<IActionResult> ApplyDispatchAsync(DirectWorkerDispatchDto dto)
@@ -232,7 +239,7 @@ public class WorkforceController : ControllerBase
         {
             return BadRequest(new
             {
-                error = $"Sözleşme Kısıtı: {worker.FullName} isimli personelin sözleşmesi sabit kadro statüsünde olduğu için başka bir fabrikaya görevlendirilemez!"
+                error = $"Sözleşme Kısıtı: {worker.FullName} isimli personelin sözleşmesi sabit kadro statüsünde olduğu için başka bir tesise görevlendirilemez!"
             });
         }
 
@@ -257,11 +264,11 @@ public class WorkforceController : ControllerBase
         var fromPlant = await ResolvePlantAsync(worker.CurrentPlantId);
         var toPlant = await ResolvePlantAsync(dto.ToPlantId);
         if (fromPlant == null || toPlant == null)
-            return BadRequest(new { error = "Kaynak veya hedef fabrika geçersiz." });
+            return BadRequest(new { error = "Kaynak veya hedef tesis geçersiz." });
 
         if (worker.CurrentPlantId == toPlant.Id)
         {
-            return BadRequest(new { error = "Personel zaten seçilen hedef fabrikada görev yapmaktadır." });
+            return BadRequest(new { error = "Personel zaten seçilen hedef tesiste görev yapmaktadır." });
         }
 
         var history = await WorkforceSelection.LoadHistoryAsync(_dbContext);
@@ -276,7 +283,7 @@ public class WorkforceController : ControllerBase
         }
 
         // Cost and sanitized reason for the order.
-        int days = Math.Max(1, dto.DurationDays);
+        int days = dto.DurationDays;
         decimal cost = (worker.MobilityAllowanceRate * days) + 200m;
         // Control characters are dropped: PostgreSQL rejects some of them.
         var reason = new string((dto.Reason ?? string.Empty).Where(c => !char.IsControl(c)).ToArray()).Trim();
@@ -391,25 +398,25 @@ public class WorkforceController : ControllerBase
             return Ok(new { success = true, order });
 
         if (order.Status is not ("InTransit" or "OnSite"))
-            return BadRequest(new { error = "Yalnızca aktif görevde olan personel ana fabrikasına geri döndürülebilir." });
+            return BadRequest(new { error = "Yalnızca aktif görevde olan personel ana tesisine geri döndürülebilir." });
 
         // Move the worker back, record audit and KPIs, then broadcast.
         var hostPlant = await _dbContext.Plants.FindAsync(order.ToPlantId);
         var homePlant = await _dbContext.Plants.FindAsync(order.Worker.HomePlantId);
         if (hostPlant == null || homePlant == null)
-            return BadRequest(new { error = "Kaynak veya hedef fabrika geçersiz." });
+            return BadRequest(new { error = "Kaynak veya hedef tesis geçersiz." });
 
         WorkforceMovement.Return(order, order.Worker, hostPlant, homePlant, _clock.Now);
 
         AddAudit(AuditActions.WorkerRecalled, order.Id,
-            $"{order.Worker.FullName} ana fabrikasına döndü ({homePlant.City})");
+            $"{order.Worker.FullName} ana tesisine döndü ({homePlant.City})");
         await KpiCalculator.SaveWithKpisAsync(_dbContext);
         _clock.InvalidateArrivals();
 
         var state = await _decisionEngine.GetDashboardStateAsync();
         await _hubContext.Clients.All.SendAsync("ReceiveStateUpdate", state);
 
-        return Ok(new { success = true, message = $"{order.Worker.FullName} ana fabrikasına döndü.", order });
+        return Ok(new { success = true, message = $"{order.Worker.FullName} ana tesisine döndü.", order });
     }
 }
 

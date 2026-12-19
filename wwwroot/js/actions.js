@@ -3,103 +3,54 @@
 // ==========================================
 // 8. SİMÜLASYON VE ONAY AKSİYONLARI
 // ==========================================
-// Starts the sea-logistics crisis scenario; without the live stream it refreshes state manually.
-async function triggerRotterdamSimulation() {
+let scenarioToast = null;
+let lastAlertAt = 0;
+
+// The alert of a scenario replaces its "being prepared" notice.
+function clearScenarioToast() {
+    lastAlertAt = Date.now();
+    scenarioToast?.remove();
+    scenarioToast = null;
+}
+
+// Starts a scenario; without the live stream it announces the result and refreshes by itself.
+async function runScenario(name, { title, text, tone, focus }) {
+    const startedAt = Date.now();
     try {
-        const res = await apiFetch('/api/v1/operations/simulate/rotterdam-crisis', { method: 'POST' });
-        if (res.ok) {
-            const data = await res.json();
-            playAlertTone('critical');
-            if (isLiveStreamConnected()) showToast('Senaryo işleniyor', 'Öneri hazırlanıyor…', 'info');
-            if (!isLiveStreamConnected()) {
-                showToast('Deniz Lojistik Krizi Başlatıldı', data.scenarioTitle || 'Deniz sevkiyat gecikmesi tespit edildi. Alternatif stok aranıyor...', 'critical');
-                setTimeout(() => {
-                    fetchState();
-                    fetchRadar();
-                }, 350);
-            }
-            focusMapOn(40.55, 28.9, 8);
-        } else {
-            showToast('Senaryo Başlatılamadı', await parseApiError(res, 'Deniz krizi başlatılırken hata oluştu.'), 'critical');
+        const res = await apiFetch(`/api/v1/operations/simulate/${name}`, { method: 'POST' });
+        if (!res.ok) {
+            showToast('Senaryo başlatılamadı', await parseApiError(res, 'Senaryo başlatılırken hata oluştu.'), 'critical');
+            return;
         }
+        const data = await res.json();
+        playAlertTone('critical');
+        if (!isLiveStreamConnected()) {
+            showToast(title, data.scenarioTitle || text, tone);
+            setTimeout(() => {
+                fetchState();
+                fetchRadar();
+            }, 350);
+        } else if (lastAlertAt < startedAt) { // the alert can arrive before this answer
+            scenarioToast = showToast('Senaryo işleniyor', 'Öneri hazırlanıyor…', 'info');
+        }
+        if (focus) focusMapOn(...focus);
     } catch (e) {
         console.error(e);
-        showToast('Bağlantı Hatası', 'Sunucuya ulaşılamadı.', 'critical');
+        showToast('Bağlantı hatası', 'Sunucuya ulaşılamadı.', 'critical');
     }
 }
 
-// Starts the air-cargo delay scenario.
-async function triggerAirCargoSimulation() {
-    try {
-        const res = await apiFetch('/api/v1/operations/simulate/air-cargo-delay', { method: 'POST' });
-        if (res.ok) {
-            const data = await res.json();
-            playAlertTone('critical');
-            if (isLiveStreamConnected()) showToast('Senaryo işleniyor', 'Öneri hazırlanıyor…', 'info');
-            if (!isLiveStreamConnected()) {
-                showToast('Hava Kargo Rötarı Başlatıldı', data.scenarioTitle || 'Hava kargo sevkiyatı gecikti. En yakın fabrika emniyet stoğu analiz ediliyor...', 'warning');
-                setTimeout(() => {
-                    fetchState();
-                    fetchRadar();
-                }, 350);
-            }
-            focusMapOn(39.55, 28.1, 7);
-        } else {
-            showToast('Senaryo Başlatılamadı', await parseApiError(res, 'Hava kargo krizi başlatılırken hata oluştu.'), 'critical');
-        }
-    } catch (e) {
-        console.error(e);
-        showToast('Bağlantı Hatası', 'Sunucuya ulaşılamadı.', 'critical');
-    }
-}
+const triggerRotterdamSimulation = () => runScenario('rotterdam-crisis', {
+    title: 'Deniz krizi başlatıldı', text: 'Deniz sevkiyatı gecikti, alternatif stok aranıyor.', tone: 'critical', focus: [40.55, 28.9, 8] });
+const triggerAirCargoSimulation = () => runScenario('air-cargo-delay', {
+    title: 'Hava kargo rötarı başlatıldı', text: 'Hava kargo sevkiyatı gecikti, komşu tesislerin stoğu inceleniyor.', tone: 'warning', focus: [39.55, 28.1, 7] });
+const triggerWorkforceSimulation = () => runScenario('workforce-bottleneck', {
+    title: 'Personel darboğazı başlatıldı', text: 'Rotasyona uygun uzman personel aranıyor.', tone: 'warning' });
+const triggerRandomCrisisSimulation = () => runScenario('random-crisis', {
+    title: 'Rastgele kriz başlatıldı', text: 'Yeni kriz algılandı, çözüm önerisi hazırlandı.', tone: 'critical', focus: [39.75, 28.35, 7] });
 
-// Starts the workforce bottleneck scenario.
-async function triggerWorkforceSimulation() {
-    try {
-        const res = await apiFetch('/api/v1/operations/simulate/workforce-bottleneck', { method: 'POST' });
-        if (res.ok) {
-            const data = await res.json();
-            playAlertTone('critical');
-            if (isLiveStreamConnected()) showToast('Senaryo işleniyor', 'Öneri hazırlanıyor…', 'info');
-            if (!isLiveStreamConnected()) {
-                showToast('Personel Darboğazı Başlatıldı', data.scenarioTitle || 'Üretim hattı için rotasyona uygun uzman personel taranıyor...', 'warning');
-                setTimeout(() => {
-                    fetchState();
-                }, 350);
-            }
-        } else {
-            showToast('Senaryo Başlatılamadı', await parseApiError(res, 'Personel darboğazı başlatılırken hata oluştu.'), 'critical');
-        }
-    } catch (e) {
-        console.error(e);
-        showToast('Bağlantı Hatası', 'Sunucuya ulaşılamadı.', 'critical');
-    }
-}
-
-// Starts a random crisis scenario.
-async function triggerRandomCrisisSimulation() {
-    try {
-        const res = await apiFetch('/api/v1/operations/simulate/random-crisis', { method: 'POST' });
-        if (res.ok) {
-            const data = await res.json();
-            playAlertTone('critical');
-            if (isLiveStreamConnected()) showToast('Senaryo işleniyor', 'Öneri hazırlanıyor…', 'info');
-            if (!isLiveStreamConnected()) {
-                showToast('Rastgele Kriz Senaryosu Başlatıldı', data.scenarioTitle || 'Yeni operasyonel kriz tespit edildi, çözüm önerisi hazırlandı.', 'critical');
-                setTimeout(() => {
-                    fetchState();
-                    fetchRadar();
-                }, 350);
-            }
-            focusMapOn(39.75, 28.35, 7);
-        } else {
-            showToast('Senaryo Başlatılamadı', await parseApiError(res, 'Rastgele kriz başlatılırken hata oluştu.'), 'critical');
-        }
-    } catch (e) {
-        console.error(e);
-        showToast('Bağlantı Hatası', 'Sunucuya ulaşılamadı.', 'critical');
-    }
-}
+// A refused decision usually means the order changed meanwhile: show its current state.
+const isStaleOrder = (res) => res.status === 404 || res.status === 409;
 
 // Approves a proposed shipment, then focuses the map on its route.
 async function approveMaterialTransfer(orderId, fromCity = '', toCity = '') {
@@ -129,11 +80,12 @@ async function approveMaterialTransfer(orderId, fromCity = '', toCity = '') {
             focusRoute(fromCity, toCity);
         } else {
             playAlertTone('critical');
-            showToast('Onay Hatası', await parseApiError(res, 'Malzeme transferi onaylanamadı.'), 'critical');
+            showToast('Onaylanamadı', await parseApiError(res, 'Malzeme transferi onaylanamadı.'), 'critical');
+            if (isStaleOrder(res)) await fetchState();
         }
     } catch (e) {
         console.error(e);
-        showToast('Bağlantı Hatası', 'Sunucuya ulaşılamadı.', 'critical');
+        showToast('Bağlantı hatası', 'Sunucuya ulaşılamadı.', 'critical');
     }
 }
 
@@ -174,18 +126,19 @@ async function approveWorkerTransfer(orderId) {
                 celebrateApproval();
             }
             if (!isLiveStreamConnected()) {
-                if (result.order?.status !== 'Cancelled') showToast('Görevlendirme onaylandı', 'Ekip hedef fabrikaya sevk edildi.', 'success');
+                if (result.order?.status !== 'Cancelled') showToast('Görevlendirme onaylandı', 'Ekip hedef tesise sevk edildi.', 'success');
                 await fetchState();
                 await fetchRadar();
             }
             focusNetwork();
         } else {
             playAlertTone('critical');
-            showToast('Onay Hatası', await parseApiError(res, 'Personel görevlendirme onaylanamadı.'), 'critical');
+            showToast('Onaylanamadı', await parseApiError(res, 'Personel görevlendirme onaylanamadı.'), 'critical');
+            if (isStaleOrder(res)) await fetchState();
         }
     } catch (e) {
         console.error(e);
-        showToast('Bağlantı Hatası', 'Sunucuya ulaşılamadı.', 'critical');
+        showToast('Bağlantı hatası', 'Sunucuya ulaşılamadı.', 'critical');
     }
 }
 
@@ -236,10 +189,15 @@ async function submitRejection(event) {
             }
         } else {
             showToast('Reddedilemedi', await parseApiError(res, 'Öneri reddedilemedi.'), 'critical');
+            // Already decided elsewhere: nothing is left to reject.
+            if (isStaleOrder(res)) {
+                closeRejectModal();
+                await fetchState();
+            }
         }
     } catch (e) {
         console.error(e);
-        showToast('Bağlantı Hatası', 'Sunucuya ulaşılamadı.', 'critical');
+        showToast('Bağlantı hatası', 'Sunucuya ulaşılamadı.', 'critical');
     } finally {
         submit.disabled = false;
     }
@@ -257,22 +215,23 @@ function closeResetConfirmModal() {
 
 // Resets plants, stock, fleet and workforce to the starting state.
 async function triggerResetSystem() {
-    closeResetConfirmModal();
     try {
+        // The dialog stays open with a busy button until the server answers.
         const res = await apiFetch('/api/v1/operations/reset', { method: 'POST' });
+        closeResetConfirmModal();
         if (res.ok) {
             playAlertTone('info');
-            showToast('Operasyon Sıfırlandı', 'Tüm fabrikalar, stoklar, taşıma filosu ve personel kadroları başlangıç durumuna döndürüldü.', 'info');
+            showToast('Operasyon sıfırlandı', 'Tüm tesisler, stoklar, taşıma filosu ve personel kadroları başlangıç durumuna döndürüldü.', 'info');
             if (!isLiveStreamConnected()) {
                 await fetchState();
                 await fetchRadar();
             }
             focusNetwork();
         } else {
-            showToast('Sıfırlama Hatası', await parseApiError(res, 'Sistem sıfırlanamadı.'), 'critical');
+            showToast('Sıfırlanamadı', await parseApiError(res, 'Sistem sıfırlanamadı.'), 'critical');
         }
     } catch (e) {
         console.error(e);
-        showToast('Bağlantı Hatası', 'Sunucuya ulaşılamadı.', 'critical');
+        showToast('Bağlantı hatası', 'Sunucuya ulaşılamadı.', 'critical');
     }
 }

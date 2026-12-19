@@ -1,4 +1,4 @@
-// ERPES Operasyon Kulesi — dashboard state and boot.
+// ERPES Kontrol Kulesi — dashboard state and boot.
 
 let map;
 let plantLayerGroup;
@@ -33,7 +33,8 @@ let plantSubTabs = {};
 function updateUI(state) {
     if (!state) return;
     currentState = state;
-    setDataError(false);
+    stateVersion += 1;
+    setDataError('state', false);
 
     // Keep worker cache synchronized with latest state so plant cards never render stale IDs
     if (Array.isArray(state.mobileWorkers)) {
@@ -65,7 +66,7 @@ function updateUI(state) {
         allItems.sort((a, b) => (a.item.timeToSurviveDays ?? 99) - (b.item.timeToSurviveDays ?? 99));
         const lowest = allItems[0];
         document.getElementById('kpi-tts-material').textContent = `${lowest.plant.city} — ${lowest.item.materialName}`;
-        document.getElementById('kpi-tts-consumption').textContent = `${lowest.item.dailyConsumptionRate} ${lowest.item.unit}/gün`;
+        document.getElementById('kpi-tts-consumption').textContent = `${formatNumber(lowest.item.dailyConsumptionRate)} ${lowest.item.unit}/gün`;
     }
 
     // Plant counts follow the data, never a fixed number
@@ -111,34 +112,56 @@ function updateUI(state) {
 // ==========================================
 // 10. VERİ AKIŞI VE GERÇEK ZAMANLI GÜNCELLEME
 // ==========================================
+let stateVersion = 0;   // counts applied states, pushed or loaded
+let radarRequest = 0;
+
 // Loads the full state over REST and redraws the UI.
 async function fetchState() {
+    const version = stateVersion;
     try {
         const res = await apiFetch('/api/v1/operations/state');
         if (res.ok) {
             const state = await res.json();
-            updateUI(state);
-            setDataError(false);
-        } else {
-            setDataError(true);
+            // A state applied while this one was on its way is newer.
+            if (version === stateVersion) updateUI(state);
+        } else if (version === stateVersion) {
+            setDataError('state', true);
         }
     } catch (e) {
         console.error("State fetch error:", e);
-        setDataError(true);
+        if (version === stateVersion) setDataError('state', true);
     }
 }
 
-// Shows or hides the data-error banner.
-function setDataError(visible) {
-    document.getElementById('data-error').classList.toggle('hidden', !visible);
+const dataErrors = { state: false, radar: false };
+
+// Records a failed or recovered source ('state' or 'radar') and shows or hides the banner.
+function setDataError(source, failed) {
+    dataErrors[source] = failed;
+    document.getElementById('data-error').classList.toggle('hidden', !dataErrors.state && !dataErrors.radar);
+    const nothingLoaded = dataErrors.state && !currentState;
+    document.body.classList.toggle('load-failed', nothingLoaded);
+    document.getElementById('data-error-text').textContent = nothingLoaded
+        ? 'Veriler alınamadı. Otomatik olarak yeniden deneniyor.'
+        : dataErrors.state ? 'Güncel veriler alınamadı. Gösterilen bilgiler eski olabilir.'
+        : 'Araç konumları alınamadı. Haritadaki konumlar eski olabilir.';
+    if (nothingLoaded) {
+        document.getElementById('hero-title').textContent = 'Operasyon verisi alınamadı.';
+        document.getElementById('crisis-counter').textContent = 'Veri yok';
+    }
 }
 
 // Loads the fleet radar, redraws map layers and the cargo list, and updates the counters.
 async function fetchRadar() {
+    const request = ++radarRequest;
     try {
         const res = await apiFetch('/api/v1/operations/radar');
-        if (res.ok) {
+        if (!res.ok) {
+            if (request === radarRequest) setDataError('radar', true);
+        } else {
             const radar = await res.json();
+            if (request !== radarRequest) return; // a newer reading is on its way
+            setDataError('radar', false);
             currentRadar = radar;
             renderRadarOnMap(radar);
             renderCargoFlights(radar);
@@ -174,25 +197,48 @@ async function fetchRadar() {
         }
     } catch (e) {
         console.error("Radar fetch error:", e);
+        if (request === radarRequest) setDataError('radar', true);
     }
 }
 
-// Updates the live-stream badge status and label.
+// Updates every live-stream indicator (header and crisis page).
 function setLiveStreamStatus(status, label) {
-    document.getElementById('live-stream').dataset.status = status;
-    document.getElementById('live-stream-badge').textContent = label;
+    document.querySelectorAll('[data-live]').forEach(el => {
+        el.dataset.status = status;
+        el.querySelector('[data-live-label]').textContent = label;
+    });
+}
+
+// Waiting times between connection attempts; the last one repeats until the server answers.
+const LIVE_RETRY_DELAYS = [0, 2000, 5000, 10000, 20000];
+const liveRetryDelay = (attempt) => LIVE_RETRY_DELAYS[Math.min(attempt, LIVE_RETRY_DELAYS.length - 1)];
+
+// Starts the connection and keeps trying; data missed meanwhile is loaded over REST.
+async function startLiveStream(attempt = 0) {
+    try {
+        await connection.start();
+        setLiveStreamStatus('connected', 'Canlı');
+        if (attempt > 0) {
+            fetchState();
+            fetchRadar();
+        }
+    } catch (err) {
+        console.error('Live connection error:', err);
+        setLiveStreamStatus('disconnected', 'Çevrimdışı');
+        setTimeout(() => startLiveStream(attempt + 1), liveRetryDelay(attempt + 1));
+    }
 }
 
 // Opens the SignalR connection and registers the server event handlers.
 function setupLiveStream() {
     connection = new signalR.HubConnectionBuilder()
         .withUrl('/hubs/control-tower')
-        .withAutomaticReconnect([0, 2000, 5000, 10000])
+        .withAutomaticReconnect({ nextRetryDelayInMilliseconds: ({ previousRetryCount }) => liveRetryDelay(previousRetryCount) })
         .build();
 
     // Connection confirmed.
     connection.on('ConnectedConfirmation', () => {
-        setLiveStreamStatus('connected', 'Canlı Veri Akışı Aktif');
+        setLiveStreamStatus('connected', 'Canlı');
     });
 
     // Full state push: redraw and refresh the radar.
@@ -204,6 +250,7 @@ function setupLiveStream() {
     // Telemetry alert: sound and toast by severity.
     connection.on('ReceiveTelemetryAlert', (alert) => {
         if (!alert) return;
+        clearScenarioToast();
         const tone = alert.severity === 'Critical' ? 'critical' : 'warning';
         playAlertTone(tone);
         showToast(cleanTitle(alert.title) || 'Yeni operasyon uyarısı', alert.description || '', tone);
@@ -236,38 +283,22 @@ function setupLiveStream() {
 
     // Reconnect lifecycle: update the badge and reload data once back.
     connection.onreconnecting(() => {
-        setLiveStreamStatus('reconnecting', 'Yeniden Bağlanıyor...');
+        setLiveStreamStatus('reconnecting', 'Bağlanıyor…');
     });
 
     connection.onreconnected(() => {
-        setLiveStreamStatus('connected', 'Canlı Veri Akışı Aktif');
+        setLiveStreamStatus('connected', 'Canlı');
         fetchState();
         fetchRadar();
     });
 
-    // After a final disconnect, try one manual restart after 5 s.
+    // The server closed the connection for good (for example after a password change).
     connection.onclose(() => {
-        setLiveStreamStatus('disconnected', 'Bağlantı Kesildi');
-        setTimeout(() => {
-            if (connection && window.signalR && connection.state === signalR.HubConnectionState.Disconnected) {
-                connection.start()
-                    .then(() => {
-                        setLiveStreamStatus('connected', 'Canlı Veri Akışı Aktif');
-                        fetchState();
-                        fetchRadar();
-                    })
-                    .catch(err => console.error('Live reconnect error:', err));
-            }
-        }, 5000);
+        setLiveStreamStatus('disconnected', 'Çevrimdışı');
+        setTimeout(() => startLiveStream(1), 2000);
     });
 
-    // Initial connection.
-    connection.start().then(() => {
-        setLiveStreamStatus('connected', 'Canlı Veri Akışı Aktif');
-    }).catch(err => {
-        console.error('Live connection error:', err);
-        setLiveStreamStatus('disconnected', 'Canlı Bağlantı Beklemede');
-    });
+    startLiveStream();
 }
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -277,10 +308,12 @@ document.addEventListener('DOMContentLoaded', () => {
     fetchState();
     fetchRadar();
 
-    // Her 10 saniyede bir canlı filo konumlarını yenile
-    setInterval(fetchRadar, 10000);
+    // Refresh the fleet every 10 s, and the state too while nothing is pushed.
+    setInterval(() => {
+        fetchRadar();
+        if (!isLiveStreamConnected() || dataErrors.state) fetchState();
+    }, 10000);
 
-    // Canlı Saat
     // Marker colours differ between themes.
     window.addEventListener('themechange', () => applyMapBase());
 
@@ -294,6 +327,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Page controls
     document.getElementById('reject-form').addEventListener('submit', submitRejection);
+    document.getElementById('dispatch-form').addEventListener('submit', confirmDirectWorkerDispatch);
     document.getElementById('matcher-form').addEventListener('submit', (e) => {
         e.preventDefault();
         runWorkforceOptimizer();
@@ -310,6 +344,8 @@ document.addEventListener('DOMContentLoaded', () => {
             closeDispatchModal();
             closeResetConfirmModal();
             closeRejectModal();
+            closeRecallModal();
+            toggleDemoPanel(false);
         }
     });
 });

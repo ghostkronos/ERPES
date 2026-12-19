@@ -210,7 +210,13 @@ body {
 .dot::after { content: ''; position: absolute; inset: -4px; border-radius: 50%; border: 1px solid var(--dot, var(--ok)); animation: ping 2.4s var(--ease) infinite; }
 .live[data-status="reconnecting"] { --dot: var(--warn); }
 .live[data-status="disconnected"] { --dot: var(--bad); }
-.live[data-status="disconnected"] .dot::after { display: none; }
+.live[data-status="off"] { --dot: var(--ink-3); }
+.live[data-status="disconnected"] .dot::after, .live[data-status="off"] .dot::after { display: none; }
+/* Phones show the dot alone while the stream works, and say so when it does not. */
+@media (max-width: 767px) {
+    .header-live #live-clock { display: none; }
+    .header-live[data-status="connected"] [data-live-label] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
 
 /* Crisis counter pill with tone variants */
 .pill {
@@ -383,6 +389,7 @@ button[aria-busy="true"]::after {
 .state-block strong { display: block; color: var(--ink); font-weight: 500; }
 
 .skeleton { height: 72px; border-radius: 14px; background: linear-gradient(90deg, var(--sunken) 25%, transparent 50%, var(--sunken) 75%); background-size: 200% 100%; animation: skeleton-sweep 1.4s ease-in-out infinite; }
+body.load-failed .skeleton { animation: none; opacity: 0.5; }
 @keyframes skeleton-sweep { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 
 /* Form inputs and labels */
@@ -465,6 +472,7 @@ a.row:hover, button.row:hover { background: var(--sunken); }
 /* Equal-width tabs: the pill position follows the active index */
 .seg.even { display: grid; grid-template-columns: repeat(var(--n, 3), minmax(0, 1fr)); }
 .seg.even .seg-pill { left: 3px; width: calc((100% - 6px) / var(--n, 3)); transform: translateX(calc(var(--i, 0) * 100%)); }
+.seg.even.closed .seg-pill { display: none; }
 .seg.even.moved .seg-pill { animation: pill-move 0.4s var(--ease); }
 @keyframes pill-move { from { transform: translateX(calc(var(--from, 0) * 100%)); } }
 
@@ -687,7 +695,8 @@ button:disabled.btn { opacity: 0.45; cursor: default; }
 
 /* Toast notifications */
 .toast { position: relative; display: flex; align-items: flex-start; gap: 12px; width: min(360px, calc(100vw - 32px)); padding: 14px 16px; overflow: hidden; background: var(--solid); border: 1px solid var(--line-2); border-radius: 14px; box-shadow: var(--shadow); animation: toast-in 0.55s var(--ease) both; }
-.toast::after { content: ''; position: absolute; left: 16px; right: 16px; bottom: 0; height: 1.5px; background: var(--c, var(--accent)); transform-origin: left; animation: shrink 5.5s linear forwards; }
+.toast::after { content: ''; position: absolute; left: 16px; right: 16px; bottom: 0; height: 1.5px; background: var(--c, var(--accent)); transform-origin: left; animation: shrink var(--life, 5.5s) linear forwards; }
+.toast:hover::after, .toast:focus-within::after { animation-play-state: paused; }
 .toast[data-tone="critical"] { --c: var(--bad); }
 .toast[data-tone="warning"] { --c: var(--warn); }
 .toast[data-tone="success"] { --c: var(--ok); }
@@ -752,8 +761,20 @@ body:not([data-guest="true"]):not([data-role="Operator"]):not([data-role="Admin"
     .kpi-foot { flex-direction: column; gap: 2px; }
     .overview-grid .map-box { min-height: 340px; }
     .legend .hint { display: none; }
-    .plant-figures { flex-direction: column; align-items: stretch; }
-    .gauge { align-self: center; }
+    /* Compact plant cards: the list opens on demand (plants.js). */
+    .plant { padding: 16px; }
+    .plant-figures { gap: 16px; margin: 12px 0; }
+    .gauge { width: 92px; height: 92px; }
+    .gauge b { font-size: 18px; }
+    .gauge small { font-size: 9px; letter-spacing: 0.04em; }
+    .facts div { padding: 5px 0; }
+    /* Map controls large enough for a finger; the demo panel opens below them. */
+    .base-switch button, .seg button { height: 34px; }
+    .chip { height: 40px; }
+    .demo-toggle { height: 42px; }
+    .scope-switch { top: 56px; }
+    .demo-panel { position: absolute; top: 92px; margin-top: 0; max-height: 226px; overflow-y: auto; }
+    .demo-row button { min-height: 36px; }
     .metric-row { grid-auto-flow: row; }
     .metric-row > div { display: flex; justify-content: space-between; align-items: baseline; border-left: 0; border-top: 1px solid var(--line); padding: 8px 0; }
     .metric-row > div:first-child { border-top: 0; }
@@ -1038,4 +1059,5 @@ body:not([data-guest="true"]):not([data-role="Operator"]):not([data-role="Admin"
     .landing-hero { padding: 36px 0 32px; }
     .landing-section { padding: 36px 0; }
     .landing-radar-svg { height: 185px; }
+    .landing-radar-svg text { font-size: 17px; }
 }
