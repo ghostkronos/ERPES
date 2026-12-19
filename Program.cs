@@ -151,4 +151,13 @@ app.MapGet("/healthz", async (ApplicationDbContext db) =>
         await db.Database.CanConnectAsync() ? Results.Ok(new { status = "ok" }) : Results.StatusCode(503))
     .AllowAnonymous();
 
+// Keep-alive for external uptime monitors: no database, no auth, no rate limit, tiny body.
+// HEAD is allowed because many monitors default to it (a MapGet-only endpoint does not match HEAD).
+app.MapMethods("/ping", ["GET", "HEAD"], (HttpContext context) =>
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        return Results.Text("ok");
+    })
+    .AllowAnonymous();
+
 app.Run();
