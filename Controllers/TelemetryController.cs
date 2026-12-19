@@ -44,6 +44,28 @@ public class TelemetryController : ControllerBase
                 : Unauthorized(new { error = "Geçerli bir API anahtarı gerekiyor." });
         }
 
+        // Shape checks on the payload itself (no database work); control characters are stripped first.
+        payload.SourceType = StripControl(payload.SourceType);
+        payload.EventType = StripControl(payload.EventType);
+        payload.TransportCode = StripControl(payload.TransportCode);
+        payload.MaterialCode = StripControl(payload.MaterialCode);
+        payload.LocationCode = StripControl(payload.LocationCode);
+        payload.Description = StripControl(payload.Description);
+        if (payload.SourceType.Length is 0 or > MaxCode || payload.EventType.Length is 0 or > MaxCode)
+            return BadRequest(new { error = "Kaynak türü ve olay türü zorunludur (en fazla 60 karakter)." });
+        if ((payload.TransportCode?.Length ?? 0) > MaxCode || (payload.MaterialCode?.Length ?? 0) > MaxCode
+            || (payload.LocationCode?.Length ?? 0) > MaxCode)
+            return BadRequest(new { error = "Kod alanları en fazla 60 karakter olabilir." });
+        if ((payload.Description?.Length ?? 0) > MaxDescription)
+            return BadRequest(new { error = "Açıklama en fazla 500 karakter olabilir." });
+        var severity = Severities.FirstOrDefault(s =>
+            string.Equals(s, payload.Severity?.Trim(), StringComparison.OrdinalIgnoreCase));
+        if (severity == null)
+            return BadRequest(new { error = "Önem derecesi geçersiz (Low, Medium, Warning, High, Critical)." });
+        payload.Severity = severity;
+        if (payload.DelayHours is < 0 or > 720)
+            return BadRequest(new { error = "Gecikme süresi 0-720 saat olmalıdır." });
+
         // Validate hold location against the static catalog.
         if (payload.LocationCode != null && FleetCatalog.Location(payload.LocationCode) == null)
             return BadRequest(new { error = "Bilinmeyen konum kodu." });
@@ -74,6 +96,15 @@ public class TelemetryController : ControllerBase
         var alerts = await query.OrderByDescending(a => a.CreatedAt).Take(20).ToListAsync();
         return Ok(alerts);
     }
+
+    private const int MaxCode = 60;
+    private const int MaxDescription = 500;
+    private static readonly string[] Severities = ["Low", "Medium", "Warning", "High", "Critical"];
+
+    // Drops control characters (PostgreSQL rejects some) and trims; null stays null.
+    [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(nameof(value))]
+    private static string? StripControl(string? value) =>
+        value == null ? null : new string(value.Where(c => !char.IsControl(c)).ToArray()).Trim();
 
     // Constant-time key comparison; placeholder keys never count.
     private bool HasValidApiKey(string? expected) =>

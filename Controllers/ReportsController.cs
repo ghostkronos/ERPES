@@ -126,13 +126,16 @@ public class ReportsController : ControllerBase
         else if (first > last)
             error = "Başlangıç tarihi bitiş tarihinden sonra olamaz.";
         else if (plantId != null && !(int.TryParse(plantId, NumberStyles.None, CultureInfo.InvariantCulture, out var id) && id > 0))
-            error = "Geçersiz fabrika numarası.";
+            error = "Geçersiz tesis numarası.";
         else
             filter = new Filter(
-                first?.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc),
+                // Days are Türkiye days (fixed UTC+3): local midnight converted to UTC.
+                first is DateOnly firstDay && firstDay > DateOnly.MinValue.AddDays(1)
+                    ? firstDay.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc) - TrafficModel.LocalOffset
+                    : first?.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc),
                 // "to" is inclusive; the last representable day needs no upper bound.
                 last is DateOnly day && day < DateOnly.MaxValue
-                    ? day.AddDays(1).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc)
+                    ? day.AddDays(1).ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc) - TrafficModel.LocalOffset
                     : null,
                 plantId == null ? null : int.Parse(plantId, CultureInfo.InvariantCulture));
 

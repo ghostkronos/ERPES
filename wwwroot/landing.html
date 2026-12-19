@@ -3,13 +3,13 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>ERPES — Çoklu Tesis Operasyon Kontrol Kulesi</title>
+    <title>ERPES — Çoklu Tesis Kontrol Kulesi</title>
     <meta name="description" content="Tedarik geciktiğinde üretim bandı durmasın. Çoklu tesis stok paylaştırma, küresel lojistik radar ve uzman personel mobilitesi tek kontrol kulesinde.">
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23ffffff'/%3E%3Cpath d='M3 16C7 10 11 8 16 8s9 2 13 8c-4 6-8 8-13 8S7 22 3 16Z' fill='none' stroke='%2314151a' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='4.5' fill='%233550d8'/%3E%3Ccircle cx='16' cy='16' r='2' fill='%2314151a'/%3E%3C/svg%3E">
     <script src="https://cdn.tailwindcss.com"></script>
-    <script src="/js/theme.js?v=39"></script>
+    <script src="/js/theme.js?v=40"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
-    <link rel="stylesheet" href="/css/style.css?v=39">
+    <link rel="stylesheet" href="/css/style.css?v=40">
 </head>
 <body class="min-h-screen antialiased landing-body" data-aura="full">
     <!-- Fixed full-page animated gradient backdrop -->
@@ -45,14 +45,14 @@
                     </span>
                 </span>
                 <a data-auth-signed href="/index.html" class="btn btn-primary hidden">
-                    Panele Dön <i class="fa-solid fa-arrow-right text-xs" aria-hidden="true"></i>
+                    Panele dön <i class="fa-solid fa-arrow-right text-xs" aria-hidden="true"></i>
                 </a>
 
                 <span data-auth-guest>
-                    <a href="/login.html#kayit" class="btn btn-secondary hidden sm:inline-flex">Kayıt Ol</a>
+                    <a href="/login.html#kayit" class="btn btn-secondary hidden sm:inline-flex">Kayıt ol</a>
                 </span>
                 <a data-auth-guest href="/login.html" class="btn btn-primary">
-                    Giriş Yap <i class="fa-solid fa-arrow-right text-xs" aria-hidden="true"></i>
+                    Giriş yap <i class="fa-solid fa-arrow-right text-xs" aria-hidden="true"></i>
                 </a>
             </div>
         </div>
@@ -65,7 +65,7 @@
             <!-- EDITORIAL CENTERED HERO -->
             <section class="landing-hero landing-reveal text-center">
                 <div class="max-w-3xl mx-auto space-y-5">
-                    <p class="eyebrow">Çoklu Tesis Operasyon Kontrol Kulesi</p>
+                    <p class="eyebrow">Çoklu Tesis Kontrol Kulesi</p>
                     <h1 class="landing-title">Tedarik geciktiğinde üretim bandı durmasın.</h1>
                     <p class="landing-lead mx-auto">
                         ERPES; üretim tesislerinizi, emniyet stoklarınızı, küresel kara-deniz-hava sevkiyatlarınızı ve mobil uzman kadronuzu tek bir gerçek zamanlı karar kulesinde birleştirir.
@@ -73,10 +73,10 @@
 
                     <div class="flex flex-wrap items-center justify-center gap-3 pt-2">
                         <a data-auth-guest href="/login.html" class="btn btn-primary !px-5 !py-2.5">
-                            Kontrol Kulesine Gir <i class="fa-solid fa-arrow-right text-xs" aria-hidden="true"></i>
+                            Kontrol kulesine gir <i class="fa-solid fa-arrow-right text-xs" aria-hidden="true"></i>
                         </a>
                         <a data-auth-signed href="/index.html" class="btn btn-primary !px-5 !py-2.5 hidden">
-                            Kontrol Kulesine Dön <i class="fa-solid fa-arrow-right text-xs" aria-hidden="true"></i>
+                            Kontrol kulesine dön <i class="fa-solid fa-arrow-right text-xs" aria-hidden="true"></i>
                         </a>
                         <a data-auth-guest href="/login.html#misafir" class="btn btn-secondary !px-5 !py-2.5">
                             <i class="fa-regular fa-eye text-xs" aria-hidden="true"></i> Misafir olarak gez
@@ -103,7 +103,7 @@
                     </div>
 
                     <!-- TAB 1: INTERACTIVE STOCK REBALANCING -->
-                    <div id="stage-panel-stok" role="tabpanel" class="landing-stage-panel p-5 md:p-6">
+                    <div id="stage-panel-stok" role="tabpanel" aria-labelledby="stage-tab-stok" class="landing-stage-panel p-5 md:p-6">
                         <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
                             <div class="lg:col-span-7 space-y-3">
                                 <div class="landing-flow-step" data-demo-step="1">
@@ -154,7 +154,7 @@
                     </div>
 
                     <!-- TAB 2: ANIMATED LOGISTICS RADAR -->
-                    <div id="stage-panel-radar" role="tabpanel" class="landing-stage-panel p-5 md:p-6 hidden">
+                    <div id="stage-panel-radar" role="tabpanel" aria-labelledby="stage-tab-radar" class="landing-stage-panel p-5 md:p-6 hidden">
                         <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
                             <div class="lg:col-span-7">
                                 <svg class="landing-radar-svg" viewBox="0 0 600 220" role="img" aria-label="Örnek lojistik rota ve bekleme haritası">
@@ -215,7 +215,7 @@
                     </div>
 
                     <!-- TAB 3: WORKFORCE MOBILITY -->
-                    <div id="stage-panel-personel" role="tabpanel" class="landing-stage-panel p-5 md:p-6 hidden">
+                    <div id="stage-panel-personel" role="tabpanel" aria-labelledby="stage-tab-personel" class="landing-stage-panel p-5 md:p-6 hidden">
                         <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
                             <div class="lg:col-span-7 space-y-3">
                                 <div class="grid grid-cols-3 gap-2.5 text-xs">
@@ -245,7 +245,7 @@
                             </div>
                             <div class="lg:col-span-5 space-y-3">
                                 <p class="eyebrow">Yetkinlik Açığı &amp; Adil Rotasyon</p>
-                                <h3 class="text-[18px] font-medium leading-snug">Aynı uzmanı yormadan doğru fabrikaya yönlendirin.</h3>
+                                <h3 class="text-[18px] font-medium leading-snug">Aynı uzmanı yormadan doğru tesise yönlendirin.</h3>
                                 <p class="text-[13px] leading-relaxed" style="color:var(--ink-2)">
                                     Sözleşme uygunluğu, tesis kadro fazlası ve geçmiş görev sayısı her adımda otomatik denetlenir. Hedefe varmadan geri çağrılan görevler dinlenme veya maliyet yazmaz.
                                 </p>
@@ -283,7 +283,7 @@
                         <span class="landing-icon" style="color:var(--staff)"><i class="fa-solid fa-users-gear" aria-hidden="true"></i></span>
                         <h3 class="text-[15px] font-medium">Uzman Personel Mobilitesi</h3>
                         <p class="text-[13px] leading-relaxed" style="color:var(--ink-2)">
-                            Tesis × uzmanlık yetkinlik açığı matrisiyle hangi fabrikada hangi rolde açık veya fazla olduğu anında görülür. Adil rotasyon (en az görev alan öncelikli), seyahat süresi takibi, görev bitiminde otomatik dönüş ve 72 saat dinlenme kuralı yerleşiktir.
+                            Tesis × uzmanlık yetkinlik açığı matrisiyle hangi tesiste hangi rolde açık veya fazla olduğu anında görülür. Adil rotasyon (en az görev alan öncelikli), seyahat süresi takibi, görev bitiminde otomatik dönüş ve 72 saat dinlenme kuralı yerleşiktir.
                         </p>
                     </article>
 
@@ -363,15 +363,15 @@
                     <div class="space-y-1.5">
                         <p class="eyebrow">Canlı Kontrol Kulesi</p>
                         <h2 class="landing-h2">Üretim ağınızı tek ekrandan yönetmeye başlayın.</h2>
-                        <p class="text-[13px]" style="color:var(--ink-2)">Mevcut hesabınızla giriş yapın veya yeni bir izleyici hesabı oluşturup sistemi inceleyin.</p>
+                        <p class="text-[13px]" style="color:var(--ink-2)">Mevcut hesabınızla giriş yapın<span data-registration> veya yeni bir izleyici hesabı oluşturup sistemi inceleyin</span>.</p>
                     </div>
                     <div class="flex flex-wrap items-center gap-3 shrink-0">
-                        <a data-auth-guest href="/login.html#kayit" class="btn btn-secondary !px-5 !py-2.5">Hesap Oluştur</a>
+                        <a data-auth-guest href="/login.html#kayit" class="btn btn-secondary !px-5 !py-2.5">Hesap oluştur</a>
                         <a data-auth-guest href="/login.html" class="btn btn-primary !px-5 !py-2.5">
-                            Giriş Yap <i class="fa-solid fa-arrow-right text-xs" aria-hidden="true"></i>
+                            Giriş yap <i class="fa-solid fa-arrow-right text-xs" aria-hidden="true"></i>
                         </a>
                         <a data-auth-signed href="/index.html" class="btn btn-primary !px-5 !py-2.5 hidden">
-                            Panele Dön <i class="fa-solid fa-arrow-right text-xs" aria-hidden="true"></i>
+                            Panele dön <i class="fa-solid fa-arrow-right text-xs" aria-hidden="true"></i>
                         </a>
                     </div>
                 </div>
@@ -383,19 +383,19 @@
     <!-- Footer: tagline and links -->
     <footer class="border-t mt-8" style="border-color:var(--line)">
         <div class="landing-shell py-6 flex flex-wrap items-center justify-between gap-3 text-xs muted">
-            <span>ERPES Operasyon Kulesi — Çoklu tesis kaynak, filo ve personel kontrol platformu.</span>
+            <span>ERPES Kontrol Kulesi — Çoklu tesis kaynak, filo ve personel kontrol platformu.</span>
             <div class="flex items-center gap-4">
                 <a href="#vitrin" class="hover:underline">Önizleme</a>
                 <a href="#yetkinlikler" class="hover:underline">Yetkinlikler</a>
                 <a href="#nasil-calisir" class="hover:underline">Nasıl Çalışır?</a>
-                <a href="/login.html" data-auth-guest class="hover:underline">Giriş Yap</a>
-                <a href="/index.html" data-auth-signed class="hover:underline hidden">Panele Dön</a>
+                <a href="/login.html" data-auth-guest class="hover:underline">Giriş yap</a>
+                <a href="/index.html" data-auth-signed class="hover:underline hidden">Panele dön</a>
             </div>
         </div>
     </footer>
 
     <!-- Backdrop animation and landing page behaviour -->
-    <script src="/js/ambient.js?v=39"></script>
-    <script src="/js/landing.js?v=39"></script>
+    <script src="/js/ambient.js?v=40"></script>
+    <script src="/js/landing.js?v=40"></script>
 </body>
 </html>

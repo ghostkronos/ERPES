@@ -58,10 +58,23 @@ public class SimulationController : ControllerBase
         var realNow = DateTime.UtcNow;
         var simNow = _clock.Current.At(realNow);
         var target = simNow;
+
+        // Nothing would change: no audit entry, no broadcast.
+        var current = _clock.Current;
+        if (dto.JumpTo is null && dto.AdvanceMinutes is null && !dto.ResetToNow
+            && (dto.Speed is null || dto.Speed == current.Speed)
+            && (dto.AutoEvents is null || dto.AutoEvents == current.AutoEvents))
+            return Ok(ClockDto.From(current));
+
         if (dto.JumpTo is DateTime jumpTo)
         {
-            target = jumpTo.ToUniversalTime();
-            if (target <= simNow || target > simNow.AddMinutes(MaxAdvanceMinutes))
+            // A time without offset is read as UTC.
+            target = jumpTo.Kind == DateTimeKind.Unspecified
+                ? DateTime.SpecifyKind(jumpTo, DateTimeKind.Utc)
+                : jumpTo.ToUniversalTime();
+            if (target <= simNow)
+                return BadRequest(new { error = "Geçmiş bir tarihe gidilemez." });
+            if (target > simNow.AddMinutes(MaxAdvanceMinutes))
                 return BadRequest(new { error = "Yalnızca en fazla 60 gün ileriye gidilebilir." });
         }
         else if (dto.AdvanceMinutes is int minutes)

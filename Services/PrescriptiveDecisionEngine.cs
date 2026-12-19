@@ -175,17 +175,45 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
     }
 
     /// <summary>Plant with the largest surplus above its safety stock for a material, ties by plant id.</summary>
-    private async Task<InventoryItem?> FindBestDonorAsync(
+    private async Task<(InventoryItem Item, double Surplus)?> FindBestDonorAsync(
         string materialCode, int excludePlantId, CancellationToken cancellationToken)
     {
         var candidates = await _dbContext.InventoryItems
             .Include(i => i.Plant)
             .Where(i => i.MaterialCode == materialCode && i.PlantId != excludePlantId && i.Quantity > i.SafetyStockThreshold)
             .ToListAsync(cancellationToken);
+        if (candidates.Count == 0) return null;
+
+        // A plant short of this material (an open alert with a risk, or a shipment proposed or on its
+        // way) is not a donor. An alert its own buffer covers carries no risk and does not count.
+        var shortPlants = (await _dbContext.ExternalTelemetryAlerts
+                .Where(a => !a.IsResolved && a.MaterialCode == materialCode && a.TargetPlantId != null)
+                .Select(a => new { PlantId = a.TargetPlantId!.Value, a.RiskPenaltyAmount })
+                .ToListAsync(cancellationToken))
+            .Where(a => a.RiskPenaltyAmount > 0) // in memory: SQLite cannot compare decimals reliably
+            .Select(a => a.PlantId)
+            .Concat(await _dbContext.MaterialTransferOrders
+                .Where(o => (o.Status == "Proposed" || o.Status == "InTransit") && o.MaterialCode == materialCode)
+                .Select(o => o.ToPlantId)
+                .ToListAsync(cancellationToken))
+            .ToHashSet();
+
+        // Surplus already promised in Proposed outbound orders is not offered again.
+        var promised = (await _dbContext.MaterialTransferOrders
+                .Where(o => o.Status == "Proposed" && o.MaterialCode == materialCode)
+                .Select(o => new { o.FromPlantId, o.Quantity })
+                .ToListAsync(cancellationToken))
+            .GroupBy(o => o.FromPlantId)
+            .ToDictionary(g => g.Key, g => g.Sum(o => o.Quantity));
 
         return candidates
-            .OrderByDescending(i => i.Quantity - i.SafetyStockThreshold)
-            .ThenBy(i => i.PlantId)
+            .Where(i => !shortPlants.Contains(i.PlantId))
+            .Select(i => (Item: i, Surplus: Math.Floor(
+                i.Quantity - i.SafetyStockThreshold - promised.GetValueOrDefault(i.PlantId))))
+            .Where(c => c.Surplus >= 1)
+            .OrderByDescending(c => c.Surplus)
+            .ThenBy(c => c.Item.PlantId)
+            .Select(c => ((InventoryItem, double)?)c)
             .FirstOrDefault();
     }
 
@@ -242,11 +270,9 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
         }
 
         // No donor with surplus: record the uncovered risk as a critical alert.
-        var donorInventory = await FindBestDonorAsync(targetInventory.MaterialCode, targetPlant.Id, cancellationToken);
-        // No donor with surplus: record the uncovered risk.
-        double donorSurplus = donorInventory != null
-            ? Math.Floor(donorInventory.Quantity - donorInventory.SafetyStockThreshold)
-            : 0;
+        var donor = await FindBestDonorAsync(targetInventory.MaterialCode, targetPlant.Id, cancellationToken);
+        var donorInventory = donor?.Item;
+        double donorSurplus = donor?.Surplus ?? 0;
 
         if (donorInventory?.Plant == null || donorSurplus < 1)
         {
@@ -349,7 +375,8 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
         var targetInventory = targetPlant.InventoryItems
             .FirstOrDefault(i => i.MaterialCode == materialCode && i.DailyConsumptionRate > 0);
 
-        var donorInventory = await FindBestDonorAsync(materialCode, targetPlant.Id, cancellationToken);
+        var donor = await FindBestDonorAsync(materialCode, targetPlant.Id, cancellationToken);
+        var donorInventory = donor?.Item;
         // Daily consumption used to size the shortfall.
         double dailyConsumption = targetInventory?.DailyConsumptionRate
             ?? (donorInventory is { DailyConsumptionRate: > 0 } ? donorInventory.DailyConsumptionRate : 75);
@@ -387,9 +414,7 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
             return;
         }
 
-        double donorSurplus = donorInventory != null
-            ? Math.Floor(donorInventory.Quantity - donorInventory.SafetyStockThreshold)
-            : 0;
+        double donorSurplus = donor?.Surplus ?? 0;
 
         if (donorInventory?.Plant == null || donorSurplus < 1)
         {

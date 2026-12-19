@@ -80,7 +80,7 @@ public class AuthController : ControllerBase
         }
 
         await SignInAsync(user);
-        return Ok(UserDto.From(user));
+        return Ok(ToDto(user));
     }
 
     [AllowAnonymous]
@@ -113,7 +113,7 @@ public class AuthController : ControllerBase
         }
 
         await SignInAsync(user);
-        return Ok(UserDto.From(user));
+        return Ok(ToDto(user));
     }
 
     // Not rate limited: there is no secret to guess and nothing is stored, and a whole hall of
@@ -147,7 +147,7 @@ public class AuthController : ControllerBase
         if (User.IsGuest()) return Ok(UserDto.Guest());
 
         var user = await CurrentUserAsync();
-        return user == null ? Unauthorized() : Ok(UserDto.From(user));
+        return user == null ? Unauthorized() : Ok(ToDto(user));
     }
 
     [EnableRateLimiting(SecuritySetup.AuthRateLimit)]
@@ -163,6 +163,9 @@ public class AuthController : ControllerBase
         if (_hasher.VerifyHashedPassword(user, user.PasswordHash, dto.CurrentPassword) == PasswordVerificationResult.Failed)
             return BadRequest(new { error = "Mevcut parola hatalı." });
 
+        if (dto.NewPassword == dto.CurrentPassword)
+            return BadRequest(new { error = "Yeni parola mevcut parolayla aynı olamaz." });
+
         user.PasswordHash = _hasher.HashPassword(user, dto.NewPassword);
         user.SecurityStamp = AppUser.NewStamp(); // ends every other session
         await _dbContext.SaveChangesAsync();
@@ -170,6 +173,10 @@ public class AuthController : ControllerBase
         await SignInAsync(user);
         return NoContent();
     }
+
+    // Same shape as /users: the owner flag comes from configuration.
+    private UserDto ToDto(AppUser user) =>
+        UserDto.From(user) with { IsOwner = AdminBootstrapper.IsOwner(_configuration, user) };
 
     // Loads the account behind the session cookie, or null for guests.
     private async Task<AppUser?> CurrentUserAsync()

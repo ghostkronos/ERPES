@@ -72,7 +72,7 @@ function openVehicleDetailModal(type, code) {
                         <div class="font-semibold text-zinc-200">${escapeHtml(lv.originLocation)}</div>
                     </div>
                     <div>
-                        <div class="text-[11px] text-zinc-400">Varış Fabrikası</div>
+                        <div class="text-[11px] text-zinc-400">Varış tesisi</div>
                         <div class="font-semibold text-white">${escapeHtml(lv.destinationLocation)}</div>
                     </div>
                 </div>
@@ -158,7 +158,7 @@ function openVehicleDetailModal(type, code) {
         // A live cargo flight has flight data only: no load, plant or destination.
         if (!a.isCompanyFleet) {
             catEl.innerText = 'CANLI KARGO UÇUŞU';
-            titleEl.innerText = `${a.callsign} — ${a.operatorName}`;
+            titleEl.innerText = `${a.callsign} — ${a.operatorName || 'Kargo uçuşu'}`;
             const facts = [
                 ['Uçuş kodu', `${a.callsign} (${a.icao24})`],
                 ['Kargo operatörü', a.operatorName || '—'],
@@ -212,7 +212,7 @@ function openVehicleDetailModal(type, code) {
                         <div class="font-semibold text-zinc-200">${escapeHtml(v.originPort)}</div>
                     </div>
                     <div>
-                        <div class="text-[11px] text-zinc-400">Varış Limanı & Fabrika</div>
+                        <div class="text-[11px] text-zinc-400">Varış limanı ve tesisi</div>
                         <div class="font-semibold text-white">${escapeHtml(v.destinationPort)}</div>
                         <div class="text-[11px] text-sky-400">${escapeHtml(v.targetPlantName)}</div>
                     </div>

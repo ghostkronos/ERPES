@@ -25,7 +25,9 @@ function selectAuthView(view) {
     Object.keys(AUTH_VIEWS).forEach(name => {
         const active = name === view;
         document.getElementById(`${name}-form`).classList.toggle('hidden', !active);
-        document.getElementById(`tab-${name}`).setAttribute('aria-selected', String(active));
+        const tab = document.getElementById(`tab-${name}`);
+        tab.setAttribute('aria-selected', String(active));
+        tab.tabIndex = active ? 0 : -1;
     });
     // The highlight slides under the selected tab.
     document.querySelector('[role="tablist"]').style.setProperty('--i', Object.keys(AUTH_VIEWS).indexOf(view));
@@ -92,11 +94,21 @@ document.addEventListener('DOMContentLoaded', async () => {
     document.getElementById('tab-login').addEventListener('click', () => selectAuthView('login'));
     document.getElementById('tab-register').addEventListener('click', () => selectAuthView('register'));
 
-    document.getElementById('show-password').addEventListener('change', (e) => {
-        ['login-password', 'register-password', 'register-confirm'].forEach(id => {
-            document.getElementById(id).type = e.target.checked ? 'text' : 'password';
-        });
+    // Arrow keys move between the two tabs.
+    document.querySelector('[role="tablist"]').addEventListener('keydown', (e) => {
+        if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+        e.preventDefault();
+        const next = e.target.id === 'tab-login' ? 'register' : 'login';
+        selectAuthView(next);
+        document.getElementById(`tab-${next}`).focus();
     });
+
+    // Each form has its own "show password" box.
+    document.querySelectorAll('[data-show-password]').forEach(box => box.addEventListener('change', () => {
+        box.dataset.showPassword.split(' ').forEach(id => {
+            document.getElementById(id).type = box.checked ? 'text' : 'password';
+        });
+    }));
 
     // Login submit.
     document.getElementById('login-form').addEventListener('submit', (e) => {

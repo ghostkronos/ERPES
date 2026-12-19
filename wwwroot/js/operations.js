@@ -47,7 +47,8 @@ function materialProposalCard(m, alert) {
             ${metricRow([
                 ['Nakliye maliyeti', formatEur(m.estimatedCost), ''],
                 ['Önlenen ceza', formatEur(m.preventedPenaltyAmount), 'text-emerald-400'],
-                ['Net tasarruf', formatEur(m.preventedPenaltyAmount - m.estimatedCost), 'text-emerald-400']
+                ['Net tasarruf', formatEur(m.preventedPenaltyAmount - m.estimatedCost),
+                    m.preventedPenaltyAmount >= m.estimatedCost ? 'text-emerald-400' : 'text-rose-400']
             ])}
             ${balanceBar(Number(m.estimatedCost), Number(m.preventedPenaltyAmount))}
             ${decisionButtons(
@@ -161,11 +162,9 @@ function renderPrescriptiveDecisionCenter(materialTransfers, workerTransfers, al
             </article>`);
     }
 
-    container.innerHTML = cards.length > 0
-        ? cards.join('')
-        : stateBlock('fa-shield-halved', 'Bekleyen karar yok',
+    syncList(container, cards.length > 0 ? cards : [stateBlock('fa-shield-halved', 'Bekleyen karar yok',
             'Tüm tesisler ve tedarik hatları dengede.<span data-needs="admin"> Senaryo denemek için <a href="#/simulasyon" class="text-sky-400 hover:text-sky-300">Simülasyon</a> sayfasını açın.</span>',
-            'text-emerald-400');
+            'text-emerald-400')]);
 
     renderAlertFeed(alerts);
 }
@@ -176,11 +175,11 @@ function renderAlertFeed(alerts) {
     if (!list) return;
 
     if (!alerts || alerts.length === 0) {
-        list.innerHTML = stateBlock('fa-bell-slash', 'Henüz bildirim yok');
+        syncList(list, [stateBlock('fa-bell-slash', 'Henüz bildirim yok')]);
         return;
     }
 
-    list.innerHTML = alerts.slice(0, 8).map(a => {
+    syncList(list, alerts.slice(0, 8).map(a => {
         const tone = a.isResolved ? 'neutral' : a.severity === 'Critical' ? 'critical' : 'warning';
         return `
             <article class="event" data-tone="${tone}">
@@ -190,9 +189,9 @@ function renderAlertFeed(alerts) {
                     <p class="text-xs muted mt-1 mb-1.5 leading-relaxed">${escapeHtml(a.description)}</p>
                     <span class="badge badge-${tone}">${a.isResolved ? 'Kapatıldı' : 'Aktif'}</span>
                 </div>
-                <time class="text-xs font-mono muted">${new Date(a.createdAt).toLocaleTimeString('tr-TR')}</time>
+                <time class="text-xs font-mono muted">${formatAssignmentTime(a.createdAt)}</time>
             </article>`;
-    }).join('');
+    }));
 }
 
 // Badge for a finished order status.
@@ -207,15 +206,22 @@ function ledgerRow({ kind, status, tone, icon, title, detail, action }) {
     return `
         <div data-ledger-kind="${kind}" data-ledger-status="${escapeHtml(status)}"
              class="item-card flex flex-wrap items-center justify-between gap-3" data-tone="${tone}">
-            <div class="flex items-start gap-3 min-w-0">
+            <div class="flex items-start gap-3 min-w-0 flex-1 basis-64">
                 <i class="fa-solid ${icon} text-zinc-400 mt-1 w-4 text-center" aria-hidden="true"></i>
                 <div class="min-w-0">
                     <div class="text-[13px] font-semibold text-white">${escapeHtml(title)}</div>
                     <div class="text-xs text-zinc-400 mt-0.5">${escapeHtml(detail)}</div>
                 </div>
             </div>
-            <div class="shrink-0">${action}</div>
+            <div class="flex flex-wrap items-center gap-2">${action}</div>
         </div>`;
+}
+
+// Waiting label plus the same decision buttons as the crisis page.
+function ledgerDecision(approveCall, actionType, orderId, label) {
+    return `<span class="badge badge-warning">Onay bekliyor</span>
+        <button type="button" data-needs="operator" onclick="${approveCall}" class="btn btn-primary">Onayla</button>
+        <button type="button" data-needs="operator" onclick="openRejectModal(${escapeAttrArg(actionType)}, ${Number(orderId)}, ${escapeAttrArg(label)})" class="btn btn-secondary">Reddet</button>`;
 }
 
 // Rebuilds the operations ledger from material and worker orders.
@@ -240,7 +246,8 @@ function renderActiveOperationsSummary(materialTransfers, workerTransfers) {
             title: `${m.materialName} · ${Number(m.quantity).toLocaleString('tr-TR')} ${m.unit}`,
             detail: `${routeText(m)} · Maliyet ${formatEur(m.estimatedCost)} · Önlenen ceza ${formatEur(m.preventedPenaltyAmount)}`,
             action: isProposed
-                ? `<button data-needs="operator" onclick="approveMaterialTransfer(${Number(m.id)}, ${escapeAttrArg(fromCity)}, ${escapeAttrArg(toCity)})" class="btn btn-success">Onayla</button>`
+                ? ledgerDecision(`approveMaterialTransfer(${Number(m.id)}, ${escapeAttrArg(fromCity)}, ${escapeAttrArg(toCity)})`,
+                    'MaterialTransfer', m.id, `${m.materialName} · ${routeText(m)}`)
                 : isMoving
                 ? '<span class="badge badge-success">Yolda</span>'
                 : closedBadge(m.status)
@@ -265,7 +272,9 @@ function renderActiveOperationsSummary(materialTransfers, workerTransfers) {
             title: `${o.worker?.fullName || 'Uzman Operatör'} · ${o.worker?.roleOrSkill || 'Uzman'}`,
             detail: `${routeText(o)} · ${o.reason}`,
             action: isProposed
-                ? `<button data-needs="operator" onclick="approveWorkerTransfer(${Number(o.id)})" class="btn btn-warning">Onayla</button>`
+                // A rejection covers every open proposal for that plant, so its label counts them.
+                ? ledgerDecision(`approveWorkerTransfer(${Number(o.id)})`, 'WorkerTransfer', o.id,
+                    `${resolvePlantCity(o.toPlant, o.toPlantId)} tesisine ${workerTransfers.filter(t => t.status === 'Proposed' && t.toPlantId === o.toPlantId).length} kişilik görevlendirme`)
                 : isActive
                 ? `<div class="flex flex-wrap items-center gap-2"><span class="badge badge-info">${escapeHtml(progress)}</span>${recallButton(o)}</div>`
                 : closedBadge(o.status)
@@ -273,9 +282,8 @@ function renderActiveOperationsSummary(materialTransfers, workerTransfers) {
     });
 
     // Write the rows, then re-apply the filters.
-    container.innerHTML = rows.length > 0
-        ? rows.join('')
-        : stateBlock('fa-clipboard-list', 'Henüz kayıt yok', 'Onaylanan sevkiyat ve görevlendirmeler burada listelenir.');
+    syncList(container, rows.length > 0 ? rows
+        : [stateBlock('fa-clipboard-list', 'Henüz kayıt yok', 'Onaylanan sevkiyat ve görevlendirmeler burada listelenir.')]);
     applyLedgerFilter();
 }
 
@@ -283,14 +291,14 @@ function renderActiveOperationsSummary(materialTransfers, workerTransfers) {
 function applyLedgerFilter() {
     const kind = document.getElementById('ledger-kind').value;
     const status = document.getElementById('ledger-status').value;
-    const query = document.getElementById('ledger-search').value.trim().toLocaleLowerCase('tr-TR');
+    const query = foldText(document.getElementById('ledger-search').value.trim());
     const rows = [...document.querySelectorAll('#active-operations-summary [data-ledger-kind]')];
 
     let visible = 0;
     rows.forEach(row => {
         const show = (kind === 'all' || row.dataset.ledgerKind === kind) &&
             (status === 'all' || row.dataset.ledgerStatus === status) &&
-            (!query || row.textContent.toLocaleLowerCase('tr-TR').includes(query));
+            (!query || foldText(row.textContent).includes(query));
         row.classList.toggle('hidden', !show);
         if (show) visible++;
     });

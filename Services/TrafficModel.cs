@@ -6,7 +6,7 @@ namespace ERPES.ControlTower.Services;
 /// </summary>
 public static class TrafficModel
 {
-    private static readonly TimeSpan LocalOffset = TimeSpan.FromHours(3);
+    public static readonly TimeSpan LocalOffset = TimeSpan.FromHours(3);
 
     /// <summary>Share of free-flow speed at a UTC instant, by local hour (rush hours are slowest).</summary>
     public static double SpeedShare(DateTime utc) => (utc + LocalOffset).Hour switch

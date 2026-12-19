@@ -26,14 +26,23 @@ builder.Services.AddControllers()
     .ConfigureApiBehaviorOptions(options =>
     {
         // Same { error } shape the dashboard already understands.
+        // Our attribute messages are Turkish; framework and JSON parser text (English) is replaced, never echoed.
         options.InvalidModelStateResponseFactory = context =>
-            new Microsoft.AspNetCore.Mvc.BadRequestObjectResult(new
+        {
+            const string generic = "İstek geçersiz: alanları kontrol edin.";
+            static bool IsOurs(Microsoft.AspNetCore.Mvc.ModelBinding.ModelError e) =>
+                e.Exception == null && !string.IsNullOrWhiteSpace(e.ErrorMessage) &&
+                !new[] { "The ", "A ", "An ", "Unexpected", "Invalid", "Failed", "Error", "JSON", "Could not", "Cannot", "Input", "Required" }
+                    .Any(p => e.ErrorMessage.StartsWith(p, StringComparison.Ordinal));
+            var errors = context.ModelState.Values.SelectMany(v => v.Errors).ToList();
+            var ours = errors.Where(IsOurs).Select(e => e.ErrorMessage).Distinct().ToList();
+            return new Microsoft.AspNetCore.Mvc.BadRequestObjectResult(new
             {
-                error = string.Join(" ", context.ModelState.Values
-                    .SelectMany(v => v.Errors)
-                    .Select(e => e.ErrorMessage)
-                    .Distinct())
+                error = ours.Count > 0 && ours.Count == errors.Select(e => e.ErrorMessage).Distinct().Count()
+                    ? string.Join(" ", ours)
+                    : generic
             });
+        };
     });
 
 // 2. EF Core Code-First DbContext (PostgreSQL / Supabase compatible + SQLite zero-config fallback)

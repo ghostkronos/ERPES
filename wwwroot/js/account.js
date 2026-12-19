@@ -36,6 +36,10 @@ async function loadSession() {
         ? 'Yalnız izleme' : ROLE_LABELS[currentUser.role] || currentUser.role;
     document.getElementById('user-menu-name').textContent = currentUser.fullName;
     document.getElementById('user-menu-email').textContent = currentUser.email;
+    // A visitor leaves the visitor session to sign in; both end on the sign-in page.
+    document.getElementById('logout-label').textContent = currentUser.isGuest ? 'Giriş yap' : 'Çıkış yap';
+    document.getElementById('logout-button').classList.toggle('text-rose-400', !currentUser.isGuest);
+    if (currentUser.isGuest) watchInactiveControls();
 }
 
 // Opens or closes the user menu.
@@ -52,8 +56,27 @@ async function logout() {
         await apiFetch('/api/v1/auth/logout', { method: 'POST' });
         window.location.replace('/login.html');
     } catch (_) {
-        showToast('Bağlantı Hatası', 'Çıkış yapılamadı, sunucuya ulaşılamadı.', 'critical');
+        showToast('Bağlantı hatası', 'Çıkış yapılamadı, sunucuya ulaşılamadı.', 'critical');
     }
+}
+
+let inactiveControlsWatched = false;
+
+// Tells assistive technology that a visitor's controls do nothing, also for lists drawn later.
+function watchInactiveControls() {
+    if (inactiveControlsWatched) return;
+    inactiveControlsWatched = true;
+    const mark = () => document.querySelectorAll('button[data-needs]:not([aria-disabled]), [data-needs] button:not([aria-disabled])')
+        .forEach(button => button.setAttribute('aria-disabled', 'true'));
+    mark();
+    new MutationObserver(mark).observe(document.getElementById('icerik'), { childList: true, subtree: true });
+}
+
+// Shows or clears the message inside the password dialog.
+function showPasswordError(message) {
+    const box = document.getElementById('password-error');
+    box.textContent = message;
+    box.classList.toggle('hidden', !message);
 }
 
 // Opens the password dialog with a clean form.
@@ -62,6 +85,7 @@ function openAccountModal() {
     // The menu item is hidden now; the dialog returns focus to the menu button instead.
     document.getElementById('user-menu-button').focus();
     document.getElementById('password-form').reset();
+    showPasswordError('');
     setModalOpen('account-modal', true);
     document.getElementById('current-password').focus();
 }
@@ -70,8 +94,13 @@ function openAccountModal() {
 async function submitPasswordChange(event) {
     event.preventDefault();
     const data = new FormData(event.target);
+    showPasswordError('');
     if (data.get('newPassword') !== data.get('confirm')) {
-        showToast('Parola Değiştirilemedi', 'Yeni parolalar eşleşmiyor.', 'warning');
+        showPasswordError('Yeni parolalar eşleşmiyor.');
+        return;
+    }
+    if (data.get('newPassword') === data.get('currentPassword')) {
+        showPasswordError('Yeni parola mevcut parolayla aynı olamaz.');
         return;
     }
     try {
@@ -82,12 +111,12 @@ async function submitPasswordChange(event) {
         });
         if (res.ok) {
             setModalOpen('account-modal', false);
-            showToast('Parola Güncellendi', 'Diğer cihazlardaki oturumlar kapatıldı.', 'success');
+            showToast('Parola güncellendi', 'Diğer cihazlardaki oturumlar kapatıldı.', 'success');
         } else {
-            showToast('Parola Değiştirilemedi', await readApiError(res, 'İşlem tamamlanamadı.'), 'critical');
+            showPasswordError(await readApiError(res, 'İşlem tamamlanamadı.'));
         }
     } catch (_) {
-        showToast('Bağlantı Hatası', 'Sunucuya ulaşılamadı.', 'critical');
+        showPasswordError('Sunucuya ulaşılamadı.');
     }
 }
 
@@ -98,7 +127,7 @@ async function renderUsers() {
         list.innerHTML = stateBlock('fa-eye-slash', 'Misafir modunda gizli', 'Kullanıcı hesapları yalnız yöneticiye gösterilir.');
         return;
     }
-    list.innerHTML = '<div class="text-[13px] text-zinc-400 text-center py-4">Yükleniyor...</div>';
+    list.innerHTML = '<div class="text-[13px] text-zinc-400 text-center py-4">Yükleniyor…</div>';
     try {
         const res = await apiFetch('/api/v1/users');
         if (!res.ok) {
@@ -117,10 +146,13 @@ async function renderUsers() {
                         <div class="text-[13px] font-medium text-zinc-100 truncate">${escapeHtml(user.fullName)}${isSelf ? ' (siz)' : ''}</div>
                         <div class="text-xs text-zinc-400 truncate">${escapeHtml(user.email)}${user.isOwner ? ' · Ana yönetici (korumalı)' : ''}</div>
                     </div>
-                    <select aria-label="${escapeHtml(user.fullName)} rolü" data-user-id="${Number(user.id)}" ${isSelf || (user.isOwner && user.role === 'Admin') ? 'disabled' : ''}
+                    <div class="flex items-center gap-2 shrink-0">
+                    <button type="button" data-save-role class="btn btn-primary hidden">Kaydet</button>
+                    <select aria-label="${escapeHtml(user.fullName)} rolü" data-user-id="${Number(user.id)}" data-saved="${escapeHtml(user.role)}" ${isSelf || (user.isOwner && user.role === 'Admin') ? 'disabled' : ''}
                             class="bg-zinc-900 border border-white/[0.1] rounded-lg px-2 py-1.5 text-[13px] text-zinc-100 disabled:opacity-50">
                         ${options}
                     </select>
+                    </div>
                 </div>`;
         }).join('');
     } catch (_) {
@@ -128,22 +160,30 @@ async function renderUsers() {
     }
 }
 
-// Saves a role change; on failure reloads the list to revert the selector.
-async function changeUserRole(userId, role) {
+// Saves the chosen role; on failure the selector goes back to the role the server has.
+async function saveUserRole(select) {
+    const button = select.parentElement.querySelector('[data-save-role]');
+    const role = select.value;
+    const settle = (saved) => {
+        select.disabled = false;
+        select.dataset.saved = saved;
+        select.value = saved;
+        button.classList.add('hidden');
+        select.focus();
+    };
+    select.disabled = true;
     try {
-        const res = await apiFetch(`/api/v1/users/${userId}/role`, {
+        const res = await apiFetch(`/api/v1/users/${Number(select.dataset.userId)}/role`, {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ role })
         });
-        if (res.ok) {
-            showToast('Rol Güncellendi', `Yeni rol: ${ROLE_LABELS[role]}`, 'success');
-        } else {
-            showToast('Rol Güncellenemedi', await readApiError(res, 'İşlem tamamlanamadı.'), 'critical');
-            await renderUsers();
-        }
+        settle(res.ok ? role : select.dataset.saved);
+        if (res.ok) showToast('Rol güncellendi', `Yeni rol: ${ROLE_LABELS[role]}`, 'success');
+        else showToast('Rol güncellenemedi', await readApiError(res, 'İşlem tamamlanamadı.'), 'critical');
     } catch (_) {
-        showToast('Bağlantı Hatası', 'Sunucuya ulaşılamadı.', 'critical');
+        settle(select.dataset.saved);
+        showToast('Bağlantı hatası', 'Sunucuya ulaşılamadı.', 'critical');
     }
 }
 
@@ -166,14 +206,22 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('password-form').addEventListener('submit', submitPasswordChange);
     document.getElementById('users-list').addEventListener('change', (e) => {
         const select = e.target.closest('select[data-user-id]');
-        if (select) changeUserRole(Number(select.dataset.userId), select.value);
+        if (!select) return;
+        // Nothing is sent before the administrator presses "Kaydet".
+        select.parentElement.querySelector('[data-save-role]').classList.toggle('hidden', select.value === select.dataset.saved);
+    });
+    document.getElementById('users-list').addEventListener('click', (e) => {
+        const button = e.target.closest('[data-save-role]');
+        if (button) saveUserRole(button.parentElement.querySelector('select'));
     });
     document.addEventListener('click', (e) => {
         if (!e.target.closest('#user-menu-root')) toggleUserMenu(false);
     });
     document.addEventListener('keydown', (e) => {
         if (e.key !== 'Escape') return;
+        const menuHadFocus = document.getElementById('user-menu').contains(document.activeElement);
         toggleUserMenu(false);
+        if (menuHadFocus) document.getElementById('user-menu-button').focus();
         setModalOpen('account-modal', false);
     });
 });

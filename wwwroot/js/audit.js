@@ -10,7 +10,9 @@ const AUDIT_LABELS = {
     WorkerRejected: ['Görevlendirme reddedildi', 'critical'],
     WorkerCancelled: ['Görevlendirme iptal edildi', 'warning'],
     WorkerDispatched: ['Doğrudan görevlendirme', 'info'],
-    WorkerRecalled: ['Geri döndürme', 'info'],
+    WorkerRecalled: ['Personel geri çağrıldı', 'info'],
+    WorkerArrived: ['Personel tesise ulaştı', 'success'],
+    WorkerReturned: ['Personel geri döndü', 'info'],
     SystemReset: ['Sistem sıfırlandı', 'warning'],
     RoleChanged: ['Rol değişikliği', 'warning']
 };
@@ -31,6 +33,8 @@ function auditRow(entry) {
         </article>`;
 }
 
+let auditRequest = 0;
+
 // Only fetched while the records page is open and the role may read it.
 async function refreshAuditLog() {
     const role = document.body.dataset.role;
@@ -39,20 +43,19 @@ async function refreshAuditLog() {
 
     const list = document.getElementById('audit-list');
     if (guest) {
-        list.innerHTML = stateBlock('fa-eye-slash', 'Misafir modunda gizli', 'İşlem kaydı kişi adları içerdiği için gösterilmez.');
+        syncList(list, [stateBlock('fa-eye-slash', 'Misafir modunda gizli', 'İşlem kaydı kişi adları içerdiği için gösterilmez.')]);
         return;
     }
+    const request = ++auditRequest;
+    let items;
     try {
         const res = await apiFetch('/api/v1/audit');
-        if (!res.ok) {
-            list.innerHTML = stateBlock('fa-triangle-exclamation', 'İşlem kaydı alınamadı', '', 'text-rose-400');
-            return;
-        }
-        const entries = await res.json();
-        list.innerHTML = entries.length > 0
-            ? entries.map(auditRow).join('')
-            : stateBlock('fa-clock-rotate-left', 'Henüz işlem yok', 'Onay, red ve görevlendirmeler burada görünür.');
+        const entries = res.ok ? await res.json() : null;
+        items = !entries ? [stateBlock('fa-triangle-exclamation', 'İşlem kaydı alınamadı', '', 'text-rose-400')]
+            : entries.length > 0 ? entries.map(auditRow)
+            : [stateBlock('fa-clock-rotate-left', 'Henüz işlem yok', 'Onay, red ve görevlendirmeler burada görünür.')];
     } catch (_) {
-        list.innerHTML = stateBlock('fa-triangle-exclamation', 'Sunucuya ulaşılamadı', '', 'text-rose-400');
+        items = [stateBlock('fa-triangle-exclamation', 'Sunucuya ulaşılamadı', '', 'text-rose-400')];
     }
+    if (request === auditRequest) syncList(list, items); // a later request wins
 }
