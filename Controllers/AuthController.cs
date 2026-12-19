@@ -25,18 +25,30 @@ public class AuthController : ControllerBase
 
     private readonly HubSessionRegistry _hubSessions;
     private readonly IConfiguration _configuration;
+    private readonly SignInLimiter _signInLimiter;
 
     public AuthController(
         ApplicationDbContext dbContext,
         IPasswordHasher<AppUser> hasher,
         HubSessionRegistry hubSessions,
-        IConfiguration configuration)
+        IConfiguration configuration,
+        SignInLimiter signInLimiter)
     {
+        _signInLimiter = signInLimiter;
         _dbContext = dbContext;
         _hasher = hasher;
         _hubSessions = hubSessions;
         _configuration = configuration;
     }
+
+    /// <summary>Which ways in are open, so the sign-in page offers only those.</summary>
+    [AllowAnonymous]
+    [HttpGet("options")]
+    public IActionResult Options() => Ok(new
+    {
+        selfRegistration = SecuritySetup.SelfRegistrationEnabled(_configuration),
+        guestAccess = SecuritySetup.GuestAccessEnabled(_configuration)
+    });
 
     [AllowAnonymous]
     [EnableRateLimiting(SecuritySetup.AuthRateLimit)]
@@ -44,6 +56,9 @@ public class AuthController : ControllerBase
     [HttpPost("register")]
     public async Task<IActionResult> Register([FromBody] RegisterDto dto)
     {
+        if (!SecuritySetup.SelfRegistrationEnabled(_configuration))
+            return NotFound(new { error = "Yeni kayıt şu anda kapalı. Misafir olarak gezebilirsiniz." });
+
         // Reject duplicate e-mail up front; the unique index below covers races.
         var email = AppUser.NormalizeEmail(dto.Email);
         if (await _dbContext.AppUsers.AnyAsync(u => u.Email == email))
@@ -75,6 +90,9 @@ public class AuthController : ControllerBase
     public async Task<IActionResult> Login([FromBody] LoginDto dto)
     {
         var email = AppUser.NormalizeEmail(dto.Email);
+        if (!_signInLimiter.TryAttempt(HttpContext.Connection.RemoteIpAddress?.ToString(), email))
+            return StatusCode(StatusCodes.Status429TooManyRequests, new { error = SecuritySetup.TooManyAttempts });
+
         var user = await _dbContext.AppUsers.FirstOrDefaultAsync(u => u.Email == email);
         if (user == null)
         {

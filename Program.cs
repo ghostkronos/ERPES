@@ -7,8 +7,13 @@ using ERPES.ControlTower.Infrastructure.Security;
 using ERPES.ControlTower.Services;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// Every request body here is a small JSON object. Bodies are read before authorization runs inside the
+// action, so the server default (about 30 MB) would let anonymous callers exhaust the memory.
+builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = 64 * 1024);
 
 // 1. Controllers & JSON Serialization
 // Cycle-safe JSON and a uniform { error } body for model validation failures.
@@ -36,9 +41,24 @@ builder.Services.AddControllers()
 var supabaseConn = builder.Configuration.GetConnectionString("SupabaseConnection");
 var defaultConn = builder.Configuration.GetConnectionString("DefaultConnection") ?? "Data Source=controltower.db";
 
-builder.Services.AddDbContext<ApplicationDbContext>(options =>
+bool usePostgres = !string.IsNullOrWhiteSpace(supabaseConn) && supabaseConn.Contains("Host=", StringComparison.OrdinalIgnoreCase);
+if (usePostgres)
 {
-    if (!string.IsNullOrWhiteSpace(supabaseConn) && supabaseConn.Contains("Host=", StringComparison.OrdinalIgnoreCase))
+    // Supabase's session pooler rejects connections above its pool size (usually 15). Extra requests must
+    // wait here instead; 7 also leaves room for the old and new instance during a deploy.
+    var pool = new NpgsqlConnectionStringBuilder(supabaseConn);
+    pool.MaxPoolSize = Math.Min(pool.MaxPoolSize, Math.Max(1, builder.Configuration.GetValue("Database:MaxPoolSize", 7)));
+    pool.MinPoolSize = Math.Min(pool.MinPoolSize, pool.MaxPoolSize);
+    supabaseConn = pool.ConnectionString;
+}
+
+builder.Services.AddSingleton<SnapshotCache>();
+builder.Services.AddSingleton<SnapshotInvalidator>();
+builder.Services.AddSingleton<DatabaseProbe>();
+builder.Services.AddDbContext<ApplicationDbContext>((services, options) =>
+{
+    options.AddInterceptors(services.GetRequiredService<SnapshotInvalidator>());
+    if (usePostgres)
     {
         options.UseNpgsql(supabaseConn);
     }
@@ -107,6 +127,7 @@ if (SecuritySetup.TrustsProxy(app.Configuration))
 {
     app.UseForwardedHeaders();
 }
+app.UseSecurityHeaders();
 app.UseAuthentication();
 
 // The dashboard page itself is only served to signed-in users; "/" serves the public landing page.
@@ -146,9 +167,10 @@ app.MapControllers();
 app.MapHub<TelemetryHub>("/hubs/telemetry");
 app.MapHub<TelemetryHub>("/hubs/control-tower");
 
-// Anonymous probe for the hosting platform.
-app.MapGet("/healthz", async (ApplicationDbContext db) =>
-        await db.Database.CanConnectAsync() ? Results.Ok(new { status = "ok" }) : Results.StatusCode(503))
+// Anonymous probe for the hosting platform. Always 200 while the app runs: restarting it would not cure
+// a busy database, only disconnect every viewer.
+app.MapGet("/healthz", async (DatabaseProbe probe) =>
+        Results.Ok(new { status = "ok", database = await probe.IsReachableAsync() ? "ok" : "unreachable" }))
     .AllowAnonymous();
 
 // Keep-alive for external uptime monitors: no database, no auth, no rate limit, tiny body.

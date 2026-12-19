@@ -61,6 +61,9 @@ The dashboard is served at `http://localhost:5200`.
 | `ConnectionStrings:DefaultConnection` | SQLite connection string (default: `Data Source=controltower.db`) |
 | `ConnectionStrings:SupabaseConnection` | PostgreSQL connection string (set to `disabled` to force SQLite) |
 | `Admin:Email` / `Admin:Password` | Initial protected owner administrator account |
+| `Auth:SelfRegistration` | Set to `false` to close public registration (default: `true`) |
+| `Auth:GuestAccess` | Set to `false` to close read-only visitor access (default: `true`) |
+| `Database:MaxPoolSize` | Upper limit for PostgreSQL connections (default: 7) |
 | `Telemetry:ApiKey` | API key (`x-api-key`) for machine telemetry ingestion (`POST /api/v1/telemetry/ingest`) |
 | `Radar:AisContact` | Contact URL or email sent in the `User-Agent` header to Open Waters AIS (required to enable live ships) |
 

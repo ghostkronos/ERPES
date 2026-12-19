@@ -689,8 +689,7 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
             FromPlantId = order.FromPlantId,
             ToPlantId = order.ToPlantId,
             Status = "InTransit",
-            Message = $"Sevkiyat onaylandı: {order.FromPlant?.City} ➔ {order.ToPlant?.City} arası {order.Quantity:N0} {order.Unit} {order.MaterialName} yola çıktı!",
-            ApprovedBy = actor.Name
+            Message = $"Sevkiyat onaylandı: {order.FromPlant?.City} ➔ {order.ToPlant?.City} arası {order.Quantity:N0} {order.Unit} {order.MaterialName} yola çıktı!"
         });
 
         await BroadcastStateAsync();
@@ -799,8 +798,7 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
                 ActionType = "WorkerTransfer",
                 OrderId = primaryOrder.Id,
                 Status = "InTransit",
-                Message = $"Personel görevlendirmesi onaylandı: {string.Join(", ", workerNames)} ({sourceCities} ➔ {targetCity}) hattında sevk edildi!",
-                ApprovedBy = actor.Name
+                Message = $"Personel görevlendirmesi onaylandı: {string.Join(", ", workerNames)} ({sourceCities} ➔ {targetCity}) hattında sevk edildi!"
             });
         }
 
