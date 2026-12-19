@@ -20,6 +20,8 @@ public class OperationsController : ControllerBase
     private readonly ILogger<OperationsController> _logger;
     private readonly SimClock _clock;
     private readonly ApplicationDbContext _dbContext;
+    private readonly SnapshotCache _snapshots;
+    private readonly IServiceScopeFactory _scopeFactory;
 
     public OperationsController(
         IPrescriptiveDecisionEngine decisionEngine,
@@ -27,8 +29,12 @@ public class OperationsController : ControllerBase
         ChannelWriter<TelemetryDto> channel,
         ILogger<OperationsController> logger,
         SimClock clock,
-        ApplicationDbContext dbContext)
+        ApplicationDbContext dbContext,
+        SnapshotCache snapshots,
+        IServiceScopeFactory scopeFactory)
     {
+        _snapshots = snapshots;
+        _scopeFactory = scopeFactory;
         _dbContext = dbContext;
         _clock = clock;
         _decisionEngine = decisionEngine;
@@ -41,7 +47,11 @@ public class OperationsController : ControllerBase
     [HttpGet("state")]
     public async Task<ActionResult<DashboardStateDto>> GetState()
     {
-        var state = await _decisionEngine.GetDashboardStateAsync();
+        var state = await _snapshots.GetAsync("state", null, async () =>
+        {
+            using var scope = _scopeFactory.CreateScope();
+            return await scope.ServiceProvider.GetRequiredService<IPrescriptiveDecisionEngine>().GetDashboardStateAsync();
+        });
         return Ok(state);
     }
 
@@ -49,7 +59,8 @@ public class OperationsController : ControllerBase
     [HttpGet("radar")]
     public async Task<ActionResult<LogisticsRadarDto>> GetLiveRadar()
     {
-        var radar = await _radarService.GetLiveRadarSnapshotAsync();
+        // Every open dashboard asks for this at once after a broadcast; the service opens its own scope.
+        var radar = await _snapshots.GetAsync("radar", _clock.Current, _radarService.GetLiveRadarSnapshotAsync);
         return Ok(radar);
     }
 
