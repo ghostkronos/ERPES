@@ -25,6 +25,9 @@ const MAX_LINE_LOAD_PERCENT = 100;
 
 // Per-plant active tab state: 'vehicles' | 'workers' | 'stock'
 let plantSubTabs = {};
+// Codes of the plants opened on the plants page and in the overview list.
+const openPlants = new Set();
+const openOverviewPlants = new Set();
 
 // ==========================================
 // 5. EKRAN GÜNCELLEME (KPI, KARAR MERKEZİ, FABRİKA KARTLARI)
@@ -106,7 +109,8 @@ function updateUI(state) {
     renderOverview(state);
     populateMatcherOptions();
     renderWorkerDirectory();
-    refreshSkillMatrix();
+    refreshStaffing();
+    refreshStock();
 }
 
 // ==========================================
@@ -151,7 +155,7 @@ function setDataError(source, failed) {
     }
 }
 
-// Loads the fleet radar, redraws map layers and the cargo list, and updates the counters.
+// Loads the fleet radar, redraws the map layers and updates the counters.
 async function fetchRadar() {
     const request = ++radarRequest;
     try {
@@ -164,7 +168,6 @@ async function fetchRadar() {
             setDataError('radar', false);
             currentRadar = radar;
             renderRadarOnMap(radar);
-            renderCargoFlights(radar);
 
             // Header counters and data-source labels.
             const landCountEl = document.getElementById('live-land-count');
@@ -193,6 +196,7 @@ async function fetchRadar() {
 
             if (currentState && currentState.plants) {
                 renderPlantCards(currentState.plants);
+                renderOverviewPlants();
             }
         }
     } catch (e) {
@@ -328,6 +332,8 @@ document.addEventListener('DOMContentLoaded', () => {
     // Page controls
     document.getElementById('reject-form').addEventListener('submit', submitRejection);
     document.getElementById('dispatch-form').addEventListener('submit', confirmDirectWorkerDispatch);
+    document.getElementById('stock-form').addEventListener('submit', submitStockShipment);
+    document.getElementById('stock-form').addEventListener('input', updateStockForm);
     document.getElementById('matcher-form').addEventListener('submit', (e) => {
         e.preventDefault();
         runWorkforceOptimizer();

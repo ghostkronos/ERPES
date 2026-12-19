@@ -14,8 +14,8 @@ public record DisruptionCoverage(int Total, int Covered)
 /// <summary>Every KPI is derived from stored records; nothing is incremented or hard-coded.</summary>
 public static class KpiCalculator
 {
-    // Only orders carried out count towards savings and costs.
-    private static bool IsExecuted(string status) => status is "InTransit" or "OnSite" or "Delivered" or "Completed";
+    /// <summary>Only orders carried out count towards savings and costs.</summary>
+    public static bool IsExecuted(string status) => status is "InTransit" or "OnSite" or "Delivered" or "Completed";
 
     /// <summary>What one order counts as saved: nothing unless it was carried out.</summary>
     public static decimal Saved(string status, decimal preventedPenalty) => IsExecuted(status) ? preventedPenalty : 0;
@@ -34,36 +34,41 @@ public static class KpiCalculator
         return staffSavings.TryGetValue(alert.Id, out var saved) ? saved : null;
     }
 
+    /// <summary>Savings per staff-shortage alert, from the orders <see cref="ShortageOrders"/> gives it.</summary>
+    public static Dictionary<int, decimal> StaffSavings(
+        IEnumerable<ExternalTelemetryAlert> alerts,
+        IReadOnlyCollection<WorkerTransferOrder> workers) =>
+        ShortageOrders(alerts, workers).ToDictionary(g => g.Key,
+            g => g.Value.Sum(o => Saved(o.Status, o.PreventedPenaltyAmount)));
+
     /// <summary>
-    /// Savings per staff-shortage alert. Orders proposed together answer the same shortage, and every order
-    /// counts for one alert only: the one whose first order was created closest to it (then the lower id).
+    /// The orders proposed for each staff-shortage alert. They are created right before their alert, so an
+    /// order belongs to the alert whose first order is not younger and which is itself not older. A direct
+    /// dispatch falls outside every such window and belongs to no alert.
     /// Pass every alert of the plants concerned, not just the ones being shown.
     /// </summary>
-    public static Dictionary<int, decimal> StaffSavings(
+    public static Dictionary<int, List<WorkerTransferOrder>> ShortageOrders(
         IEnumerable<ExternalTelemetryAlert> alerts,
         IReadOnlyCollection<WorkerTransferOrder> workers)
     {
-        // Each alert's first linked order anchors it; later orders of the same plant attach to the nearest anchor.
         var ordersById = workers.ToDictionary(o => o.Id);
-        var firstOrders = alerts
+        var groups = alerts
             .Where(a => a.AssociatedWorkerTransferOrderId is int id && ordersById.ContainsKey(id))
-            .Select(a => (AlertId: a.Id, Order: ordersById[a.AssociatedWorkerTransferOrderId!.Value]))
+            .Select(a => (AlertId: a.Id, First: ordersById[a.AssociatedWorkerTransferOrderId!.Value], Until: a.CreatedAt))
             .ToList();
-        var savings = firstOrders.ToDictionary(f => f.AlertId, _ => 0m);
-        var byPlant = firstOrders.ToLookup(f => f.Order.ToPlantId);
+        var result = groups.ToDictionary(g => g.AlertId, _ => new List<WorkerTransferOrder>());
+        var byPlant = groups.ToLookup(g => g.First.ToPlantId);
 
-        // Credit each order to the alert created within seconds of it.
         foreach (var order in workers)
         {
             var owner = byPlant[order.ToPlantId]
-                .Select(f => (f.AlertId, Gap: (order.CreatedAt - f.Order.CreatedAt).Duration()))
-                .Where(f => f.Gap < TimeSpan.FromSeconds(5))
-                .OrderBy(f => f.Gap).ThenBy(f => f.AlertId)
-                .Select(f => (int?)f.AlertId)
+                .Where(g => order.CreatedAt >= g.First.CreatedAt && order.CreatedAt <= g.Until)
+                .OrderBy(g => g.AlertId)
+                .Select(g => (int?)g.AlertId)
                 .FirstOrDefault();
-            if (owner is int alertId) savings[alertId] += Saved(order.Status, order.PreventedPenaltyAmount);
+            if (owner is int alertId) result[alertId].Add(order);
         }
-        return savings;
+        return result;
     }
 
     /// <summary>

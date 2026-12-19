@@ -81,7 +81,7 @@ public class OperationsController : ControllerBase
             if (result == null)
                 return NotFound(new { error = "Malzeme transfer emri bulunamadı." });
             if (result.Status == "Proposed")
-                return Conflict(new { error = "Donör tesiste bu malzemeden stok kalmadı. Öneriyi reddedebilirsiniz." });
+                return Conflict(new { error = "Donör tesiste kalan stok bu sevkiyatı karşılamıyor veya sevkiyat artık kârlı değil. Öneriyi reddedebilirsiniz." });
             return Ok(new { success = true, order = result });
         }
         else if (dto.ActionType == "WorkerTransfer" && dto.OrderId.HasValue)
@@ -143,16 +143,19 @@ public class OperationsController : ControllerBase
     /// <summary>Queues a plant staff-shortage scenario.</summary>
     [HttpPost("simulate/workforce-bottleneck")]
     [Authorize(Policy = Policies.Administer)]
-    public Task<IActionResult> SimulateWorkforceBottleneck() => QueueScenarioAsync(
-        EventCatalog.PlantEvent(), "Personel darboğazı senaryosu başlatıldı.");
+    public async Task<IActionResult> SimulateWorkforceBottleneck() => await QueueScenarioAsync(
+        EventCatalog.PlantEvent(await AnswerableShortagesAsync()), "Personel darboğazı senaryosu başlatıldı.");
+
+    private async Task<List<ShortageOption>> AnswerableShortagesAsync() =>
+        WorkforceSelection.AnswerableShortages(await Staffing.LoadAsync(_dbContext), _clock.Now);
 
     // Builds a supply disruption that avoids places already on hold.
     private async Task<TelemetryDto> SupplyDisruptionAsync(string sourceType)
     {
         var simNow = _clock.Now;
         var holds = await HoldSchedule.LoadAsync(_dbContext, simNow);
-        var inventory = await _dbContext.InventoryItems.AsNoTracking().ToListAsync();
-        return EventCatalog.SupplyDisruption(sourceType, simNow, holds, inventory);
+        var stock = await StockSelection.LoadAsync(_dbContext);
+        return EventCatalog.SupplyDisruption(sourceType, simNow, holds, stock, await AnswerableShortagesAsync());
     }
 
     // Scenarios go through the ingestion channel like real telemetry (202 Accepted).

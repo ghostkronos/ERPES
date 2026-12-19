@@ -26,9 +26,6 @@ public static class EventCatalog
         new("RoadClosure", "Yol kapanması", "RoadLogistics", ["road"], 4, 24, "High")
     ];
 
-    private static readonly string[] Roles =
-        ["CNC Operatörü", "Robotik Kaynak Teknisyeni", "Kalite Güvence Uzmanı", "PLC & Otomasyon Uzmanı"];
-
     /// <summary>Turkish display title of a hold type, with a generic fallback.</summary>
     public static string TitleFor(string eventType) =>
         Holds.FirstOrDefault(k => k.EventType == eventType)?.Title ?? "Geçiş beklemesi";
@@ -47,14 +44,14 @@ public static class EventCatalog
     /// propose a material transfer; the rest split between plant staff events and general route holds.
     /// </summary>
     public static TelemetryDto RandomEvent(DateTime simNow, IReadOnlyCollection<ExternalTelemetryAlert> holds,
-        IReadOnlyCollection<InventoryItem>? inventory = null)
+        IReadOnlyCollection<StockPosition>? stock = null, IReadOnlyList<ShortageOption>? shortages = null)
     {
         // Equal odds: sea supply, air supply, plant staff event, general route hold.
         return Random.Shared.Next(4) switch
         {
-            0 => SupplyDisruption("MarineLogistics", simNow, holds, inventory),
-            1 => SupplyDisruption("AirCargo", simNow, holds, inventory),
-            2 => PlantEvent(),
+            0 => SupplyDisruption("MarineLogistics", simNow, holds, stock, shortages),
+            1 => SupplyDisruption("AirCargo", simNow, holds, stock, shortages),
+            2 => PlantEvent(shortages),
             _ => RouteHold()
         };
     }
@@ -83,13 +80,17 @@ public static class EventCatalog
         };
     }
 
-    /// <summary>A staff gap or demand surge at one plant; the engine proposes worker transfers.</summary>
-    public static TelemetryDto PlantEvent()
+    /// <summary>
+    /// A staff gap or demand surge at one plant; the engine proposes worker transfers. With
+    /// <paramref name="shortages"/> it asks only for roles another plant can lend.
+    /// </summary>
+    public static TelemetryDto PlantEvent(IReadOnlyList<ShortageOption>? shortages = null)
     {
         // Random plant, skill and head count; a surge is more severe than an absence.
-        var plant = Pick(FleetCatalog.Plants);
-        var role = Pick(Roles);
-        var count = Random.Shared.Next(2, 4);
+        var option = shortages is { Count: > 0 } ? Pick(shortages) : null;
+        var plant = option != null ? FleetCatalog.Plants.First(p => p.Id == option.PlantId) : Pick(FleetCatalog.Plants);
+        var role = option?.Role ?? Pick(RoleRequirements.Roles);
+        var count = Math.Min(Random.Shared.Next(2, 4), option?.MaxWorkers ?? int.MaxValue);
         var surge = Random.Shared.Next(2) == 0;
         return new TelemetryDto
         {
@@ -107,11 +108,12 @@ public static class EventCatalog
 
     /// <summary>
     /// A hold that catches one ship or flight before the next place on its route, delaying the plant it
-    /// supplies; the engine proposes a material transfer. When <paramref name="inventory"/> is provided,
-    /// picks a unit whose delay actually breaches the target plant's safety buffer and has a donor with surplus.
+    /// supplies; the engine proposes a material transfer. With <paramref name="stock"/> it picks only a unit
+    /// whose delay a profitable shipment from another plant can answer.
     /// </summary>
     public static TelemetryDto SupplyDisruption(string sourceType, DateTime simNow,
-        IReadOnlyCollection<ExternalTelemetryAlert> holds, IReadOnlyCollection<InventoryItem>? inventory = null)
+        IReadOnlyCollection<ExternalTelemetryAlert> holds, IReadOnlyCollection<StockPosition>? stock = null,
+        IReadOnlyList<ShortageOption>? shortages = null)
     {
         // Candidate units of the requested mode with their cargo material and display label.
         var units = sourceType == "AirCargo"
@@ -122,29 +124,23 @@ public static class EventCatalog
         foreach (var (unit, material, label) in units.OrderBy(_ => Random.Shared.Next()).ToList())
         {
             var plant = FleetCatalog.Plant(unit.Plant);
-            // With inventory known, require a donor plant and a hold long enough to eat the safety buffer.
+            // With the stock known, the hold must last long enough for a shipment to pay for itself.
             int minCrisisHours = 0;
-            if (inventory != null)
+            if (stock != null)
             {
-                var targetInv = inventory.FirstOrDefault(
-                    i => i.PlantId == plant.Id && i.MaterialCode == material && i.DailyConsumptionRate > 0);
-                if (sourceType != "AirCargo")
-                {
-                    targetInv ??= inventory.FirstOrDefault(i => i.PlantId == plant.Id && i.DailyConsumptionRate > 0);
-                    if (targetInv == null) continue;
-                }
+                var own = stock.Where(p => p.Item.PlantId == plant.Id && p.Item.DailyConsumptionRate > 0)
+                    .Select(p => p.Item).ToList();
+                var targetItem = own.FirstOrDefault(i => i.MaterialCode == material);
+                // A sea delay without a matching row hits the plant's first material, as in the engine.
+                if (sourceType != "AirCargo") targetItem ??= own.FirstOrDefault();
+                var target = stock.FirstOrDefault(p => p.Item.PlantId == plant.Id)?.Item.Plant;
+                if (target == null || (targetItem == null && sourceType != "AirCargo")) continue;
 
-                string effectiveMaterial = targetInv?.MaterialCode ?? material;
-                bool hasDonor = inventory.Any(
-                    i => i.MaterialCode == effectiveMaterial && i.PlantId != plant.Id && i.Quantity - i.SafetyStockThreshold >= 1);
-                if (!hasDonor) continue;
-
-                if (targetInv != null)
-                {
-                    double bufferHours = Math.Max(0,
-                        (targetInv.Quantity - targetInv.SafetyStockThreshold) / targetInv.DailyConsumptionRate * 24.0);
-                    minCrisisHours = (int)Math.Floor(bufferHours) + 6;
-                }
+                var rows = stock.Where(p => p.Item.MaterialCode == (targetItem?.MaterialCode ?? material)).ToList();
+                var shortest = StockSelection.ShortestProfitableDelay(rows, targetItem, target,
+                    sourceType == "AirCargo" ? "ExpressVan" : "ExpressTruck", TelemetryDto.MaxHoldHours);
+                if (shortest == null) continue;
+                minCrisisHours = Math.Min(shortest.Value + 6, TelemetryDto.MaxHoldHours);
             }
 
             // The trip as it is really sailed, with the waits earlier holds already cause.
@@ -180,7 +176,7 @@ public static class EventCatalog
         }
 
         // No unit has a place ahead within the longest hold; a plant event still exercises the flow.
-        return PlantEvent();
+        return PlantEvent(shortages);
     }
 
     private static readonly System.Globalization.CultureInfo Turkish = new("tr-TR");

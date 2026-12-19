@@ -26,6 +26,8 @@ public class WorkforceController : ControllerBase
     private readonly ILogger<WorkforceController> _logger;
     private readonly IngestionChannel _ingestionChannel;
     private readonly SimClock _clock;
+    private readonly SnapshotCache _snapshots;
+    private readonly IServiceScopeFactory _scopeFactory;
 
     public WorkforceController(
         ApplicationDbContext dbContext,
@@ -35,8 +37,12 @@ public class WorkforceController : ControllerBase
         IWebHostEnvironment env,
         ILogger<WorkforceController> logger,
         IngestionChannel ingestionChannel,
-        SimClock clock)
+        SimClock clock,
+        SnapshotCache snapshots,
+        IServiceScopeFactory scopeFactory)
     {
+        _snapshots = snapshots;
+        _scopeFactory = scopeFactory;
         _clock = clock;
         _ingestionChannel = ingestionChannel;
         _dbContext = dbContext;
@@ -79,49 +85,41 @@ public class WorkforceController : ControllerBase
     }
 
     /// <summary>
-    /// Who is where, by role. <c>baseline</c> is the home roster and <c>lendable</c> is what selection
-    /// would release now; travelling workers are present nowhere.
+    /// Who is where and what each plant still needs, by role, plus the moves that would close the gaps.
+    /// <c>lendable</c> is what selection would release now; travelling workers are present nowhere.
     /// </summary>
     [HttpGet("skill-matrix")]
-    public async Task<IActionResult> GetSkillMatrix()
-    {
-        var plants = await _dbContext.Plants.AsNoTracking().OrderBy(p => p.Id).ToListAsync();
-        var workers = await _dbContext.Workers.AsNoTracking().ToListAsync();
-        var history = await WorkforceSelection.LoadHistoryAsync(_dbContext);
-        // Link each worker to its plant (the lists are read untracked).
-        var plantsById = plants.ToDictionary(p => p.Id);
-        workers.ForEach(w => w.CurrentPlant = plantsById.GetValueOrDefault(w.CurrentPlantId));
-
-        var simNow = _clock.Now;
-        var roles = workers.Select(w => w.RoleOrSkill).Distinct().OrderBy(r => r).ToList();
-
-        return Ok(new
+    public async Task<IActionResult> GetSkillMatrix() =>
+        // Every open dashboard asks for this after a broadcast; the load outlives its first caller.
+        Ok(await _snapshots.GetAsync("staffing", _clock.Current, async () =>
         {
-            roles,
-            plants = plants.Select(p => new
+            using var scope = _scopeFactory.CreateScope();
+            var staffing = await Staffing.LoadAsync(scope.ServiceProvider.GetRequiredService<ApplicationDbContext>());
+            return SkillMatrix(staffing, _clock.Now);
+        }));
+
+    private static object SkillMatrix(Staffing staffing, DateTime simNow) => new
+    {
+        roles = RoleRequirements.Roles,
+        plants = staffing.Plants.Select(p => new
+        {
+            plantId = p.Id,
+            plantCode = p.Code,
+            city = p.City,
+            cells = RoleRequirements.Roles.Select(role => new
             {
-                plantId = p.Id,
-                plantCode = p.Code,
-                city = p.City,
-                // One cell per plant and role: present, baseline (home roster), gap and lendable.
-                cells = roles.Select(role =>
-                {
-                    var here = workers
-                        .Where(w => w.RoleOrSkill == role && w.CurrentPlantId == p.Id && w.Status != "InTransit")
-                        .ToList();
-                    int baseline = workers.Count(w => w.RoleOrSkill == role && w.HomePlantId == p.Id);
-                    return new
-                    {
-                        role,
-                        present = here.Count,
-                        baseline,
-                        gap = here.Count - baseline,
-                        lendable = WorkforceSelection.Pick(here, int.MaxValue, simNow, history).Count
-                    };
-                })
-            })
-        });
-    }
+                role,
+                present = staffing.Present(p, role),
+                required = staffing.Required(p, role),
+                incoming = staffing.Incoming(p, role),
+                need = staffing.Need(p, role),
+                lendable = WorkforceSelection.Pick(
+                    staffing.Workers.Where(w => w.RoleOrSkill == role && w.CurrentPlantId == p.Id),
+                    int.MaxValue, simNow, staffing).Count
+            }).ToList()
+        }).ToList(),
+        suggestions = WorkforceSelection.Suggest(staffing, simNow)
+    };
 
     // Finds a plant by id, or null.
     private async Task<Plant?> ResolvePlantAsync(int plantId) => await _dbContext.Plants.FindAsync(plantId);
@@ -138,8 +136,8 @@ public class WorkforceController : ControllerBase
     }
 
     /// <summary>
-    /// [Architect] LINQ Workforce Optimization Endpoint:
-    /// Ranks eligible mobile workers by minimal transfer cost & highest skill score without causing deficit at donor plant.
+    /// Ranks the workers who could close the target plant's gap in a role (or in every role),
+    /// without opening one at the donor plant.
     /// </summary>
     [HttpPost("optimize")]
     [Authorize(Policy = Policies.Operate)]
@@ -162,39 +160,49 @@ public class WorkforceController : ControllerBase
             .GroupBy(o => o.WorkerId)
             .ToDictionary(g => g.Key, g => g.First().PreventedPenaltyAmount);
 
-        // Candidate pool: mobile, active workers elsewhere, filtered by role.
-        int neededCount = request.DeficitCount;
-        var pool = await _dbContext.Workers
-            .Include(w => w.CurrentPlant)
-            .Include(w => w.HomePlant)
-            .Where(w => w.CurrentPlantId != targetPlant.Id)
-            .Where(w => w.IsMobilityAccepted == true && w.Status == "Active")
-            .Where(w => string.IsNullOrEmpty(request.RequiredRoleOrSkill) ||
-                        request.RequiredRoleOrSkill == "Tümü" ||
-                        w.RoleOrSkill.Contains(request.RequiredRoleOrSkill))
-            .ToListAsync();
+        // Only roles the target lacks, or the single one asked for.
+        var staffing = await Staffing.LoadAsync(_dbContext);
+        var everyRole = string.IsNullOrWhiteSpace(request.RequiredRoleOrSkill) || request.RequiredRoleOrSkill == "Tümü";
+        var role = RoleRequirements.Resolve(request.RequiredRoleOrSkill);
+        if (!everyRole && role == null)
+            return BadRequest(new { error = "Uzmanlık alanı bulunamadı." });
+        var target = staffing.Plants.First(p => p.Id == targetPlant.Id);
+        var needs = (everyRole ? RoleRequirements.Roles : [role!])
+            .Select(r => (Role: r, Need: staffing.Need(target, r)))
+            .Where(n => n.Need > 0)
+            .ToList();
 
-        // Shared selection rules (resting, donor surplus, ranking) pick the candidates.
-        var history = await WorkforceSelection.LoadHistoryAsync(_dbContext);
+        // Shared selection rules (resting, donor limits, ranking) pick the candidates.
         var simNow = _clock.Now;
-        var candidates = WorkforceSelection.Pick(pool, neededCount, simNow, history);
+        var pool = staffing.Workers
+            .Where(w => w.CurrentPlantId != target.Id && needs.Any(n => n.Role == w.RoleOrSkill))
+            .ToList();
+        var taken = new Dictionary<(int PlantId, string Role), int>();
+        var candidates = new List<Worker>();
+        foreach (var (neededRole, need) in needs)
+        {
+            candidates.AddRange(WorkforceSelection.Pick(
+                pool.Where(w => w.RoleOrSkill == neededRole && WorkforceSelection.IsProfitable(w, duration)),
+                Math.Min(need, request.DeficitCount - candidates.Count), simNow, staffing, taken));
+        }
         // Left out only because they are resting.
         int restingCount = pool.Count(w => WorkforceSelection.IsResting(w, simNow) &&
-            w.CurrentPlant != null && WorkforceSelection.Surplus(w.CurrentPlant, history) > 0);
+            staffing.PlantOf(w) is Plant donor && WorkforceSelection.CanSpare(staffing, donor, w.RoleOrSkill));
 
-        // Cost = daily allowance * days + fixed travel cost; ROI = prevented penalty - cost.
+        // Closing a gap prevents the shortage penalty, unless an open proposal already fixes the amount.
         var rankedResults = candidates.Select(w =>
         {
-            decimal travelCost = 200m;
-            decimal totalCost = (w.MobilityAllowanceRate * duration) + travelCost;
-            decimal preventedPenalty = proposedSavings.GetValueOrDefault(w.Id);
+            decimal totalCost = CostModel.StaffCost(w.MobilityAllowanceRate, duration);
+            decimal preventedPenalty = proposedSavings.TryGetValue(w.Id, out var proposed)
+                ? proposed
+                : CostModel.WorkerShortagePenalty(1, duration);
             return new
             {
                 worker = w,
-                assignmentCount = history.Assignments.GetValueOrDefault(w.Id),
+                assignmentCount = staffing.Assignments.GetValueOrDefault(w.Id),
                 durationDays = duration,
                 dailyAllowance = w.MobilityAllowanceRate,
-                travelCost,
+                travelCost = CostModel.StaffTravelCost,
                 totalEstimatedCost = totalCost,
                 preventedPenaltyAmount = preventedPenalty,
                 netRoi = preventedPenalty - totalCost
@@ -206,6 +214,7 @@ public class WorkforceController : ControllerBase
             targetPlant = targetPlant.Name,
             requiredRole = request.RequiredRoleOrSkill,
             requestedCount = request.DeficitCount,
+            openNeed = needs.Sum(n => n.Need),
             matchedCount = rankedResults.Count,
             restingCount,
             totalCost = rankedResults.Sum(r => r.totalEstimatedCost),
@@ -271,10 +280,10 @@ public class WorkforceController : ControllerBase
             return BadRequest(new { error = "Personel zaten seçilen hedef tesiste görev yapmaktadır." });
         }
 
-        var history = await WorkforceSelection.LoadHistoryAsync(_dbContext);
-        if (WorkforceSelection.Surplus(fromPlant, history) <= 0)
+        var staffing = await Staffing.LoadAsync(_dbContext);
+        if (staffing.Surplus(fromPlant) <= 0)
         {
-            int visitors = history.Visitors.GetValueOrDefault(fromPlant.Id);
+            int visitors = staffing.Visitors(fromPlant);
             var visitorNote = visitors > 0 ? $", {visitors} geçici görevli hariç tutulur" : string.Empty;
             return BadRequest(new
             {
@@ -282,9 +291,25 @@ public class WorkforceController : ControllerBase
             });
         }
 
+        // The role must be spare at the donor and missing at the target.
+        if (staffing.RoleSurplus(fromPlant, worker.RoleOrSkill) <= 0)
+        {
+            return BadRequest(new
+            {
+                error = $"Pozisyon Kısıtı: {fromPlant.City} tesisinde {worker.RoleOrSkill} fazlası yok; gönderim bu pozisyonda açık oluşturur."
+            });
+        }
+        if (staffing.Need(toPlant, worker.RoleOrSkill) <= 0)
+        {
+            return BadRequest(new
+            {
+                error = $"Pozisyon Kısıtı: {toPlant.City} tesisinde {worker.RoleOrSkill} açığı yok, görevlendirme yapılamaz."
+            });
+        }
+
         // Cost and sanitized reason for the order.
         int days = dto.DurationDays;
-        decimal cost = (worker.MobilityAllowanceRate * days) + 200m;
+        decimal cost = CostModel.StaffCost(worker.MobilityAllowanceRate, days);
         // Control characters are dropped: PostgreSQL rejects some of them.
         var reason = new string((dto.Reason ?? string.Empty).Where(c => !char.IsControl(c)).ToArray()).Trim();
 
@@ -307,7 +332,9 @@ public class WorkforceController : ControllerBase
         {
             WorkerId = worker.Id,
             ToPlantId = toPlant.Id,
-            CreatedAt = DateTime.UtcNow
+            CreatedAt = DateTime.UtcNow,
+            // It closes a real gap, so it prevents the shortage penalty.
+            PreventedPenaltyAmount = CostModel.WorkerShortagePenalty(1, days)
         };
         // A shorter assignment than proposed saves proportionally less.
         if (proposal != null)

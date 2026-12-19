@@ -1,4 +1,4 @@
-// Reports page: filtered tables, CSV export, print view and two charts.
+// Reports page: totals, five filtered and sortable tables, CSV export, print view and charts.
 // Uses apiFetch/readApiError (session.js), escapeHtml/formatEur/cleanTitle/stateBlock (core.js),
 // currentState (app.js) and currentPage (router.js).
 
@@ -34,7 +34,13 @@ const reportDateTime = (value) => (value
     ? new Date(value).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short', timeZone: REPORT_TIME_ZONE })
     : '—');
 
-// Column: [heading, value, type]. The type decides how the table and the CSV format the value.
+// Net gain of an order; nothing for one that was not carried out.
+const reportNet = (r) => (REPORT_EXECUTED_STATUSES.includes(r.status) ? r.savedEur - r.costEur : null);
+const orderStatus = (r) => reportLabel(REPORT_STATUS_LABELS, r.status);
+const isLowReportStock = (r) => r.dailyConsumption > 0 && (r.daysLeft < CRITICAL_STOCK_DAYS || r.quantity < r.safetyStock);
+
+// Column: [heading, value, type, totalled]. The type decides how the table and the CSV format the value.
+// `status` gives the text the status filter works on; `counts` says which rows the totals cover.
 const REPORTS = {
     disruptions: {
         title: 'Aksama raporu',
@@ -46,58 +52,101 @@ const REPORTS = {
             ['Önem', r => reportLabel(REPORT_SEVERITY_LABELS, r.severity)],
             ['Tesis', r => r.plantName || r.plantCode || '—'],
             ['Gecikme (saat)', r => r.delayHours, 'number'],
-            ['Risk', r => r.riskEur, 'eur'],
-            ['Önlenen', r => r.savedEur, 'eur'],
+            ['Risk', r => r.riskEur, 'eur', true],
+            ['Önlenen', r => r.savedEur, 'eur', true],
             ['Durum', r => (r.isResolved ? 'Kapatıldı' : 'Aktif')]
         ],
         totalLabel: 'Toplam',
-        totals: ['riskEur', 'savedEur'],
-        totalColumns: { riskEur: 7, savedEur: 8 },
+        status: r => (r.isResolved ? 'Kapatıldı' : 'Aktif'),
         counts: () => true
     },
     transfers: {
         title: 'Malzeme sevkiyatı raporu',
         columns: [
             ['Kayıt zamanı', r => r.createdAt, 'datetime'],
-            ['Durum', r => reportLabel(REPORT_STATUS_LABELS, r.status)],
+            ['Durum', orderStatus],
             ['Malzeme', r => [r.materialCode, r.materialName].filter(Boolean).join(' · ')],
             ['Miktar', r => r.quantity, 'number'],
             ['Birim', r => r.unit || ''],
             ['Çıkış', r => r.fromPlantCode || '—'],
             ['Varış', r => r.toPlantCode || '—'],
             ['Taşıma', r => reportLabel(TRANSPORT_LABELS, r.transportMode)],
-            ['Maliyet', r => r.costEur, 'eur'],
-            ['Önlenen', r => r.savedEur, 'eur'],
+            ['Maliyet', r => r.costEur, 'eur', true],
+            ['Önlenen', r => r.savedEur, 'eur', true],
+            ['Net kazanç', reportNet, 'eur', true],
             ['Yola çıkış (demo saati)', r => r.departedAt, 'datetime'],
             ['Varış zamanı (demo saati)', r => r.arrivesAt, 'datetime']
         ],
         totalLabel: 'Toplam (onaylananlar)',
-        totals: ['costEur', 'savedEur'],
-        totalColumns: { costEur: 8, savedEur: 9 },
+        status: orderStatus,
         counts: r => REPORT_EXECUTED_STATUSES.includes(r.status)
     },
     mobility: {
         title: 'Personel görevlendirme raporu',
         columns: [
             ['Kayıt zamanı', r => r.createdAt, 'datetime'],
-            ['Durum', r => reportLabel(REPORT_STATUS_LABELS, r.status)],
+            ['Durum', orderStatus],
             ['Personel', r => r.workerName || '—'],
             ['Uzmanlık', r => r.role || ''],
             ['Çıkış', r => r.fromPlantCode || '—'],
             ['Varış', r => r.toPlantCode || '—'],
             ['Başlangıç (demo saati)', r => r.startDate, 'date'],
             ['Bitiş (demo saati)', r => r.endDate, 'date'],
-            ['Maliyet', r => r.costEur, 'eur'],
-            ['Önlenen', r => r.savedEur, 'eur']
+            ['Maliyet', r => r.costEur, 'eur', true],
+            ['Önlenen', r => r.savedEur, 'eur', true],
+            ['Net kazanç', reportNet, 'eur', true]
         ],
         totalLabel: 'Toplam (onaylananlar)',
-        totals: ['costEur', 'savedEur'],
-        totalColumns: { costEur: 8, savedEur: 9 },
+        status: orderStatus,
         counts: r => REPORT_EXECUTED_STATUSES.includes(r.status)
+    },
+    stock: {
+        title: 'Stok raporu',
+        note: 'Gelen ve giden miktar seçili tarihlere, diğerleri şu ana aittir',
+        columns: [
+            ['Tesis', r => r.plantName],
+            ['Malzeme', r => `${r.materialCode} · ${r.materialName}`],
+            ['Durum', r => (isLowReportStock(r) ? 'Azalıyor' : 'Yeterli')],
+            ['Miktar', r => r.quantity, 'number'],
+            ['Birim', r => r.unit],
+            ['Emniyet stoğu', r => r.safetyStock, 'number'],
+            ['Günlük tüketim', r => r.dailyConsumption, 'number'],
+            ['Kalan gün', r => (r.dailyConsumption > 0 ? r.daysLeft : null), 'number'],
+            ['Gelen', r => r.received, 'number'],
+            ['Giden', r => r.sent, 'number']
+        ],
+        totalLabel: 'Toplam',
+        status: r => (isLowReportStock(r) ? 'Azalıyor' : 'Yeterli'),
+        counts: () => true
+    },
+    plants: {
+        title: 'Tesis karnesi',
+        note: 'Hat yükü, kadro, açık ve azalan stok şu ana; diğerleri seçili tarihlere aittir. Maliyet ve kazanç destek alan tesise yazılır',
+        columns: [
+            ['Tesis', r => r.plantName],
+            ['Hat yükü (%)', r => r.loadPercent, 'number'],
+            ['Kadro', r => r.workers, 'number', true],
+            ['Gereken', r => r.requiredWorkers, 'number', true],
+            ['Pozisyon açığı', r => r.openPosts, 'number', true],
+            ['Azalan stok', r => r.lowStockItems, 'number', true],
+            ['Aksama', r => r.disruptions, 'number', true],
+            ['Risk', r => r.riskEur, 'eur', true],
+            ['Gelen sevkiyat', r => r.shipmentsIn, 'number', true],
+            ['Giden sevkiyat', r => r.shipmentsOut, 'number', true],
+            ['Gelen personel', r => r.staffIn, 'number', true],
+            ['Giden personel', r => r.staffOut, 'number', true],
+            ['Maliyet', r => r.costEur, 'eur', true],
+            ['Önlenen', r => r.savedEur, 'eur', true],
+            ['Net kazanç', r => r.savedEur - r.costEur, 'eur', true]
+        ],
+        totalLabel: 'Toplam',
+        counts: () => true
     }
 };
 
 let reportTab = 'disruptions';
+const reportSort = {};      // tab -> { column, down }
+let reportOverview = null;  // { summary, plants } of the current filter
 const reportData = {};      // tab -> { rows, stale? } or { error }; stale: the last refresh failed
 let reportRequest = 0;
 let reportRefreshTimer = null;
@@ -131,14 +180,15 @@ async function fetchReport(tab, filters) {
     }
 }
 
-// The disruption rows are always loaded: the daily charts are drawn from them.
+// The disruption rows and the overview are always loaded: the charts and the totals are drawn from them.
 async function loadReports({ quiet = false } = {}) {
     const request = ++reportRequest;
     const filters = reportFilters();
+    markReportRange();
     if (!quiet) {
         Object.keys(reportData).forEach(key => delete reportData[key]);
-        renderReportTable();
-        renderDailyCharts();
+        reportOverview = null;
+        renderReports();
     }
 
     if (filters.from && filters.to && filters.from > filters.to) {
@@ -146,20 +196,76 @@ async function loadReports({ quiet = false } = {}) {
         reportData.disruptions = { error };
         reportData[reportTab] = { error };
     } else {
-        const tabs = [...new Set(['disruptions', reportTab])];
-        const results = await Promise.all(tabs.map(tab => fetchReport(tab, filters)));
+        const tabs = [...new Set(['disruptions', 'overview', reportTab])].filter(tab => tab !== 'plants');
+        const results = Object.fromEntries(await Promise.all(tabs.map(async tab => [tab, await fetchReport(tab, filters)])));
         if (request !== reportRequest) return; // a newer filter or tab won
+        // The scorecard comes with the totals.
+        const overview = results.overview;
+        delete results.overview;
+        if (reportTab === 'plants') results.plants = overview.error ? overview : { rows: overview.rows.plants };
+        if (!overview.error) reportOverview = overview.rows;
         const previous = { ...reportData };
         Object.keys(reportData).forEach(key => delete reportData[key]);
-        tabs.forEach((tab, i) => {
+        Object.entries(results).forEach(([tab, result]) => {
             // A failed background refresh keeps the rows that are already on screen.
-            const keep = quiet && results[i].error && previous[tab]?.rows;
-            reportData[tab] = keep ? { rows: keep, stale: true } : results[i];
+            const keep = quiet && result.error && previous[tab]?.rows;
+            reportData[tab] = keep ? { rows: keep, stale: true } : result;
         });
     }
 
+    renderReports();
+}
+
+function renderReports() {
+    renderReportSummary();
     renderReportTable();
     renderDailyCharts();
+}
+
+// Totals of the selected dates and plant.
+function renderReportSummary() {
+    const s = reportOverview?.summary;
+    const decided = s ? s.approved + s.rejected : 0;
+    const net = s ? s.savedEur - s.costEur : 0;
+    const eur = (n) => (s ? formatEur(n) : '—');
+    const rate = decided > 0 ? s.approved / decided * 100 : 0;
+    renderKpis('report-summary', [
+        { label: 'Toplam risk', value: eur(s?.riskEur), meter: s?.riskEur > 0 ? 100 : 0, meterColour: 'var(--warn)',
+            left: 'Aksamaların ceza riski', right: s ? `${s.disruptions} aksama` : '' },
+        { label: 'Önlenen ceza', value: eur(s?.savedEur), meter: s?.riskEur > 0 ? s.savedEur / s.riskEur * 100 : 0, meterColour: 'var(--ok)',
+            left: 'Uygulanan kararlar' },
+        { label: 'Net kazanç', value: eur(net), colour: net < 0 ? 'var(--bad)' : '', meter: s?.savedEur > 0 ? net / s.savedEur * 100 : 0,
+            meterColour: 'var(--ok)', left: 'Nakliye ve personel düşüldü', right: s ? `Maliyet ${formatEur(s.costEur)}` : '' },
+        { label: 'Öneri onay oranı', value: decided > 0 ? `%${formatNumber(Math.round(rate))}` : '—', meter: rate,
+            left: s ? `${s.approved} onay · ${s.rejected} ret` : '', right: s ? `${s.pending} bekliyor` : '' }
+    ]);
+}
+
+// ---------- Preset dates ----------
+
+// First and last day of a preset, as Türkiye days.
+function reportRange(range) {
+    if (range === 'all') return ['', ''];
+    const day = (date) => date.toLocaleDateString('sv-SE', { timeZone: REPORT_TIME_ZONE });
+    const today = day(new Date());
+    const back = { today: 0, week: 6, days30: 29 }[range];
+    return range === 'month' ? [`${today.slice(0, 8)}01`, today] : [day(new Date(Date.now() - back * 86400000)), today];
+}
+
+function setReportRange(range) {
+    const [from, to] = reportRange(range);
+    document.getElementById('report-from').value = from;
+    document.getElementById('report-to').value = to;
+    loadReports();
+}
+
+// Marks the preset that equals the chosen dates, if any.
+function markReportRange() {
+    const { from, to } = reportFilters();
+    document.querySelectorAll('[data-range]').forEach(button => {
+        const [first, last] = reportRange(button.dataset.range);
+        button.setAttribute('aria-pressed', String(first === from && last === to));
+    });
 }
 
 // ---------- Table ----------
@@ -173,7 +279,7 @@ function reportCell(value, type) {
     return value;
 }
 
-// Filter summary line: date range and plant.
+// Filter summary line: dates, plant, status and search text.
 function reportDescription() {
     const filters = reportFilters();
     const select = document.getElementById('report-plant');
@@ -181,7 +287,10 @@ function reportDescription() {
     const range = filters.from || filters.to
         ? `${filters.from ? day(filters.from) : '…'} – ${filters.to ? day(filters.to) : '…'}`
         : 'Tüm tarihler';
-    return `${range} · ${filters.plantId ? select.selectedOptions[0].textContent : 'Tüm tesisler'}`;
+    const search = document.getElementById('report-search').value.trim();
+    const status = document.getElementById('report-status').value;
+    return [range, filters.plantId ? select.selectedOptions[0].textContent : 'Tüm tesisler', status,
+        search && `“${search}”`].filter(Boolean).join(' · ');
 }
 
 // Label of the totals row; when not every row counts, it says how many do.
@@ -190,28 +299,82 @@ function reportTotalLabel(report, rows) {
     return `${report.totalLabel} · ${counted === rows.length ? counted : `${counted} / ${rows.length}`} kayıt`;
 }
 
-// Table with a totals row that sums only the counted (approved) rows.
+// Rows of a tab after the status filter, the search and the chosen order; the CSV uses the same rows.
+function visibleReportRows(report, rows) {
+    const status = document.getElementById('report-status').value;
+    const words = foldText(document.getElementById('report-search').value).split(/\s+/).filter(Boolean);
+    const shown = rows.filter(row => {
+        if (status && report.status?.(row) !== status) return false;
+        if (words.length === 0) return true;
+        const text = foldText(report.columns.map(([, value, type]) => reportCell(value(row), type)).join(' '));
+        return words.every(word => text.includes(word));
+    });
+
+    const sort = reportSort[reportTab];
+    if (!sort) return shown;
+    const value = report.columns[sort.column][1];
+    // Empty cells stay last in both directions.
+    const missing = (v) => v === null || v === undefined || v === '' || v === '—';
+    return [...shown].sort((a, b) => {
+        const [x, y] = [value(a), value(b)];
+        if (missing(x) || missing(y)) return missing(x) - missing(y);
+        const order = typeof x === 'number' ? x - y : String(x).localeCompare(String(y), 'tr');
+        return sort.down ? -order : order;
+    });
+}
+
+// First press sorts numbers and dates from the highest, text from A; the next one turns it round.
+function sortReport(column) {
+    const sort = reportSort[reportTab];
+    reportSort[reportTab] = {
+        column,
+        down: sort?.column === column ? !sort.down : Boolean(REPORTS[reportTab].columns[column][2])
+    };
+    renderReportTable();
+}
+
+// Offers the status texts found in the rows; hidden for a report without one.
+function renderReportStatusFilter(report, rows) {
+    const select = document.getElementById('report-status');
+    select.classList.toggle('hidden', !report.status);
+    // Rows still loading keep the choice as it is.
+    if (!rows) return;
+    const texts = report.status ? [...new Set(rows.map(report.status))].sort((a, b) => a.localeCompare(b, 'tr')) : [];
+    // A choice without rows left stays listed, so a live update never drops the filter.
+    if (report.status && select.value && !texts.includes(select.value)) texts.push(select.value);
+    setSelectOptions(select, [['', 'Tüm durumlar'], ...texts.map(text => [text, text])]);
+}
+
+// Totals per column (null where none), over the rows that count.
+function reportTotals(report, rows) {
+    const counted = rows.filter(report.counts);
+    return report.columns.map(([, value, , totalled]) =>
+        (totalled ? counted.reduce((sum, row) => sum + Number(value(row) || 0), 0) : null));
+}
+
+// Sortable table with a totals row that sums only the counted (approved) rows.
 function reportTableMarkup(report, rows) {
     const numeric = (type) => (type === 'eur' || type === 'number' ? ' class="num"' : '');
-    const head = report.columns.map(([label, , type]) => `<th scope="col"${numeric(type)}>${escapeHtml(label)}</th>`).join('');
+    const sort = reportSort[reportTab];
+    const head = report.columns.map(([label, , type], i) => {
+        const active = sort?.column === i;
+        return `<th scope="col"${numeric(type)} aria-sort="${active ? (sort.down ? 'descending' : 'ascending') : 'none'}"><button type="button" onclick="sortReport(${i})">${escapeHtml(label)}${active ? (sort.down ? ' ↓' : ' ↑') : ''}</button></th>`;
+    }).join('');
     const body = rows.map(row => `<tr>${report.columns.map(([, value, type]) =>
         `<td${numeric(type)}>${escapeHtml(reportCell(value(row), type))}</td>`).join('')}</tr>`).join('');
 
-    const counted = rows.filter(report.counts);
-    const first = Math.min(...Object.values(report.totalColumns));
-    const foot = report.columns.slice(first).map((_, offset) => {
-        const key = report.totals.find(name => report.totalColumns[name] === first + offset);
-        if (!key) return '<td></td>';
-        const sum = counted.reduce((total, row) => total + Number(row[key] || 0), 0);
-        return `<td class="num">${escapeHtml(formatEur(sum))}</td>`;
-    }).join('');
+    const totals = reportTotals(report, rows);
+    const first = totals.findIndex(total => total !== null);
+    const foot = first < 0 ? '' : `<tr class="total"><th scope="row" colspan="${first}">${escapeHtml(reportTotalLabel(report, rows))}</th>${
+        totals.slice(first).map((total, i) => (total === null ? '<td></td>'
+            : `<td class="num">${escapeHtml(reportCell(total, report.columns[first + i][2]))}</td>`)).join('')}</tr>`;
 
     return `
         <div class="table-scroll" role="region" tabindex="0" aria-label="${escapeHtml(report.title)} tablosu">
             <table class="report-table">
                 <caption class="sr-only">${escapeHtml(report.title)}</caption>
                 <thead><tr>${head}</tr></thead>
-                <tbody>${body}<tr class="total"><th scope="row" colspan="${first}">${escapeHtml(reportTotalLabel(report, rows))}</th>${foot}</tr></tbody>
+                <tbody>${body}${foot}</tbody>
             </table>
         </div>`;
 }
@@ -220,9 +383,12 @@ function reportTableMarkup(report, rows) {
 function renderReportTable() {
     const report = REPORTS[reportTab];
     const data = reportData[reportTab];
+    renderReportStatusFilter(report, data?.rows);
+    const rows = data?.rows ? visibleReportRows(report, data.rows) : [];
     document.getElementById('report-title').textContent = report.title;
     // The server returns at most 1000 rows, newest first; say so, because totals cover only those.
     document.getElementById('report-description').textContent = reportDescription()
+        + (report.note ? ` · ${report.note}` : '')
         + (data?.rows?.length >= REPORT_ROW_LIMIT ? ` · Yalnızca en yeni ${REPORT_ROW_LIMIT} kayıt gösterilir` : '')
         + (data?.stale ? ' · Son yenileme başarısız, önceki veriler gösteriliyor' : '');
 
@@ -232,23 +398,24 @@ function renderReportTable() {
         html = stateBlock('fa-triangle-exclamation', 'Rapor gösterilemiyor',
             `${escapeHtml(data.error)} <button type="button" onclick="loadReports()" class="btn btn-secondary mt-2">Tekrar dene</button>`,
             'text-rose-400');
-    } else if (data.rows.length === 0) {
+    } else if (rows.length === 0) {
         html = stateBlock('fa-inbox', 'Kayıt bulunamadı', 'Bu filtreye uyan kayıt yok.');
-    } else html = reportTableMarkup(report, data.rows);
+    } else html = reportTableMarkup(report, rows);
 
-    const empty = !data?.rows?.length;
+    const empty = rows.length === 0;
     document.getElementById('report-csv').disabled = empty;
     document.getElementById('report-print').disabled = empty;
 
     // A background refresh must not move the reader's scroll position.
     if (html === reportTableHtml) return;
     reportTableHtml = html;
-    document.getElementById('report-table').innerHTML = html;
+    replaceKeepingPlace(document.getElementById('report-table'), html);
 }
 
 // Switches the tab, updates the segmented control and reloads.
 function setReportTab(tab) {
     reportTab = tab;
+    document.getElementById('report-status').value = '';
     document.querySelectorAll('[data-report-tab]').forEach((button, i) => {
         const active = button.dataset.reportTab === tab;
         button.setAttribute('aria-pressed', String(active));
@@ -276,18 +443,17 @@ function csvField(value, type) {
 // Downloads the current tab as a semicolon-separated CSV with a UTF-8 BOM.
 function exportReportCsv() {
     const report = REPORTS[reportTab];
-    const rows = reportData[reportTab]?.rows;
-    if (!rows?.length) return;
+    const rows = visibleReportRows(report, reportData[reportTab]?.rows || []);
+    if (rows.length === 0) return;
 
     const lines = [report.columns.map(([label, , type]) => csvField(type === 'eur' ? `${label} (EUR)` : label)).join(';')];
     rows.forEach(row => lines.push(report.columns.map(([, value, type]) => csvField(value(row), type)).join(';')));
     // Closing totals row, the same figures as on screen.
-    const counted = rows.filter(report.counts);
-    lines.push(report.columns.map((_, i) => {
-        if (i === 0) return csvField(reportTotalLabel(report, rows));
-        const key = report.totals.find(name => report.totalColumns[name] === i);
-        return key ? csvField(counted.reduce((sum, row) => sum + Number(row[key] || 0), 0), 'eur') : csvField('');
-    }).join(';'));
+    const totals = reportTotals(report, rows);
+    if (totals.some(total => total !== null)) {
+        lines.push(totals.map((total, i) => (i === 0 ? csvField(reportTotalLabel(report, rows))
+            : total === null ? csvField('') : csvField(total, 'eur'))).join(';'));
+    }
 
     const url = URL.createObjectURL(new Blob([`﻿${lines.join('\r\n')}\r\n`], { type: 'text/csv;charset=utf-8' }));
     const link = document.createElement('a');
@@ -506,5 +672,7 @@ window.addEventListener('themechange', () => {
 document.addEventListener('DOMContentLoaded', () => {
     // Reload reports whenever a filter changes.
     document.getElementById('report-filters').addEventListener('change', () => loadReports());
+    ['report-search', 'report-status'].forEach(id =>
+        document.getElementById(id).addEventListener('input', renderReportTable));
     document.getElementById('report-filters').addEventListener('submit', event => event.preventDefault());
 });

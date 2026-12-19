@@ -124,33 +124,27 @@ setInterval(() => {
 // ---------- Skill gap matrix ----------
 
 let skillMatrixHtml = '';
-let skillMatrixLoading = false;
-let skillMatrixStale = false;
 
-// Swaps the matrix markup only when it changed, keeping the horizontal scroll.
+// Swaps the matrix markup only when it changed.
 function setSkillMatrix(html) {
     if (html === skillMatrixHtml) return;
-    const box = document.getElementById('skill-matrix');
-    const scrolled = box.querySelector('.table-scroll')?.scrollLeft || 0;
     skillMatrixHtml = html;
-    box.innerHTML = html;
-    const scroller = box.querySelector('.table-scroll');
-    if (scroller) scroller.scrollLeft = scrolled;
+    replaceKeepingPlace(document.getElementById('skill-matrix'), html);
 }
 
-// One matrix cell: shortage or surplus against the baseline, plus lendable staff.
+// One matrix cell: present against required, with the difference and arrivals on the same line.
 function skillCell(cell) {
     const present = Number(cell?.present ?? 0);
-    const baseline = Number(cell?.baseline ?? 0);
-    if (present === 0 && baseline === 0) return '<td class="muted">—</td>';
-    const difference = present - baseline;
+    const required = Number(cell?.required ?? 0);
+    if (present === 0 && required === 0) return '<td class="muted">—</td>';
+    const need = Number(cell.need ?? 0);
+    const extra = present - required;
+    const incoming = Number(cell.incoming ?? 0);
     // Only a difference gets a badge, so shortages and surpluses stand out from complete crews.
-    const label = difference < 0 ? `<span class="badge badge-critical mb-1">${-difference} eksik</span>`
-        : difference > 0 ? `<span class="badge badge-success mb-1">${difference} fazla</span>`
+    const badge = need > 0 ? `<span class="badge badge-critical" aria-label="${need} eksik">−${need}</span>`
+        : extra > 0 ? `<span class="badge badge-success" aria-label="${extra} fazla">+${extra}</span>`
         : '';
-    const lendable = Number(cell.lendable ?? 0);
-    return `<td class="whitespace-nowrap">${label}
-        <span class="block muted tabular-nums">${present} / ${baseline}${lendable > 0 ? ` · ${lendable} verilebilir` : ''}</span></td>`;
+    return `<td><span class="skill-cell">${present} / ${required} ${badge}${incoming > 0 ? `<span class="muted">${incoming} yolda</span>` : ''}</span></td>`;
 }
 
 // Plants-by-roles table of the skill gap.
@@ -160,7 +154,7 @@ function skillMatrixTable({ roles, plants }) {
     }
     return `
         <div class="table-scroll" tabindex="0" role="region" aria-label="Yetkinlik açığı tablosu">
-            <table class="report-table">
+            <table class="report-table matrix">
                 <thead><tr><th scope="col">Tesis</th>${roles.map(r => `<th scope="col">${escapeHtml(r)}</th>`).join('')}</tr></thead>
                 <tbody>${plants.map(p => `
                     <tr>
@@ -172,28 +166,91 @@ function skillMatrixTable({ roles, plants }) {
         </div>`;
 }
 
-// Loaded only while the page is visible; updates arriving during a request trigger one more.
-async function refreshSkillMatrix() {
-    if (currentPage !== 'personel') return;
-    if (skillMatrixLoading) {
-        skillMatrixStale = true;
+// ---------- Staffing: required posts, gaps and rotation suggestions ----------
+
+let staffing = null;        // last skill-matrix answer
+let staffingLoading = false;
+let staffingStale = false;
+const STAFFING_PAGES = ['genel', 'kriz', 'tesisler', 'personel'];
+
+// Open posts of a plant per role, or null while unknown.
+function plantGaps(plantId) {
+    const plant = staffing?.plants.find(p => p.plantId === plantId);
+    return plant ? plant.cells.filter(c => c.need > 0) : null;
+}
+
+// Loaded only while a page that shows it is open; updates arriving during a request trigger one more.
+async function refreshStaffing() {
+    if (!STAFFING_PAGES.includes(currentPage)) return;
+    if (staffingLoading) {
+        staffingStale = true;
         return;
     }
-    skillMatrixLoading = true;
-    const failed = stateBlock('fa-triangle-exclamation', 'Yetkinlik tablosu alınamadı', '', 'text-rose-400');
+    staffingLoading = true;
     try {
         const res = await apiFetch('/api/v1/workforce/skill-matrix');
-        setSkillMatrix(res.ok ? skillMatrixTable(await res.json()) : failed);
+        if (res.ok) staffing = await res.json();
+        renderStaffing(!res.ok);
     } catch (e) {
         console.error(e);
-        setSkillMatrix(failed);
+        renderStaffing(true);
     } finally {
-        skillMatrixLoading = false;
-        if (skillMatrixStale) {
-            skillMatrixStale = false;
-            refreshSkillMatrix();
+        staffingLoading = false;
+        if (staffingStale) {
+            staffingStale = false;
+            refreshStaffing();
         }
     }
+}
+
+// Redraws everything that depends on the staffing.
+function renderStaffing(failed) {
+    if (failed) {
+        const block = stateBlock('fa-triangle-exclamation', 'Kadro bilgisi alınamadı', '', 'text-rose-400');
+        setSkillMatrix(block);
+        document.querySelectorAll('[data-rotation]').forEach(box => syncList(box, [block]));
+        return;
+    }
+    setSkillMatrix(skillMatrixTable(staffing));
+    renderRotationSuggestions();
+    if (!currentState) return;
+    renderOverviewPlants();
+    renderPlantCards(currentState.plants || []);
+}
+
+// Moves the server suggests for open posts, on the crisis and staff pages.
+function renderRotationSuggestions() {
+    const moves = staffing?.suggestions || [];
+    const cards = moves.map(m => `
+        <article class="item-card" data-tone="info">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+                <div class="min-w-0 flex-1 basis-64">
+                    <div class="text-[13px] font-medium">${escapeHtml(m.workerName)} · ${escapeHtml(m.role)}</div>
+                    <div class="text-xs muted mt-0.5">${escapeHtml(m.fromCity)} ➔ ${escapeHtml(m.toCity)} · ${Number(m.durationDays)} gün · Yetkinlik ${Number(m.skillScore)}</div>
+                    <div class="text-xs muted mt-0.5">Maliyet ${formatEur(m.costEur)} · Önlenen ceza ${formatEur(m.savedEur)} · <span class="text-emerald-400">Net ${formatEur(m.netEur)}</span></div>
+                </div>
+                <button type="button" data-needs="operator" onclick="quickDispatchWorker(${Number(m.workerId)}, ${Number(m.toPlantId)}, ${Number(m.durationDays)}, 'Pozisyon açığı için rotasyon önerisi')" class="btn btn-primary shrink-0">Görevlendir</button>
+            </div>
+        </article>`);
+    // Posts nobody can fill are named too, so an empty list is not read as "no gap".
+    const open = (staffing?.plants || []).flatMap(p => p.cells
+        .map(c => ({ ...c, left: c.need - moves.filter(m => m.toPlantId === p.plantId && m.role === c.role).length }))
+        .filter(c => c.left > 0).map(c => `${p.city}: ${c.left} ${c.role}`));
+    if (open.length > 0) {
+        cards.push(`<p class="text-xs muted">Uygun personel bulunmayan veya önerisi onay bekleyen açıklar: ${escapeHtml(open.join(' · '))}</p>`);
+    }
+    document.querySelectorAll('[data-rotation]').forEach(box =>
+        syncList(box, cards.length ? cards : [stateBlock('fa-people-arrows', 'Rotasyon gerekmiyor', 'Hiçbir tesiste pozisyon açığı yok.', 'text-emerald-400')]));
+}
+
+// Opens the planner for an open post of a plant.
+function planStaffFor(plantId, role) {
+    navigateTo('personel');
+    applyRoute();
+    document.getElementById('wf-opt-plant').value = String(plantId);
+    document.getElementById('wf-opt-role').value = role;
+    document.getElementById('matcher-form').requestSubmit();
+    document.getElementById('matcher-form').scrollIntoView({ block: 'center', behavior: 'instant' });
 }
 
 // Asks the server for the best transfer candidates for the form criteria and lists them.
@@ -227,7 +284,9 @@ async function runWorkforceOptimizer() {
 
             if (!data.candidates || data.candidates.length === 0) {
                 box.innerHTML = `<div class="p-3 rounded-xl bg-rose-950/60 border border-rose-500/50 text-[13px] text-rose-200">
-                    Seçilen kriterlerde diğer tesislerde kadro fazlası ve rotasyon onayı bulunan personel bulunamadı.
+                    ${Number(data.openNeed) === 0
+                        ? 'Hedef tesiste bu pozisyonda açık yok; görevlendirme gerekmiyor.'
+                        : 'Bu pozisyonda fazlası olan tesislerde rotasyona uygun personel bulunamadı.'}
                 </div>${resting}`;
                 return;
             }
@@ -269,7 +328,7 @@ function attemptLockedWorkerDispatch(fullName) {
     showToast('Sözleşme kısıtı', `${fullName} isimli personelin sözleşmesi sabit kadro statüsünde olduğu için başka bir tesise görevlendirilemez.`, 'critical');
 }
 
-// Fills and opens the dispatch dialog for one worker; targets exclude the current plant.
+// Fills and opens the dispatch dialog for one worker.
 function openDispatchModal(workerId) {
     const pool = currentState?.mobileWorkers || workforceData?.workers || [];
     const worker = pool.find(w => w.id === workerId);
@@ -284,11 +343,16 @@ function openDispatchModal(workerId) {
     const reasonEl = document.getElementById('dispatch-reason');
     if (reasonEl) reasonEl.value = 'Üretim hattı kapasite dengeleme ve uzman personel takviyesi';
 
-    const targetSelect = document.getElementById('dispatch-target-plant');
-    if (targetSelect && currentState && currentState.plants) {
-        const otherPlants = currentState.plants.filter(p => p.id !== worker.currentPlantId);
-        targetSelect.innerHTML = otherPlants.map(p => `<option value="${Number(p.id)}">${escapeHtml(p.name)}</option>`).join('');
-    }
+    // Only plants that lack this worker's role can be chosen.
+    const targets = (staffing?.plants || [])
+        .map(p => ({ ...p, need: p.cells.find(c => c.role === worker.roleOrSkill)?.need || 0 }))
+        .filter(p => p.need > 0 && p.plantId !== worker.currentPlantId);
+    document.getElementById('dispatch-target-plant').innerHTML = targets
+        .map(p => `<option value="${Number(p.plantId)}">${escapeHtml(p.city)} (${Number(p.need)} açık)</option>`).join('');
+    document.getElementById('dispatch-target-hint').textContent = !staffing ? 'Pozisyon bilgisi alınamadı, sayfayı yenileyin.'
+        : targets.length === 0 ? `Şu an hiçbir tesiste ${worker.roleOrSkill} açığı yok.`
+        : `Yalnızca ${worker.roleOrSkill} açığı olan tesisler listelenir.`;
+    document.getElementById('dispatch-submit').disabled = targets.length === 0;
 
     setModalOpen('worker-dispatch-modal', true);
 }
@@ -342,6 +406,7 @@ async function quickDispatchWorker(workerId, toPlantId, durationDays = 7, reason
             const targetPlantObj = (currentState?.plants || []).find(p => p.id === toPlantId);
             if (targetPlantObj && targetPlantObj.code) {
                 plantSubTabs[targetPlantObj.code] = 'workers';
+                openPlants.add(targetPlantObj.code);
             }
             const workerName = data.order?.worker?.fullName || 'Uzman personel';
             const targetCity = targetPlantObj?.city || 'Hedef tesis';

@@ -1,4 +1,4 @@
-// Overview page: headline, indicators, plant and cargo flight lists, pending-recommendation badge.
+// Overview page: headline, indicators, expandable plant list, pending-recommendation badge.
 // Uses currentState (app.js), escapeHtml (core.js) and getThresholdBreaches (plants.js).
 
 // One recommendation per proposed shipment, plus one per target plant with proposed workers.
@@ -109,46 +109,66 @@ function renderOverview(state) {
     syncList(document.getElementById('overview-status'), stats.map(s => `
         <a href="#/kriz"><b style="${s.value > 0 ? `--c:${s.colour}` : ''}">${s.value}</b> ${s.label}</a>`));
 
-    // One row per plant: city, status, crew and a load meter.
-    syncList(document.getElementById('overview-plants'), (state.plants || []).map(plant => {
+    renderOverviewPlants();
+}
+
+// Opens one plant of the list and closes the others; pressing it again closes it.
+function toggleOverviewPlant(code) {
+    const open = !openOverviewPlants.has(code);
+    openOverviewPlants.clear();
+    if (open) openOverviewPlants.add(code);
+    const list = document.getElementById('overview-plants');
+    applyFolds(list, openOverviewPlants);
+    if (!open) return;
+    // Once unfolded, bring the whole plant into the visible part of the list.
+    setTimeout(() => {
+        const group = list.querySelector('.fold-group.open');
+        if (group && group.offsetTop + group.offsetHeight > list.scrollTop + list.clientHeight) {
+            list.scrollTo({ top: group.offsetTop, behavior: 'smooth' });
+        }
+    }, 380);
+}
+
+// Details under an opened row: open posts, low stock, arrivals and open alerts.
+function overviewPlantDetail(plant) {
+    const lines = (items) => items.map(text => `<span class="block">${escapeHtml(text)}</span>`).join('');
+    const gaps = plantGaps(plant.id);
+    const low = lowStockItems(plant);
+    const alerts = (currentState?.activeAlerts || []).filter(a => !a.isResolved && a.targetPlantId === plant.id);
+    const fleet = getVehiclesForPlant(plant.code);
+    const coming = arrivalsFor(plant.id);
+    const rows = [
+        ['Pozisyon açığı', gaps === null ? 'Yükleniyor…'
+            : gaps.length ? lines(gaps.map(g => `${g.need} ${g.role}`)) : 'Yok'],
+        ['Azalan stok', low.length
+            ? lines(low.map(i => `${i.materialName}: ${formatNumber(i.timeToSurviveDays)} gün`)) : 'Yok'],
+        ['Yolda', coming.length ? lines(coming) : 'Bekleyen sevkiyat veya personel yok'],
+        ['Filo', `${fleet.total} araç (${fleet.land.length} kara, ${fleet.air.length} hava, ${fleet.sea.length} deniz)`],
+        ['Açık uyarı', alerts.length ? lines(alerts.map(a => cleanTitle(a.title))) : 'Yok']
+    ];
+    return `
+        <div class="fold"><div><div class="row-detail">
+            <dl>${rows.map(([label, value]) => `<div><dt>${label}</dt><dd>${value}</dd></div>`).join('')}</dl>
+            <button type="button" onclick="showPlant(${escapeAttrArg(plant.code)})" class="text-sky-400 cursor-pointer mt-2">Tesis sayfasında aç</button>
+        </div></div></div>`;
+}
+
+// One row per plant: city, status, crew and a load meter; pressing it shows the details.
+function renderOverviewPlants() {
+    syncList(document.getElementById('overview-plants'), (currentState?.plants || []).map(plant => {
         const load = Number(plant.activeCapacityPercent);
         const [label, tone] = plantCondition(plant);
         return `
-            <a href="#/tesisler" class="row">
-                <span class="min-w-0 truncate">${escapeHtml(plant.city)}
-                    <span class="sub">· <span style="${CONDITION_COLOURS[tone] ? `color:${CONDITION_COLOURS[tone]}` : ''}">${label}</span> · Kadro ${Number(plant.currentWorkerCount)}/${Number(plant.requiredWorkerCount)}</span>
-                </span>
-                <span class="tabular-nums" style="${load > MAX_LINE_LOAD_PERCENT ? 'color:var(--bad)' : ''}">%${load.toLocaleString('tr-TR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}</span>
-                <span class="meter"><i style="--w:${Math.min(100, load)}%;--c:${loadColour(load)}"></i></span>
-            </a>`;
+            <div class="fold-group" data-key="${escapeHtml(plant.code)}">
+                <button type="button" class="row" data-fold-toggle onclick="toggleOverviewPlant(${escapeAttrArg(plant.code)})">
+                    <span class="min-w-0 truncate">${escapeHtml(plant.city)}
+                        <span class="sub">· <span style="${CONDITION_COLOURS[tone] ? `color:${CONDITION_COLOURS[tone]}` : ''}">${label}</span> · Kadro ${Number(plant.currentWorkerCount)}/${Number(plant.requiredWorkerCount)}</span>
+                    </span>
+                    <span class="tabular-nums" style="${load > MAX_LINE_LOAD_PERCENT ? 'color:var(--bad)' : ''}">%${load.toLocaleString('tr-TR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} <i class="fa-solid fa-chevron-down chevron" aria-hidden="true"></i></span>
+                    <span class="meter"><i style="--w:${Math.min(100, load)}%;--c:${loadColour(load)}"></i></span>
+                </button>
+                ${overviewPlantDetail(plant)}
+            </div>`;
     }));
-}
-
-// Live cargo flights from the radar feed; company flights are listed with their plants.
-let cargoListHtml = '';
-
-// Lists up to 20 non-company flights; rebuilds only when the markup changes.
-function renderCargoFlights(radar) {
-    const list = document.getElementById('overview-flights');
-    const flights = (radar.aircraft || []).filter(a => !a.isCompanyFleet).slice(0, 20);
-    // The dot pulses only while there really are live flights.
-    document.getElementById('flights-live').dataset.status = flights.length > 0 ? 'connected' : 'off';
-    const html = flights.length === 0
-        ? `<div class="px-5 pb-5 text-[13px] muted">${escapeHtml(radar.flightDataSource || 'Şu an kargo uçuşu görünmüyor.')}</div>`
-        : flights.map(a => {
-            const altitude = Number(a.altitudeMeters) > 0 ? `${Number(a.altitudeMeters).toLocaleString('tr-TR')} m` : '—';
-            const type = a.aircraftType ? ` · ${a.aircraftType}` : '';
-            return `
-                <button type="button" class="row flight" onclick="openVehicleDetailModal('air', ${escapeAttrArg(a.callsign)})">
-                    <span class="font-mono text-xs">${escapeHtml(a.callsign)}</span>
-                    <span class="sub truncate">${escapeHtml(`${a.operatorName || ''}${type}`)}</span>
-                    <span class="font-mono text-xs tabular-nums">${altitude}</span>
-                </button>`;
-        }).join('');
-    if (html === cargoListHtml) return;
-    cargoListHtml = html;
-    // Keep keyboard focus on the same row across the rebuild.
-    const focused = list.contains(document.activeElement) ? document.activeElement.getAttribute('onclick') : null;
-    list.innerHTML = html;
-    findByHandler(focused, list)?.focus({ preventScroll: true });
+    applyFolds(document.getElementById('overview-plants'), openOverviewPlants);
 }

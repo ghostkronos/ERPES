@@ -157,65 +157,10 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
         }
     }
 
-    /// <summary>Units missing because of the delay, counting the line deficit and the safety-stock gap; 0 when the buffer covers it.</summary>
-    private static double ComputeMaterialShortfall(InventoryItem? targetInventory, double dailyConsumption, int delayHours)
-    {
-        double delayDays = delayHours / 24.0;
-        if (targetInventory == null)
-            return Math.Max(1, Math.Ceiling(delayDays * dailyConsumption));
-
-        // Stock left after the delay; the buffer above safety stock may already cover it.
-        double projectedRemaining = targetInventory.Quantity - (delayDays * dailyConsumption);
-        if (projectedRemaining >= targetInventory.SafetyStockThreshold)
-            return 0;
-
-        double lineDeficit = (delayDays * dailyConsumption) - targetInventory.Quantity;
-        double safetyGap = targetInventory.SafetyStockThreshold - Math.Max(0, projectedRemaining);
-        return Math.Max(1, Math.Ceiling(Math.Max(lineDeficit, safetyGap)));
-    }
-
-    /// <summary>Plant with the largest surplus above its safety stock for a material, ties by plant id.</summary>
-    private async Task<(InventoryItem Item, double Surplus)?> FindBestDonorAsync(
-        string materialCode, int excludePlantId, CancellationToken cancellationToken)
-    {
-        var candidates = await _dbContext.InventoryItems
-            .Include(i => i.Plant)
-            .Where(i => i.MaterialCode == materialCode && i.PlantId != excludePlantId && i.Quantity > i.SafetyStockThreshold)
-            .ToListAsync(cancellationToken);
-        if (candidates.Count == 0) return null;
-
-        // A plant short of this material (an open alert with a risk, or a shipment proposed or on its
-        // way) is not a donor. An alert its own buffer covers carries no risk and does not count.
-        var shortPlants = (await _dbContext.ExternalTelemetryAlerts
-                .Where(a => !a.IsResolved && a.MaterialCode == materialCode && a.TargetPlantId != null)
-                .Select(a => new { PlantId = a.TargetPlantId!.Value, a.RiskPenaltyAmount })
-                .ToListAsync(cancellationToken))
-            .Where(a => a.RiskPenaltyAmount > 0) // in memory: SQLite cannot compare decimals reliably
-            .Select(a => a.PlantId)
-            .Concat(await _dbContext.MaterialTransferOrders
-                .Where(o => (o.Status == "Proposed" || o.Status == "InTransit") && o.MaterialCode == materialCode)
-                .Select(o => o.ToPlantId)
-                .ToListAsync(cancellationToken))
-            .ToHashSet();
-
-        // Surplus already promised in Proposed outbound orders is not offered again.
-        var promised = (await _dbContext.MaterialTransferOrders
-                .Where(o => o.Status == "Proposed" && o.MaterialCode == materialCode)
-                .Select(o => new { o.FromPlantId, o.Quantity })
-                .ToListAsync(cancellationToken))
-            .GroupBy(o => o.FromPlantId)
-            .ToDictionary(g => g.Key, g => g.Sum(o => o.Quantity));
-
-        return candidates
-            .Where(i => !shortPlants.Contains(i.PlantId))
-            .Select(i => (Item: i, Surplus: Math.Floor(
-                i.Quantity - i.SafetyStockThreshold - promised.GetValueOrDefault(i.PlantId))))
-            .Where(c => c.Surplus >= 1)
-            .OrderByDescending(c => c.Surplus)
-            .ThenBy(c => c.Item.PlantId)
-            .Select(c => ((InventoryItem, double)?)c)
-            .FirstOrDefault();
-    }
+    /// <summary>Why no shipment is proposed: nobody can lend, or even the best one would lose money.</summary>
+    private static string NoShipmentReason(ShipmentPlan? best, double shortfall, string unit) => best == null
+        ? $"Emniyet stoğu fazlası olan bağışçı tesis bulunamadı ({shortfall:N0} {unit} açık); dış tedarik veya üretim planı revizyonu gerekiyor."
+        : $"En uygun sevkiyat bile kârlı değil ({best.Donor.Plant!.City}: maliyet €{best.Cost:N0}, önlenen ceza €{best.Saving:N0}); transfer önerilmedi.";
 
     /// <summary>Sea or customs delay: informational alert, uncovered critical alert, or a proposed truck transfer from the best donor.</summary>
     private async Task HandleLogisticsDelayAsync(TelemetryDto telemetry, CancellationToken cancellationToken)
@@ -235,7 +180,7 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
 
         double ttsDays = targetInventory.TimeToSurviveDays;
         int delayHours = telemetry.DelayHours > 0 ? telemetry.DelayHours : 120;
-        double shortfall = ComputeMaterialShortfall(targetInventory, targetInventory.DailyConsumptionRate, delayHours);
+        double shortfall = StockSelection.Shortfall(targetInventory, targetInventory.DailyConsumptionRate, delayHours);
 
         // Buffer covers the delay: informational alert, no proposal.
         if (shortfall <= 0)
@@ -269,12 +214,11 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
             return;
         }
 
-        // No donor with surplus: record the uncovered risk as a critical alert.
-        var donor = await FindBestDonorAsync(targetInventory.MaterialCode, targetPlant.Id, cancellationToken);
-        var donorInventory = donor?.Item;
-        double donorSurplus = donor?.Surplus ?? 0;
+        // Nobody can lend, or it would cost more than it prevents: record the uncovered risk as a critical alert.
+        var positions = await StockSelection.LoadAsync(_dbContext, targetInventory.MaterialCode, cancellationToken);
+        var plan = StockSelection.BestPlan(positions, targetInventory, targetPlant, "ExpressTruck", delayHours);
 
-        if (donorInventory?.Plant == null || donorSurplus < 1)
+        if (plan == null || plan.Net <= 0)
         {
             decimal uncoveredPenalty = CostModel.MaterialDelayPenalty(
                 targetInventory.MaterialCode, shortfall, targetInventory.DailyConsumptionRate, delayHours);
@@ -291,7 +235,7 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
                 Severity = "Critical",
                 Title = $"Deniz lojistik aksaması: {telemetry.TransportCode} (+{delayHours} saat gecikme)",
                 Description = telemetry.Description ?? $"{targetPlant.Name} tesisine gelen deniz sevkiyatı gecikti. Stok yetme süresi {ttsDays:F1} güne düştü.",
-                ActionSuggestion = $"Emniyet stoğu fazlası olan bağışçı tesis bulunamadı ({shortfall:N0} {targetInventory.Unit} açık); dış tedarik veya üretim planı revizyonu gerekiyor.",
+                ActionSuggestion = NoShipmentReason(plan, shortfall, targetInventory.Unit),
                 RiskPenaltyAmount = uncoveredPenalty,
                 IsResolved = false,
                 CreatedAt = DateTime.UtcNow
@@ -306,12 +250,11 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
             return;
         }
 
-        // Propose a transfer capped at the donor's surplus, with freight cost and the penalty it prevents.
-        var donorPlant = donorInventory.Plant;
-        double transferQty = Math.Min(shortfall, donorSurplus);
-        decimal estimatedFreightCost = CostModel.FreightCost(donorPlant, targetPlant, "ExpressTruck");
-        decimal slaPenalty = CostModel.MaterialDelayPenalty(
-            targetInventory.MaterialCode, transferQty, targetInventory.DailyConsumptionRate, delayHours);
+        // Propose the most profitable transfer, capped at the donor's surplus.
+        var donorPlant = plan.Donor.Plant!;
+        double transferQty = plan.Quantity;
+        decimal estimatedFreightCost = plan.Cost;
+        decimal slaPenalty = plan.Saving;
 
         var transferOrder = new MaterialTransferOrder
         {
@@ -375,12 +318,10 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
         var targetInventory = targetPlant.InventoryItems
             .FirstOrDefault(i => i.MaterialCode == materialCode && i.DailyConsumptionRate > 0);
 
-        var donor = await FindBestDonorAsync(materialCode, targetPlant.Id, cancellationToken);
-        var donorInventory = donor?.Item;
-        // Daily consumption used to size the shortfall.
-        double dailyConsumption = targetInventory?.DailyConsumptionRate
-            ?? (donorInventory is { DailyConsumptionRate: > 0 } ? donorInventory.DailyConsumptionRate : 75);
-        double shortfall = ComputeMaterialShortfall(targetInventory, dailyConsumption, delayHours);
+        var positions = await StockSelection.LoadAsync(_dbContext, materialCode, cancellationToken);
+        var plan = StockSelection.BestPlan(positions, targetInventory, targetPlant, "ExpressVan", delayHours);
+        var dailyConsumption = StockSelection.DailyUse(targetInventory, plan?.Donor);
+        var shortfall = StockSelection.Shortfall(targetInventory, dailyConsumption, delayHours);
 
         // Buffer covers the delay: informational alert, no proposal.
         if (shortfall <= 0)
@@ -414,9 +355,8 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
             return;
         }
 
-        double donorSurplus = donor?.Surplus ?? 0;
-
-        if (donorInventory?.Plant == null || donorSurplus < 1)
+        // Nobody can lend, or it would cost more than it prevents.
+        if (plan == null || plan.Net <= 0)
         {
             decimal uncoveredPenalty = CostModel.MaterialDelayPenalty(materialCode, shortfall, dailyConsumption, delayHours);
             var noDonorAlert = new ExternalTelemetryAlert
@@ -432,7 +372,7 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
                 Severity = "High",
                 Title = $"Hava kargo rötarı: {telemetry.TransportCode} (+{delayHours} saat)",
                 Description = telemetry.Description ?? $"Hava kargo sevkiyatında +{delayHours} saat rötar oluştu.",
-                ActionSuggestion = $"Emniyet stoğu fazlası olan bağışçı tesis bulunamadı ({shortfall:N0} adet açık); alternatif tedarik gerekiyor.",
+                ActionSuggestion = NoShipmentReason(plan, shortfall, targetInventory?.Unit ?? "Adet"),
                 RiskPenaltyAmount = uncoveredPenalty,
                 IsResolved = false,
                 CreatedAt = DateTime.UtcNow
@@ -448,13 +388,13 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
             return;
         }
 
-        // Propose an express van transfer capped at the donor's surplus.
-        var donorPlant = donorInventory.Plant;
-        double transferQty = Math.Min(shortfall, donorSurplus);
-        string materialName = targetInventory?.MaterialName ?? donorInventory.MaterialName;
-        string unit = targetInventory?.Unit ?? donorInventory.Unit;
-        decimal slaPenalty = CostModel.MaterialDelayPenalty(materialCode, transferQty, dailyConsumption, delayHours);
-        decimal expressCost = CostModel.FreightCost(donorPlant, targetPlant, "ExpressVan");
+        // Propose the most profitable express van transfer, capped at the donor's surplus.
+        var donorPlant = plan.Donor.Plant!;
+        double transferQty = plan.Quantity;
+        string materialName = targetInventory?.MaterialName ?? plan.Donor.MaterialName;
+        string unit = targetInventory?.Unit ?? plan.Donor.Unit;
+        decimal slaPenalty = plan.Saving;
+        decimal expressCost = plan.Cost;
 
         var transferOrder = new MaterialTransferOrder
         {
@@ -511,39 +451,20 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
 
         if (targetPlant == null) return;
 
-        // Skill and head count come from the event, with defaults.
-        string requiredSkill = !string.IsNullOrWhiteSpace(telemetry.TransportCode)
+        // Role and head count come from the event, with defaults.
+        string requestedRole = !string.IsNullOrWhiteSpace(telemetry.TransportCode)
             ? telemetry.TransportCode
-            : "CNC Operatörü";
+            : RoleRequirements.Cnc;
+        string? requiredRole = RoleRequirements.Resolve(requestedRole);
 
         int neededCount = telemetry.Value.HasValue ? Math.Max(1, (int)telemetry.Value.Value) : 2;
 
-        // Exclude workers already proposed in an open WorkerTransferOrder
-        var pendingProposedWorkerIds = await _dbContext.WorkerTransferOrders
-            .Where(o => o.Status == "Proposed")
-            .Select(o => o.WorkerId)
-            .Distinct()
-            .ToListAsync(cancellationToken);
-
-        // Eligibility, ranking and donor surplus live in WorkforceSelection.
-        var history = await WorkforceSelection.LoadHistoryAsync(_dbContext, cancellationToken);
-        var pool = await _dbContext.Workers
-            .Include(w => w.CurrentPlant)
-            .Where(w => w.CurrentPlantId != targetPlant.Id)
-            .Where(w => !pendingProposedWorkerIds.Contains(w.Id))
-            .Where(w => w.IsMobilityAccepted == true && w.Status == "Active")
-            .ToListAsync(cancellationToken);
-
-        // Prefer the requested skill; fall back to any skill.
-        var simNow = _clock.Now;
-        var candidateWorkers = WorkforceSelection.Pick(
-            pool.Where(w => w.RoleOrSkill.Contains(requiredSkill)), neededCount, simNow, history);
-
-        // Fallback if the specific role is exhausted: any role, same rules.
-        if (!candidateWorkers.Any())
-        {
-            candidateWorkers = WorkforceSelection.Pick(pool, neededCount, simNow, history);
-        }
+        // Only the requested role helps. Eligibility, ranking and donor limits live in WorkforceSelection.
+        var staffing = await Staffing.LoadAsync(_dbContext, cancellationToken);
+        var candidateWorkers = requiredRole == null
+            ? []
+            : WorkforceSelection.PickFor(staffing.Plants.First(p => p.Id == targetPlant.Id), requiredRole, neededCount,
+                _clock.Now, staffing, WorkforceSelection.Promised(staffing));
 
         if (!candidateWorkers.Any())
         {
@@ -555,15 +476,16 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
                 TargetPlantId = targetPlant.Id,
                 Severity = "High",
                 Title = $"Personel darboğazı: {targetPlant.City} — uygun aday yok",
-                Description = "Kadro fazlası olan tesislerde rotasyona uygun personel kalmadı veya hepsi açık bir öneride bekliyor.",
+                Description = $"{requestedRole} pozisyonunda fazlası olan tesislerde rotasyona uygun personel kalmadı veya hepsi açık bir öneride bekliyor.",
                 CreatedAt = DateTime.UtcNow
             }, cancellationToken);
             return;
         }
 
-        // Seven-day assignment: allowance plus a fixed fee per worker; the penalty is split across the orders.
-        decimal totalTransferCost = candidateWorkers.Sum(w => (w.MobilityAllowanceRate * 7) + 200m);
-        decimal slaRisk = CostModel.WorkerShortagePenalty(candidateWorkers.Count, 7);
+        // Allowance plus a fixed fee per worker; the penalty is split across the orders.
+        const int days = WorkforceSelection.ProposalDays;
+        decimal totalTransferCost = candidateWorkers.Sum(w => CostModel.StaffCost(w.MobilityAllowanceRate, days));
+        decimal slaRisk = CostModel.WorkerShortagePenalty(candidateWorkers.Count, days);
 
         await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
         var transferOrders = new List<WorkerTransferOrder>();
@@ -575,10 +497,10 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
                 WorkerId = worker.Id,
                 FromPlantId = worker.CurrentPlantId,
                 ToPlantId = targetPlant.Id,
-                Reason = $"{targetPlant.City} {requiredSkill} hattı kapasite dengeleme için 7 günlük geçici görevlendirme.",
+                Reason = $"{targetPlant.City} {requiredRole} hattı kapasite dengeleme için {days} günlük geçici görevlendirme.",
                 StartDate = DateTime.UtcNow,
-                EndDate = DateTime.UtcNow.AddDays(7),
-                EstimatedCost = (worker.MobilityAllowanceRate * 7) + 200m,
+                EndDate = DateTime.UtcNow.AddDays(days),
+                EstimatedCost = CostModel.StaffCost(worker.MobilityAllowanceRate, days),
                 PreventedPenaltyAmount = Math.Round(slaRisk / candidateWorkers.Count, 0),
                 Status = "Proposed",
                 CreatedAt = DateTime.UtcNow
@@ -594,9 +516,10 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
         {
             SourceType = "Workforce",
             EventType = telemetry.EventType,
+            TransportCode = requiredRole, // Staffing reads the open demand from here
             TargetPlantId = targetPlant.Id,
             Severity = "High",
-            Title = $"Personel darboğazı: {targetPlant.City} — {candidateWorkers.Count} {requiredSkill} talebi",
+            Title = $"Personel darboğazı: {targetPlant.City} — {candidateWorkers.Count} {requiredRole} talebi",
             Description = telemetry.Description ?? $"{targetPlant.Name} üretim hattında iş yükü artışı nedeniyle uzman personel ihtiyacı doğdu.",
             ActionSuggestion = $"Rotasyona uygun ({workerNames}) personellerinin {targetPlant.City} tesisine geçici görevlendirilmesi önerildi. Maliyet: €{totalTransferCost:N0} | Önlenen Ceza: €{slaRisk:N0}.",
             RiskPenaltyAmount = slaRisk,
@@ -662,12 +585,14 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
         // Nothing left to move: the order stays proposed so it can be rejected or retried.
         if (actualQty <= 0) return order;
 
+        // A shipment that shrank may no longer pay for itself: it also stays proposed.
+        var saving = actualQty < order.Quantity
+            ? CostModel.PartialDeliverySaving(order.MaterialCode, order.PreventedPenaltyAmount, actualQty)
+            : order.PreventedPenaltyAmount;
+        if (saving <= order.EstimatedCost) return order;
+
         await using var transaction = await _dbContext.Database.BeginTransactionAsync();
-        if (actualQty < order.Quantity)
-        {
-            order.PreventedPenaltyAmount = CostModel.PartialDeliverySaving(
-                order.MaterialCode, order.PreventedPenaltyAmount, actualQty);
-        }
+        order.PreventedPenaltyAmount = saving;
         order.Quantity = actualQty;
         order.Status = "InTransit";
 
@@ -751,10 +676,10 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
         int transferredCount = 0;
         var workerNames = new List<string>();
         var activatedOrders = new List<WorkerTransferOrder>();
-        var history = await WorkforceSelection.LoadHistoryAsync(_dbContext);
+        var staffing = await Staffing.LoadAsync(_dbContext);
         var simNow = _clock.Now;
 
-        // Re-check worker and donor surplus now; cancel the order if either no longer qualifies.
+        // Re-check worker, donor and the gap at the target now; cancel the order if one no longer qualifies.
         foreach (var order in proposedOrders)
         {
             if (order.Worker == null ||
@@ -767,7 +692,9 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
 
             var donorPlant = await _dbContext.Plants.FindAsync(order.FromPlantId);
             var targetPlant = await _dbContext.Plants.FindAsync(order.ToPlantId);
-            if (donorPlant == null || targetPlant == null || WorkforceSelection.Surplus(donorPlant, history) <= 0)
+            if (donorPlant == null || targetPlant == null ||
+                !WorkforceSelection.CanSpare(staffing, donorPlant, order.Worker.RoleOrSkill) ||
+                staffing.Need(targetPlant, order.Worker.RoleOrSkill) <= 0)
             {
                 order.Status = "Cancelled";
                 continue;
@@ -806,7 +733,7 @@ public class PrescriptiveDecisionEngine : IPrescriptiveDecisionEngine
         {
             AddOrderAudit(actor, AuditActions.WorkerCancelled, "Worker", primaryOrder.Id,
                 $"{string.Join(", ", proposedOrders.Select(o => o.Worker?.FullName))} → {primaryOrder.ToPlant?.City}",
-                "Personel veya donör tesisin kadro fazlası artık uygun değil");
+                "Personel, donör tesisin kadro fazlası veya hedefteki pozisyon açığı artık uygun değil");
         }
         await KpiCalculator.SaveWithKpisAsync(_dbContext);
         await transaction.CommitAsync();

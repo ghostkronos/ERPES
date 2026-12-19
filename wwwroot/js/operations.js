@@ -80,7 +80,8 @@ function workerProposalCard(group) {
             <ul class="people">${people}</ul>
             ${metricRow([
                 ['7 günlük maliyet', formatEur(total('estimatedCost')), ''],
-                ['Önlenen ceza', formatEur(total('preventedPenaltyAmount')), 'text-emerald-400']
+                ['Önlenen ceza', formatEur(total('preventedPenaltyAmount')), 'text-emerald-400'],
+                ['Net tasarruf', formatEur(total('preventedPenaltyAmount') - total('estimatedCost')), 'text-emerald-400']
             ])}
             ${balanceBar(total('estimatedCost'), total('preventedPenaltyAmount'))}
             ${decisionButtons(
@@ -139,7 +140,7 @@ function renderPrescriptiveDecisionCenter(materialTransfers, workerTransfers, al
     // Shipments in transit.
     inTransitMaterials.forEach(m => cards.push(inProgressCard('success', 'Sevkiyat yolda',
         `${routeText(m)} · ${Number(m.quantity).toLocaleString('tr-TR')} ${m.unit} ${m.materialName}`,
-        `${formatEur(m.preventedPenaltyAmount)} ceza önlendi`)));
+        m.preventedPenaltyAmount > 0 ? `${formatEur(m.preventedPenaltyAmount)} ceza önlendi` : 'Elle gönderim')));
 
     // Workers travelling or on site, grouped by route.
     [['Personel yolda', inTransitWorkers],

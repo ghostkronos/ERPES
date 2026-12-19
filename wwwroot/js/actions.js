@@ -120,7 +120,7 @@ async function approveWorkerTransfer(orderId) {
             }
             if (result.order?.status === 'Cancelled') {
                 playAlertTone('critical');
-                showToast('Görevlendirme iptal edildi', 'Seçilen personel veya donör tesisin kadro fazlası artık uygun değil.', 'warning');
+                showToast('Görevlendirme iptal edildi', 'Personel, gönderen tesisin fazlası veya hedefteki pozisyon açığı artık uygun değil.', 'warning');
             } else {
                 playAlertTone('success');
                 celebrateApproval();
