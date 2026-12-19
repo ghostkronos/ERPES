@@ -203,6 +203,15 @@ UPDATE "Workers" SET "Status" = 'OnAssignment' WHERE "Status" = 'InTransit' AND 
     SELECT "WorkerId" FROM "WorkerTransferOrders" WHERE "Status" = 'InTransit' AND "ArrivesAt" IS NULL);
 UPDATE "WorkerTransferOrders" SET "Status" = 'OnSite' WHERE "Status" = 'InTransit' AND "ArrivesAt" IS NULL;
 
+-- 9e. OTURUM ANAHTARLARI
+-- Çerez anahtarları: uygulama yeniden başlayınca oturumlar kapanmasın.
+-- Cookie keys; anyone who can read them can forge a session, so access is revoked below.
+CREATE TABLE IF NOT EXISTS "SessionKeys" (
+    "Id" SERIAL PRIMARY KEY,
+    "FriendlyName" VARCHAR(200) NOT NULL,
+    "Xml" TEXT NOT NULL
+);
+
 -- 10. HERKESE AÇIK API ERİŞİMİNİ KAPAT
 -- Uygulama tablo sahibi (postgres) olarak bağlanır; anon ve authenticated rollerinin
 -- hiçbir tabloya erişmesi gerekmez. Sonradan açılan tablolar da otomatik açılmaz.
@@ -213,7 +222,7 @@ DECLARE
 BEGIN
     FOREACH api_role IN ARRAY ARRAY['anon', 'authenticated'] LOOP
         IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = api_role) THEN
-            EXECUTE format('REVOKE ALL ON TABLE public."Plants", public."InventoryItems", public."Workers", public."WorkerTransferOrders", public."MaterialTransferOrders", public."ExternalTelemetryAlerts", public."OperationalKpis", public."AppUsers", public."AuditEntries", public."SimulationStates" FROM %I', api_role);
+            EXECUTE format('REVOKE ALL ON TABLE public."Plants", public."InventoryItems", public."Workers", public."WorkerTransferOrders", public."MaterialTransferOrders", public."ExternalTelemetryAlerts", public."OperationalKpis", public."AppUsers", public."AuditEntries", public."SimulationStates", public."SessionKeys" FROM %I', api_role);
             EXECUTE format('REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM %I', api_role);
             EXECUTE format('ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM %I', api_role);
             EXECUTE format('ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON SEQUENCES FROM %I', api_role);

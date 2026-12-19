@@ -128,6 +128,16 @@ function initStepCards() {
     });
 }
 
+// Hides the sign-up links while registration is closed.
+async function hideClosedRegistration() {
+    try {
+        const res = await fetch('/api/v1/auth/options');
+        if (!res.ok || (await res.json()).selfRegistration) return;
+        document.querySelectorAll('a[href="/login.html#kayit"]').forEach((el) => { el.style.display = 'none'; });
+    } catch (_) { /* the server still refuses the registration */ }
+}
+document.addEventListener('DOMContentLoaded', hideClosedRegistration);
+
 // Swaps the sign-in CTAs for signed-in ones when a session exists.
 async function checkActiveSession() {
     try {

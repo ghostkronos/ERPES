@@ -7,8 +7,13 @@ using ERPES.ControlTower.Infrastructure.Security;
 using ERPES.ControlTower.Services;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// Every request body here is a small JSON object. Bodies are read before authorization runs inside the
+// action, so the server default (about 30 MB) would let anonymous callers exhaust the memory.
+builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = 64 * 1024);
 
 // 1. Controllers & JSON Serialization
 // Cycle-safe JSON and a uniform { error } body for model validation failures.
@@ -107,6 +112,7 @@ if (SecuritySetup.TrustsProxy(app.Configuration))
 {
     app.UseForwardedHeaders();
 }
+app.UseSecurityHeaders();
 app.UseAuthentication();
 
 // The dashboard page itself is only served to signed-in users; "/" serves the public landing page.

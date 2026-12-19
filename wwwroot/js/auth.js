@@ -71,6 +71,20 @@ async function enterAsGuest() {
     }
 }
 
+// Offers only the ways in that the server has open.
+async function applyAuthOptions() {
+    try {
+        const res = await apiFetch('/api/v1/auth/options');
+        if (!res.ok) return;
+        const options = await res.json();
+        if (!options.selfRegistration) {
+            selectAuthView('login');
+            document.querySelector('[role="tablist"]').style.display = 'none'; // .seg overrides .hidden
+        }
+        if (!options.guestAccess) document.getElementById('guest-access').classList.add('hidden');
+    } catch (_) { /* the server still refuses what is closed */ }
+}
+
 document.addEventListener('DOMContentLoaded', async () => {
     // Wire the guest button, the tabs and the password visibility toggle.
     document.getElementById('guest-button').addEventListener('click', enterAsGuest);
@@ -105,6 +119,8 @@ document.addEventListener('DOMContentLoaded', async () => {
             password: data.get('password')
         });
     });
+
+    applyAuthOptions();
 
     // Already signed in: skip the form.
     try {

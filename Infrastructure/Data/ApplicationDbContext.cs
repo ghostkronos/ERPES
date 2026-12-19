@@ -23,6 +23,7 @@ public class ApplicationDbContext : DbContext
     public DbSet<AppUser> AppUsers => Set<AppUser>();
     public DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
     public DbSet<SimulationState> SimulationStates => Set<SimulationState>();
+    public DbSet<SessionKey> SessionKeys => Set<SessionKey>();
 
     // All DateTime columns go through the UTC converter below.
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder) =>

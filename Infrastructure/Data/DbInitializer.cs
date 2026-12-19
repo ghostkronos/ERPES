@@ -15,6 +15,7 @@ public static class DbInitializer
         EnsureTravelSchema(context);
         EnsureEventSchema(context);
         EnsureWorkforceSchema(context);
+        EnsureSessionKeyTable(context);
 
         // Seed only an empty database; an existing one is changed through reset.
         if (context.Plants.Any())
@@ -221,6 +222,37 @@ public static class DbInitializer
         context.Database.ExecuteSqlRaw(
             """UPDATE "WorkerTransferOrders" SET "Status" = 'OnSite' WHERE "Status" = 'InTransit' AND "ArrivesAt" IS NULL""");
         conversion.Commit();
+    }
+
+    // Cookie keys. A missing table only costs sign-ins on restart, so PostgreSQL startup does not fail for it.
+    private static void EnsureSessionKeyTable(ApplicationDbContext context)
+    {
+        if (context.Database.IsSqlite())
+        {
+            context.Database.ExecuteSqlRaw("""
+                CREATE TABLE IF NOT EXISTS "SessionKeys" (
+                    "Id" INTEGER NOT NULL CONSTRAINT "PK_SessionKeys" PRIMARY KEY AUTOINCREMENT,
+                    "FriendlyName" TEXT NOT NULL,
+                    "Xml" TEXT NOT NULL
+                );
+                """);
+        }
+        else if (context.Database.IsNpgsql())
+        {
+            // Whoever reads these keys can forge a session.
+            context.Database.ExecuteSqlRaw("""
+                DO $$
+                BEGIN
+                    IF to_regclass('public."SessionKeys"') IS NULL THEN RETURN; END IF;
+                    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+                        REVOKE ALL ON TABLE public."SessionKeys" FROM anon;
+                    END IF;
+                    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+                        REVOKE ALL ON TABLE public."SessionKeys" FROM authenticated;
+                    END IF;
+                END $$;
+                """);
+        }
     }
 
     // Seeds plants A-C, their stock and staff, then ExpansionSeed (D-H) and the KPI row.

@@ -7,8 +7,11 @@ using ERPES.ControlTower.Infrastructure.Data;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.DataProtection.KeyManagement;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.Options;
 
 namespace ERPES.ControlTower.Infrastructure.Security;
 
@@ -32,6 +35,8 @@ public static class SecuritySetup
     public const string CsrfHeaderValue = "erpes";
     public const string ApiKeyHeader = "X-Api-Key";
 
+    public const string TooManyAttempts = "Çok fazla deneme yapıldı. Lütfen bir dakika sonra tekrar deneyin.";
+
     private const string StampClaim = "erpes:stamp";
     private const string GuestClaim = "erpes:guest";
 
@@ -39,11 +44,23 @@ public static class SecuritySetup
     public static bool GuestAccessEnabled(IConfiguration configuration) =>
         configuration.GetValue("Auth:GuestAccess", true);
 
+    /// <summary>Lets anyone create a Viewer account (on by default).</summary>
+    public static bool SelfRegistrationEnabled(IConfiguration configuration) =>
+        configuration.GetValue("Auth:SelfRegistration", true);
+
     public static IServiceCollection AddErpesSecurity(this IServiceCollection services, IConfiguration configuration)
     {
         // Password hashing and hub connection tracking.
         services.AddSingleton<IPasswordHasher<AppUser>, PasswordHasher<AppUser>>();
         services.AddSingleton<HubSessionRegistry>();
+        services.AddSingleton<SignInLimiter>();
+
+        // Cookie keys live in the database, so a restart does not sign everyone out.
+        services.AddDataProtection().SetApplicationName("erpes");
+        services.AddSingleton<SessionKeyRepository>();
+        services.AddSingleton<IConfigureOptions<KeyManagementOptions>>(provider =>
+            new ConfigureOptions<KeyManagementOptions>(options =>
+                options.XmlRepository = provider.GetRequiredService<SessionKeyRepository>()));
 
         // Applied only behind a trusted proxy (see TrustsProxy).
         services.Configure<ForwardedHeadersOptions>(options =>
@@ -75,15 +92,16 @@ public static class SecuritySetup
             .AddPolicy(Policies.Operate, p => p.RequireRole(UserRoles.Operator, UserRoles.Admin))
             .AddPolicy(Policies.Administer, p => p.RequireRole(UserRoles.Admin));
 
-        // Per-IP fixed-window limiter for login/register/password endpoints.
-        var permitsPerMinute = configuration.GetValue("Auth:RateLimitPerMinute", 10);
+        // Per-IP fixed-window limiter, one budget each for login, register and password. A whole hall can
+        // share one address, so it is generous; SignInLimiter guards the single account.
+        var permitsPerMinute = configuration.GetValue("Auth:RateLimitPerMinute", 30);
         services.AddRateLimiter(options =>
         {
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
             options.OnRejected = async (context, token) => await context.HttpContext.Response.WriteAsJsonAsync(
-                new { error = "Çok fazla deneme yapıldı. Lütfen bir dakika sonra tekrar deneyin." }, token);
+                new { error = TooManyAttempts }, token);
             options.AddPolicy(AuthRateLimit, http => RateLimitPartition.GetFixedWindowLimiter(
-                http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                $"{http.GetEndpoint()?.DisplayName}|{http.Connection.RemoteIpAddress}",
                 _ => new FixedWindowRateLimiterOptions
                 {
                     PermitLimit = permitsPerMinute,
@@ -158,6 +176,18 @@ public static class SecuritySetup
             }
 
             await next(context);
+        });
+
+    /// <summary>Headers for every response: no framing by other sites, no content-type guessing.</summary>
+    public static IApplicationBuilder UseSecurityHeaders(this IApplicationBuilder app) =>
+        app.Use((context, next) =>
+        {
+            var headers = context.Response.Headers;
+            headers.XFrameOptions = "DENY";
+            headers.ContentSecurityPolicy = "frame-ancestors 'none'";
+            headers.XContentTypeOptions = "nosniff";
+            headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
+            return next(context);
         });
 
     // Runs per authenticated request so role changes and password changes apply immediately.
