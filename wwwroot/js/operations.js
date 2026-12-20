@@ -55,7 +55,7 @@ function materialProposalCard(m, alert) {
                 `<button onclick="approveMaterialTransfer(${Number(m.id)}, ${escapeAttrArg(fromCity)}, ${escapeAttrArg(toCity)})" class="btn btn-success">
                     Sevkiyatı onayla <i class="fa-solid fa-arrow-right arrow text-xs" aria-hidden="true"></i>
                 </button>`,
-                'MaterialTransfer', m.id, `${m.materialName} · ${routeText(m)}`)}
+                'MaterialTransfer', m.id, `${m.materialName} · ${routeText(m)}`, mapButton('material', [m]))}
         </article>`;
 }
 
@@ -88,30 +88,43 @@ function workerProposalCard(group) {
                 `<button onclick="approveWorkerTransfer(${Number(primary.id)})" class="btn btn-warning">
                     Görevlendirmeyi onayla <i class="fa-solid fa-arrow-right arrow text-xs" aria-hidden="true"></i>
                 </button>`,
-                'WorkerTransfer', primary.id, `${targetCity} tesisine ${group.length} kişilik görevlendirme`)}
+                'WorkerTransfer', primary.id, `${targetCity} tesisine ${group.length} kişilik görevlendirme`, mapButton('worker', group))}
         </article>`;
 }
 
-// Approve button plus the reject button (operators only).
-function decisionButtons(approveButton, actionType, orderId, label) {
+// Opens the map on the routes of the given orders; changes nothing, so every role can use it.
+function mapButton(kind, orders) {
+    return `<button type="button" onclick="showOrdersOnMap('${kind}', [${orders.map(o => Number(o.id)).join(', ')}])" class="btn btn-secondary">
+                <i class="fa-solid fa-map-location-dot" aria-hidden="true"></i> Haritada göster
+            </button>`;
+}
+
+// Approve and reject buttons (operators only), then the map button.
+function decisionButtons(approveButton, actionType, orderId, label, mapControl) {
     return `
-        <div data-needs="operator" class="flex flex-wrap gap-2">
-            ${approveButton}
-            <button onclick="openRejectModal(${escapeAttrArg(actionType)}, ${Number(orderId)}, ${escapeAttrArg(label)})" class="btn btn-secondary">
-                <i class="fa-solid fa-ban" aria-hidden="true"></i> Reddet
-            </button>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+            <div data-needs="operator" class="flex flex-wrap gap-2">
+                ${approveButton}
+                <button onclick="openRejectModal(${escapeAttrArg(actionType)}, ${Number(orderId)}, ${escapeAttrArg(label)})" class="btn btn-secondary">
+                    <i class="fa-solid fa-ban" aria-hidden="true"></i> Reddet
+                </button>
+            </div>
+            ${mapControl}
         </div>`;
 }
 
 // Compact card for a shipment or crew that is already under way.
-function inProgressCard(tone, badge, title, detail) {
+function inProgressCard(tone, badge, title, detail, mapControl = '') {
     return `
         <article class="item-card" data-tone="${tone}">
             <div class="flex flex-wrap items-center justify-between gap-2">
                 <span class="badge badge-${tone}">${badge}</span>
                 <span class="text-xs text-zinc-400">${escapeHtml(detail)}</span>
             </div>
-            <p class="text-[13px] font-medium text-white mt-2">${escapeHtml(title)}</p>
+            <div class="flex flex-wrap items-center justify-between gap-2 mt-2">
+                <p class="text-[13px] font-medium text-white">${escapeHtml(title)}</p>
+                ${mapControl}
+            </div>
         </article>`;
 }
 
@@ -140,14 +153,15 @@ function renderPrescriptiveDecisionCenter(materialTransfers, workerTransfers, al
     // Shipments in transit.
     inTransitMaterials.forEach(m => cards.push(inProgressCard('success', 'Sevkiyat yolda',
         `${routeText(m)} · ${Number(m.quantity).toLocaleString('tr-TR')} ${m.unit} ${m.materialName}`,
-        m.preventedPenaltyAmount > 0 ? `${formatEur(m.preventedPenaltyAmount)} ceza önlendi` : 'Elle gönderim')));
+        m.preventedPenaltyAmount > 0 ? `${formatEur(m.preventedPenaltyAmount)} ceza önlendi` : 'Elle gönderim', mapButton('material', [m]))));
 
     // Workers travelling or on site, grouped by route.
     [['Personel yolda', inTransitWorkers],
         ['Personel görevde', workerTransfers.filter(w => w.status === 'OnSite')]].forEach(([label, orders]) => {
         if (orders.length === 0) return;
         const routes = [...new Set(orders.map(routeText))].join(', ');
-        cards.push(inProgressCard('info', label, routes, `${orders.length} kişi`));
+        cards.push(inProgressCard('info', label, routes, `${orders.length} kişi`,
+            orders === inTransitWorkers ? mapButton('worker', orders) : '')); // people on site have no route
     });
 
     // Listed under any in-transit cards too, so the header warning always has its details.
