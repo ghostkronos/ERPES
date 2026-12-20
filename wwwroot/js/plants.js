@@ -1,4 +1,4 @@
-// Plant cards and threshold checks.
+// Plants page (totals, then all plants grouped by condition) and threshold checks.
 
 // Turkish warnings for plants over the line-load limit and stock items under the critical days.
 function getThresholdBreaches(plants) {
@@ -29,34 +29,65 @@ function plantCondition(plant) {
     if (plant.status === 'Warning') return ['Uyarı', 'warning'];
     if (getThresholdBreaches([plant]).length > 0) return ['Stok azalıyor', 'warning'];
     if (load > 85) return ['Yoğun', 'warning'];
+    if (plantGaps(plant.id)?.length > 0) return ['Pozisyon açığı', 'warning'];
     return ['Dengeli', 'success'];
 }
 
-// Phones open a card's list on demand; wider screens always show one.
-const narrowPlants = window.matchMedia('(max-width: 640px)');
-const activePlantTab = (plantCode) => plantSubTabs[plantCode] || (narrowPlants.matches ? null : 'vehicles');
-narrowPlants.addEventListener('change', () => {
-    if (currentState?.plants) renderPlantCards(currentState.plants);
-});
+// Stock under the critical days or under its safety level.
+const lowStockItems = (plant) => (plant.inventoryItems || []).filter(i => i.dailyConsumptionRate > 0 &&
+    (i.timeToSurviveDays < CRITICAL_STOCK_DAYS || i.quantity < i.safetyStockThreshold));
 
-const PLANT_TABS = ['vehicles', 'workers', 'stock'];
-let plantTabMove = null; // the tab a card just left, so its highlight can slide
-let plantCardsHtml = '';
-
-// Selects a card's tab; remembers the previous one so the highlight can slide.
-// On phones a second press on the open tab closes its list.
-function switchPlantSubTab(plantCode, tabName) {
-    const previous = activePlantTab(plantCode);
-    plantTabMove = previous ? { plantCode, from: PLANT_TABS.indexOf(previous) } : null;
-    if (narrowPlants.matches && previous === tabName) delete plantSubTabs[plantCode];
-    else plantSubTabs[plantCode] = tabName;
-    if (currentState && currentState.plants) {
-        renderPlantCards(currentState.plants);
-    }
-    plantTabMove = null;
+// Shipments and workers on their way to a plant, as text lines.
+function arrivalsFor(plantId) {
+    const moving = (orders) => (orders || []).filter(o => o.status === 'InTransit' && o.toPlantId === plantId);
+    return [
+        ...moving(currentState?.materialTransfers).map(m =>
+            `${formatNumber(m.quantity)} ${m.unit} ${m.materialName} (varış ${formatAssignmentTime(m.arrivesAt)})`),
+        ...moving(currentState?.workerTransfers).map(w =>
+            `${w.worker?.fullName || 'Personel'} (varış ${formatAssignmentTime(w.arrivesAt)})`)
+    ];
 }
 
-// Gauges and bars draw themselves when the page opens, not on every data refresh.
+const activePlantTab = (plantCode) => plantSubTabs[plantCode] || 'vehicles';
+
+const PLANT_TABS = ['vehicles', 'workers', 'stock'];
+
+// Shows the open plants and, on narrow screens, the chosen list of each.
+function applyPlantView(container) {
+    applyFolds(container, openPlants);
+    container.querySelectorAll('.plant-cols').forEach(cols => {
+        const tab = activePlantTab(cols.dataset.plant);
+        cols.dataset.tab = tab;
+        cols.previousElementSibling.style.setProperty('--i', PLANT_TABS.indexOf(tab));
+        cols.previousElementSibling.querySelectorAll('button').forEach((button, i) =>
+            button.setAttribute('aria-pressed', String(PLANT_TABS[i] === tab)));
+    });
+}
+
+// Selects which list of a plant a narrow screen shows; wide screens show all three.
+function switchPlantSubTab(plantCode, tabName) {
+    plantSubTabs[plantCode] = tabName;
+    applyPlantView(document.getElementById('plant-cards-container'));
+}
+
+// Opens or closes one plant.
+function togglePlantCard(plantCode) {
+    if (!openPlants.delete(plantCode)) openPlants.add(plantCode);
+    applyFolds(document.getElementById('plant-cards-container'), openPlants);
+}
+
+// Opens a plant on the plants page and brings it into view.
+function showPlant(plantCode) {
+    openPlants.add(plantCode);
+    navigateTo('tesisler');
+    applyRoute(); // now instead of on the later hash event, so the row is laid out below
+    renderPlantCards(currentState?.plants || []);
+    const row = document.getElementById(`plant-${plantCode}`);
+    row?.scrollIntoView({ block: 'start', behavior: 'instant' });
+    row?.querySelector('button')?.focus({ preventScroll: true });
+}
+
+// Bars draw themselves when the page opens, not on every data refresh.
 function animatePlantCards() {
     const container = document.getElementById('plant-cards-container');
     container.classList.add('animate');
@@ -222,92 +253,130 @@ function assignmentBanner(plant) {
         </div>`;
 }
 
-// Markup of one plant card: header, gauge, facts, assignments, tab bar and list.
-function plantCard(plant) {
-    const plantCode = plant.code;
-    const activeTab = activePlantTab(plantCode);
-    const tabIndex = PLANT_TABS.indexOf(activeTab);
-    const moved = plantTabMove?.plantCode === plantCode;
+// Open posts per role as badges; nothing while the staffing is unknown or complete.
+function gapBadges(plant) {
+    const gaps = plantGaps(plant.id) || [];
+    return gaps.length === 0 ? '' : `${gaps.map(g =>
+        `<span class="badge badge-warning">${Number(g.need)} ${escapeHtml(g.role)} eksik</span>`).join('')}`;
+}
 
-    const [statusLabel, statusTone] = plantCondition(plant);
-
+// One plant: a row of aligned figures that unfolds into its fleet, staff and stock lists.
+function plantRow(plant) {
+    const code = plant.code;
     const load = Number(plant.activeCapacityPercent);
-
-    const fleet = getVehiclesForPlant(plantCode);
+    const [label, tone] = plantCondition(plant);
+    const gaps = plantGaps(plant.id);
+    const posts = gaps?.reduce((total, g) => total + g.need, 0);
+    const low = lowStockItems(plant);
+    const shortest = (plant.inventoryItems || []).filter(i => i.dailyConsumptionRate > 0)
+        .sort((a, b) => a.timeToSurviveDays - b.timeToSurviveDays)[0];
+    const coming = arrivalsFor(plant.id).length;
+    const fleet = getVehiclesForPlant(code);
     const plantWorkers = getWorkersForPlant(plant);
     // A travelling worker is not counted at any plant.
     const activeCount = plantWorkers.filter(w => w.currentPlantId === plant.id && w.status !== 'InTransit').length;
-    const surplus = activeCount - plant.requiredWorkerCount;
-    const stockCount = (plant.inventoryItems || []).length;
 
-    const support = surplus > 0 ? ['text-emerald-400', `+${surplus} verebilir`]
-        : surplus < 0 ? ['text-rose-400', `${-surplus} kişi eksik`]
-        : ['', 'Vardiya dengede'];
-
-    const content = !activeTab ? ''
-        : activeTab === 'vehicles' ? fleetList(fleet)
-        : activeTab === 'workers' ? workerList(plant, plantWorkers, activeCount)
-        : stockList(plant);
-
-    const tab = (name, label) => `
-        <button type="button" aria-pressed="${activeTab === name}" onclick="switchPlantSubTab(${escapeAttrArg(plantCode)}, '${name}')">${label}</button>`;
+    const fact = (name, value, colour = '') => `
+        <span class="plant-fact"><small>${name}</small><span style="${colour ? `color:${colour}` : ''}">${value}</span></span>`;
+    const lists = [
+        ['vehicles', 'Filo', fleet.total, fleetList(fleet)],
+        ['workers', 'Personel', activeCount, workerList(plant, plantWorkers, activeCount)],
+        ['stock', 'Stok', (plant.inventoryItems || []).length, stockList(plant)]
+    ];
+    const arg = escapeAttrArg(code);
 
     return `
-        <article class="surface-card plant">
-            <div class="flex items-start justify-between gap-2">
-                <div role="button" tabindex="0" title="Haritada göster" onclick="showOnMap(${Number(plant.latitude)}, ${Number(plant.longitude)}, 9)" class="cursor-pointer min-w-0">
-                    <span class="eyebrow">${escapeHtml(plant.city)}</span>
-                    <h3 class="plant-name">${escapeHtml(plant.name)}</h3>
+        <article id="plant-${escapeHtml(code)}" class="fold-group plant-row" data-key="${escapeHtml(code)}">
+            <button type="button" class="plant-head" data-fold-toggle onclick="togglePlantCard(${arg})">
+                <span class="plant-title"><span class="block truncate">${escapeHtml(plant.city)}</span><small class="block truncate">${escapeHtml(plant.name)}</small></span>
+                <span class="plant-badge"><span class="badge badge-${tone}">${label}</span></span>
+                <span class="plant-load"><small>Hat yükü</small><span class="tabular-nums" style="${load > MAX_LINE_LOAD_PERCENT ? 'color:var(--bad)' : ''}">%${load.toLocaleString('tr-TR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}</span>
+                    <span class="meter"><i style="--w:${Math.min(100, load)}%;--c:${loadColour(load)}"></i></span></span>
+                ${fact('Kadro', `${activeCount} / ${Number(plant.requiredWorkerCount)}`)}
+                ${fact('Pozisyon açığı', posts ?? '—', posts > 0 ? 'var(--warn)' : '')}
+                ${fact('En kısa stok', shortest ? `${formatNumber(shortest.timeToSurviveDays)} gün` : '—', low.length ? 'var(--warn)' : '')}
+                ${fact('Yolda', coming)}
+                <i class="fa-solid fa-chevron-down chevron" aria-hidden="true"></i>
+            </button>
+            <div class="fold"><div><div class="plant-detail">
+                <div class="plant-actions">
+                    <div class="flex flex-wrap gap-1.5">${gapBadges(plant)}${low.map(i =>
+                        `<span class="badge badge-warning">${escapeHtml(i.materialName)}: ${formatNumber(i.timeToSurviveDays)} gün</span>`).join('')}</div>
+                    <div class="flex flex-wrap gap-2">
+                        ${gaps?.length ? `<button type="button" data-needs="operator" onclick="planStaffFor(${Number(plant.id)}, ${escapeAttrArg(gaps[0].role)})" class="btn btn-secondary">Personel planla</button>` : ''}
+                        ${low.length ? `<button type="button" data-needs="operator" onclick="planStockFor(${Number(plant.id)}, ${escapeAttrArg(low[0].materialCode)})" class="btn btn-secondary">Stok iste</button>` : ''}
+                        <button type="button" onclick="showOnMap(${Number(plant.latitude)}, ${Number(plant.longitude)}, 9)" class="btn btn-secondary">Haritada göster</button>
+                    </div>
                 </div>
-                <span class="badge badge-${statusTone}">${statusLabel}</span>
-            </div>
-
-            <div class="plant-figures">
-                <div class="gauge" style="--c:${loadColour(load)};--o:${(339 - 339 * Math.min(100, load) / 100).toFixed(1)}">
-                    <svg viewBox="0 0 120 120" aria-hidden="true"><circle class="track" cx="60" cy="60" r="54"/><circle class="value" cx="60" cy="60" r="54"/></svg>
-                    <div><b>%${load.toLocaleString('tr-TR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}</b><small>hat yükü</small></div>
+                ${assignmentBanner(plant)}
+                <div class="seg even" style="--n:3">
+                    <span class="seg-pill" aria-hidden="true"></span>
+                    ${lists.map(([name, title, count]) => `<button type="button" onclick="switchPlantSubTab(${arg}, '${name}')">${title} (${count})</button>`).join('')}
                 </div>
-                <div class="facts">
-                    <div><span class="muted">Kadro</span><span class="tabular-nums">${activeCount} / ${Number(plant.requiredWorkerCount)}</span></div>
-                    <div><span class="muted">Destek</span><span class="${support[0]}">${support[1]}</span></div>
-                    <div><span class="muted">Taşıma</span><span class="tabular-nums">${fleet.total} araç</span></div>
+                <div class="plant-cols" data-plant="${escapeHtml(code)}">
+                    ${lists.map(([name, title, count, content]) => `
+                        <div data-list="${name}">
+                            <h3 class="card-title">${title} <span class="muted tabular-nums">${count}</span></h3>
+                            <div data-scroll-key="${escapeHtml(code)}:${name}" class="plant-list">${content}</div>
+                        </div>`).join('')}
                 </div>
-            </div>
-
-            ${assignmentBanner(plant)}
-
-            <div class="seg even ${moved ? 'moved' : ''} ${activeTab ? '' : 'closed'}" style="--n:3;--i:${tabIndex};--from:${moved ? plantTabMove.from : tabIndex}">
-                <span class="seg-pill" aria-hidden="true"></span>
-                ${tab('vehicles', `Filo (${fleet.total})`)}
-                ${tab('workers', `Personel (${activeCount})`)}
-                ${tab('stock', `Stok (${stockCount})`)}
-            </div>
-
-            ${activeTab ? `<div data-scroll-key="${escapeHtml(plantCode)}:${activeTab}" class="plant-list">${content}</div>` : ''}
+            </div></div></div>
         </article>`;
 }
 
-// Renders all plant cards, keeping scroll positions and focus.
+const PLANT_GROUPS = [['critical', 'Acil müdahale'], ['warning', 'İzlenmeli'], ['success', 'Dengeli']];
+
+// Totals of all plants, in the same strip as the overview page.
+function renderPlantTotals(plants) {
+    const sum = (pick) => plants.reduce((total, p) => total + Number(pick(p) || 0), 0);
+    const average = plants.length ? sum(p => p.activeCapacityPercent) / plants.length : 0;
+    const over = plants.filter(p => p.activeCapacityPercent > MAX_LINE_LOAD_PERCENT).length;
+    const present = sum(p => p.currentWorkerCount);
+    const required = sum(p => p.requiredWorkerCount);
+    const known = plants.every(p => plantGaps(p.id) !== null);
+    const posts = known ? sum(p => plantGaps(p.id).reduce((total, g) => total + g.need, 0)) : 0;
+    const short = known ? plants.filter(p => plantGaps(p.id).length > 0).length : 0;
+    const low = plants.flatMap(lowStockItems).length;
+    const items = plants.flatMap(p => p.inventoryItems || []).length;
+    renderKpis('plants-summary', [
+        { label: 'Ortalama hat yükü', value: `%${formatNumber(average)}`, meter: average, meterColour: loadColour(average),
+            left: over ? `${over} tesis sınırın üzerinde` : 'Tüm tesisler sınırın altında', right: `Sınır %${MAX_LINE_LOAD_PERCENT}` },
+        { label: 'Toplam kadro', value: present, meter: required ? present / required * 100 : 0,
+            left: `Gereken ${required}`, right: present >= required ? `+${present - required} fazla` : `${required - present} eksik` },
+        { label: 'Pozisyon açığı', value: known ? posts : '—', colour: posts > 0 ? 'var(--warn)' : '',
+            meter: known && required ? (required - posts) / required * 100 : 0, meterColour: posts > 0 ? 'var(--warn)' : 'var(--ok)',
+            left: short ? `${short} tesiste` : 'Açık yok', right: known && required ? `Dolu %${formatNumber((required - posts) / required * 100)}` : '' },
+        { label: 'Azalan stok', value: low, colour: low > 0 ? 'var(--warn)' : '',
+            meter: items ? (items - low) / items * 100 : 0, meterColour: low > 0 ? 'var(--warn)' : 'var(--ok)',
+            left: `${CRITICAL_STOCK_DAYS} gün veya emniyet altı`, right: `${items} kayıt` }
+    ]);
+}
+
+// Renders the plants page. Unchanged rows stay in the page, so refreshes do not disturb it.
 function renderPlantCards(plants) {
     const container = document.getElementById('plant-cards-container');
     if (!container) return;
+    renderPlantTotals(plants);
 
-    // The radar refresh calls this often: rebuild only when something visible changed.
-    const html = plants.map(plantCard).join('');
-    if (html === plantCardsHtml) return;
-    plantCardsHtml = html;
-
-    // Remember where each list was scrolled and which control had the focus.
-    const scrollPositions = new Map(
-        [...container.querySelectorAll('[data-scroll-key]')].map(el => [el.dataset.scrollKey, el.scrollTop]));
-    const focusedHandler = container.contains(document.activeElement)
-        ? document.activeElement.getAttribute('onclick')
-        : null;
-
-    container.innerHTML = html;
-
-    container.querySelectorAll('[data-scroll-key]').forEach(el => {
-        el.scrollTop = scrollPositions.get(el.dataset.scrollKey) || 0;
+    const scrolled = new Map([...container.querySelectorAll('[data-scroll-key]')].map(el => [el.dataset.scrollKey, el.scrollTop]));
+    if (!container.querySelector('[data-group]')) {
+        container.innerHTML = PLANT_GROUPS.map(([tone, title]) => `
+            <section data-group="${tone}" class="surface-card plant-group">
+                <div class="card-head"><h2 class="card-title"><span class="tone-dot" aria-hidden="true"></span>${title}</h2><span class="card-sub"></span></div>
+                <div></div>
+            </section>`).join('');
+    }
+    PLANT_GROUPS.forEach(([tone], i) => {
+        const group = plants.filter(p => plantCondition(p)[1] === tone)
+            .sort((a, b) => b.activeCapacityPercent - a.activeCapacityPercent);
+        const section = container.children[i];
+        section.classList.toggle('hidden', group.length === 0);
+        section.querySelector('.card-sub').textContent = `${group.length} tesis`;
+        syncList(section.lastElementChild, group.map(plantRow));
     });
-    findByHandler(focusedHandler, container)?.focus({ preventScroll: true });
+    applyPlantView(container);
+    container.querySelectorAll('[data-scroll-key]').forEach(el => {
+        const top = scrolled.get(el.dataset.scrollKey);
+        if (top && el.scrollTop !== top) el.scrollTop = top;
+    });
 }

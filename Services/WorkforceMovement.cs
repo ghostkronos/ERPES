@@ -50,6 +50,14 @@ public static class WorkforceMovement
             host.CurrentWorkerCount = Math.Max(0, host.CurrentWorkerCount - 1);
             host.ActiveCapacityPercent = Math.Round(host.ActiveCapacityPercent + 6.5, 1);
             worker.RestUntil = at + Rest;
+            // Called back early: only the days worked cost and save something.
+            if (at < order.EndDate)
+            {
+                var served = (decimal)Math.Clamp((at - order.StartDate) / (order.EndDate - order.StartDate), 0, 1);
+                order.PreventedPenaltyAmount = Math.Round(order.PreventedPenaltyAmount * served, 0);
+                order.EstimatedCost = CostModel.StaffTravelCost
+                    + Math.Round((order.EstimatedCost - CostModel.StaffTravelCost) * served, 0);
+            }
         }
         // The home plant takes the worker back in either case.
         home.CurrentWorkerCount++;

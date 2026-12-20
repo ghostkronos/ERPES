@@ -115,6 +115,95 @@ public class ReportsController : ControllerBase
             .ToListAsync());
     }
 
+    /// <summary>Current stock rows with the quantities received and sent in the period.</summary>
+    [HttpGet("stock")]
+    public async Task<ActionResult<List<StockReportDto>>> GetStock(
+        [FromQuery] string? from, [FromQuery] string? to, [FromQuery] string? plantId)
+    {
+        if (!TryParse(from, to, plantId, out var filter, out var error)) return BadRequest(new { error });
+
+        var items = await _dbContext.InventoryItems.AsNoTracking().Include(i => i.Plant)
+            .Where(i => filter.PlantId == null || i.PlantId == filter.PlantId)
+            .OrderBy(i => i.PlantId).ThenBy(i => i.MaterialCode)
+            .ToListAsync();
+        var orders = await InPeriod(_dbContext.MaterialTransferOrders.AsNoTracking(), filter)
+            .Where(o => o.Status == "InTransit" || o.Status == "Delivered")
+            .ToListAsync();
+
+        return Ok(items.Select(i =>
+        {
+            var moved = orders.Where(o => o.MaterialCode == i.MaterialCode).ToList();
+            return new StockReportDto(i.Plant!.Code, i.Plant.Name, i.MaterialCode, i.MaterialName, i.Unit, i.Quantity,
+                i.SafetyStockThreshold, i.DailyConsumptionRate, i.TimeToSurviveDays,
+                moved.Where(o => o.ToPlantId == i.PlantId && o.Status == "Delivered").Sum(o => o.Quantity),
+                moved.Where(o => o.FromPlantId == i.PlantId).Sum(o => o.Quantity));
+        }).ToList());
+    }
+
+    /// <summary>Totals and one row per plant for the period.</summary>
+    [HttpGet("overview")]
+    public async Task<ActionResult<ReportOverviewDto>> GetOverview(
+        [FromQuery] string? from, [FromQuery] string? to, [FromQuery] string? plantId)
+    {
+        if (!TryParse(from, to, plantId, out var filter, out var error)) return BadRequest(new { error });
+
+        var staffing = await Staffing.LoadAsync(_dbContext);
+        var items = await _dbContext.InventoryItems.AsNoTracking().ToListAsync();
+        var materials = await InPeriod(_dbContext.MaterialTransferOrders.AsNoTracking(), filter).ToListAsync();
+        var staff = await InPeriod(_dbContext.WorkerTransferOrders.AsNoTracking(), filter).ToListAsync();
+        var alerts = await InPeriod(_dbContext.ExternalTelemetryAlerts.AsNoTracking(), filter)
+            .Where(a => filter.PlantId == null || a.TargetPlantId == filter.PlantId)
+            .ToListAsync();
+
+        var plants = staffing.Plants.Where(p => filter.PlantId == null || p.Id == filter.PlantId).Select(p =>
+        {
+            var shipmentsIn = materials.Where(o => o.ToPlantId == p.Id && KpiCalculator.IsExecuted(o.Status)).ToList();
+            var staffIn = staff.Where(o => o.ToPlantId == p.Id && KpiCalculator.IsExecuted(o.Status)).ToList();
+            var own = alerts.Where(a => a.TargetPlantId == p.Id).ToList();
+            return new PlantReportDto(p.Code, p.Name, p.ActiveCapacityPercent, p.CurrentWorkerCount, p.RequiredWorkerCount,
+                RoleRequirements.Roles.Sum(role => staffing.Need(p, role)),
+                items.Count(i => i.PlantId == p.Id && i.Quantity < i.SafetyStockThreshold),
+                own.Count, own.Sum(a => a.RiskPenaltyAmount),
+                shipmentsIn.Count, materials.Count(o => o.FromPlantId == p.Id && KpiCalculator.IsExecuted(o.Status)),
+                staffIn.Count, staff.Count(o => o.FromPlantId == p.Id && KpiCalculator.IsExecuted(o.Status)),
+                shipmentsIn.Sum(o => o.EstimatedCost) + staffIn.Sum(o => o.EstimatedCost),
+                shipmentsIn.Sum(o => o.PreventedPenaltyAmount) + staffIn.Sum(o => o.PreventedPenaltyAmount));
+        }).ToList();
+
+        // Every recommendation belongs to one alert; its orders say how it was decided.
+        var materialIds = alerts.Select(a => a.AssociatedMaterialTransferOrderId).OfType<int>().ToList();
+        var decisions = await _dbContext.MaterialTransferOrders.AsNoTracking()
+            .Where(o => materialIds.Contains(o.Id)).Select(o => o.Status).ToListAsync();
+        // Orders and shortages outside the period too, so every order finds its own alert.
+        var shortages = await _dbContext.ExternalTelemetryAlerts.AsNoTracking()
+            .Where(a => a.AssociatedWorkerTransferOrderId != null).ToListAsync();
+        var crews = KpiCalculator.ShortageOrders(shortages,
+            await _dbContext.WorkerTransferOrders.AsNoTracking().ToListAsync());
+        // A crew is one decision: sending any of its workers accepts it.
+        decisions.AddRange(alerts.Where(a => crews.ContainsKey(a.Id))
+            .Select(a => crews[a.Id].Select(o => o.Status)
+                .OrderBy(s => IsAccepted(s) ? 0 : s == "Proposed" ? 1 : s == "Rejected" ? 2 : 3).First()));
+
+        return Ok(new ReportOverviewDto(
+            new ReportSummaryDto(alerts.Count, alerts.Sum(a => a.RiskPenaltyAmount),
+                plants.Sum(p => p.SavedEur), plants.Sum(p => p.CostEur),
+                decisions.Count(IsAccepted),
+                decisions.Count(s => s == "Rejected"),
+                decisions.Count(s => s == "Proposed")),
+            plants));
+    }
+
+    private static bool IsAccepted(string status) => KpiCalculator.IsExecuted(status) || status == "Recalled";
+
+    private static IQueryable<MaterialTransferOrder> InPeriod(IQueryable<MaterialTransferOrder> query, Filter filter) => query
+        .Where(o => (filter.Start == null || o.CreatedAt >= filter.Start) && (filter.End == null || o.CreatedAt < filter.End));
+
+    private static IQueryable<WorkerTransferOrder> InPeriod(IQueryable<WorkerTransferOrder> query, Filter filter) => query
+        .Where(o => (filter.Start == null || o.CreatedAt >= filter.Start) && (filter.End == null || o.CreatedAt < filter.End));
+
+    private static IQueryable<ExternalTelemetryAlert> InPeriod(IQueryable<ExternalTelemetryAlert> query, Filter filter) => query
+        .Where(a => (filter.Start == null || a.CreatedAt >= filter.Start) && (filter.End == null || a.CreatedAt < filter.End));
+
     // Parameters arrive as text so that every bad value gets the same Turkish error shape.
     private static bool TryParse(string? from, string? to, string? plantId, out Filter filter, out string error)
     {

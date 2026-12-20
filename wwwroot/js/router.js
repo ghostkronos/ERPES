@@ -7,6 +7,7 @@ const PAGES = {
     kriz: { title: 'Kriz Merkezi' },
     tesisler: { title: 'Tesisler' },
     personel: { title: 'Personel' },
+    stok: { title: 'Stok' },
     kayitlar: { title: 'Kayıtlar' },
     raporlar: { title: 'Raporlar' },
     simulasyon: { title: 'Simülasyon', needs: 'admin' },
@@ -91,7 +92,7 @@ function applyRoute() {
 
     if (!changed) return;
 
-    window.scrollTo(0, 0);
+    window.scrollTo({ top: 0, behavior: 'instant' }); // a smooth one would fight a later scroll to a card
     placeMap(key);
     window.requestAnimationFrame(moveMapSegment);
     if (key === 'tesisler') animatePlantCards();
@@ -99,8 +100,9 @@ function applyRoute() {
     if (key === 'personel') {
         populateMatcherOptions();
         renderWorkerDirectory();
-        refreshSkillMatrix();
     }
+    refreshStaffing();
+    if (key === 'stok') openStockPage();
     if (key === 'kayitlar') refreshAuditLog();
     if (key === 'raporlar') openReportsPage();
 }

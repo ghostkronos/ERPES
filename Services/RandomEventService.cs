@@ -83,7 +83,8 @@ public sealed class RandomEventService : BackgroundService
             .ToListAsync();
         if (alerts.Count >= MaxActiveEvents) return false;
         var activeHolds = alerts.Where(a => a.HoldUntil > simNow).ToList();
-        var inventory = await db.InventoryItems.AsNoTracking().ToListAsync();
-        return _channel.Writer.TryWrite(EventCatalog.RandomEvent(simNow, activeHolds, inventory));
+        var stock = await StockSelection.LoadAsync(db);
+        var shortages = WorkforceSelection.AnswerableShortages(await Staffing.LoadAsync(db), simNow);
+        return _channel.Writer.TryWrite(EventCatalog.RandomEvent(simNow, activeHolds, stock, shortages));
     }
 }

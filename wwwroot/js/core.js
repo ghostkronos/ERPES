@@ -91,6 +91,47 @@ function syncList(container, items) {
     }
 }
 
+// Fills a .kpis strip. Entries: { label, value, colour, meter (0-100), meterColour, left, right }.
+// The elements stay in the page, so numbers update in place and the meters glide.
+function renderKpis(id, entries) {
+    const box = document.getElementById(id);
+    if (box.childElementCount !== entries.length) {
+        box.innerHTML = entries.map(() => `
+            <div class="kpi"><div class="eyebrow"></div><div class="kpi-value"></div><div class="meter"><i></i></div>
+                <div class="kpi-foot"><span class="truncate"></span><span class="whitespace-nowrap"></span></div></div>`).join('');
+    }
+    entries.forEach((entry, i) => {
+        const [label, value, meter, foot] = box.children[i].children;
+        label.textContent = entry.label;
+        value.textContent = entry.value;
+        value.style.color = entry.colour || '';
+        meter.firstElementChild.style.setProperty('--w', `${Math.max(0, Math.min(100, entry.meter || 0))}%`);
+        meter.firstElementChild.style.setProperty('--c', entry.meterColour || 'var(--accent)');
+        foot.children[0].textContent = entry.left || '';
+        foot.children[1].textContent = entry.right || '';
+    });
+}
+
+// Opens and closes the .fold-group rows of a list to match a set of keys. The state is kept out of
+// the rows' markup, so toggling only moves a class and the height can animate.
+function applyFolds(container, openKeys) {
+    container?.querySelectorAll('.fold-group').forEach(group => {
+        const open = openKeys.has(group.dataset.key);
+        group.classList.toggle('open', open);
+        group.querySelector('[data-fold-toggle]').setAttribute('aria-expanded', String(open));
+    });
+}
+
+// Replaces a table's markup, keeping its horizontal scroll and the focused control.
+function replaceKeepingPlace(box, html) {
+    const scrolled = box.querySelector('.table-scroll')?.scrollLeft || 0;
+    const handler = box.contains(document.activeElement) ? document.activeElement.getAttribute('onclick') : null;
+    box.innerHTML = html;
+    const scroller = box.querySelector('.table-scroll');
+    if (scroller) scroller.scrollLeft = scrolled;
+    findByHandler(handler, box)?.focus({ preventScroll: true });
+}
+
 // Dialogs move focus inside, keep Tab inside and give focus back when closed.
 let dialogReturnFocus = null;
 

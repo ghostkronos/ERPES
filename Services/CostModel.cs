@@ -22,6 +22,9 @@ public static class CostModel
     /// <summary>Penalty per missing specialist per day.</summary>
     private const decimal ShortagePenaltyPerWorkerDay = 3_000m;
 
+    /// <summary>Fixed travel cost of one staff assignment.</summary>
+    public const decimal StaffTravelCost = 200m;
+
     private const double RoadFactor = 1.3; // road distance versus straight line
     private const double EarthRadiusKm = 6371;
 
@@ -42,7 +45,8 @@ public static class CostModel
     public static decimal PartialDeliverySaving(string materialCode, decimal fullSaving, double movedQuantity) =>
         Math.Min(fullSaving, Math.Round((decimal)movedQuantity * RateFor(materialCode), 0));
 
-    private static decimal RateFor(string materialCode) =>
+    /// <summary>Penalty for one unit of the material that cannot be supplied.</summary>
+    public static decimal RateFor(string materialCode) =>
         PenaltyPerUnit.GetValueOrDefault(materialCode, DefaultPenaltyPerUnit);
 
     /// <summary>Fixed handling fee plus a per-kilometre rate over the estimated road distance.</summary>
@@ -56,6 +60,13 @@ public static class CostModel
 
     /// <summary>Penalty for leaving a number of specialist posts empty for a number of days.</summary>
     public static decimal WorkerShortagePenalty(int workers, int days) => workers * days * ShortagePenaltyPerWorkerDay;
+
+    /// <summary>The number of posts behind a shortage penalty, the inverse of <see cref="WorkerShortagePenalty"/>.</summary>
+    public static int WorkersShort(decimal penalty, int days) =>
+        (int)Math.Round(penalty / (days * ShortagePenaltyPerWorkerDay));
+
+    /// <summary>Cost of one assignment: daily allowance plus the fixed travel cost.</summary>
+    public static decimal StaffCost(decimal dailyAllowance, int days) => dailyAllowance * days + StaffTravelCost;
 
     /// <summary>Great-circle distance in km (haversine) between two plants.</summary>
     private static double DistanceKm(Plant a, Plant b)

@@ -31,6 +31,7 @@ public static class AuditActions
 {
     public const string MaterialApproved = "MaterialApproved";
     public const string MaterialRejected = "MaterialRejected";
+    public const string MaterialDispatched = "MaterialDispatched";
     public const string MaterialDelivered = "MaterialDelivered";
     public const string ClockChanged = "ClockChanged";
     public const string WorkerApproved = "WorkerApproved";

@@ -15,3 +15,24 @@ public record TransferReportDto(
 public record MobilityReportDto(
     int Id, DateTime CreatedAt, string Status, string WorkerName, string Role, string FromPlantCode, string ToPlantCode,
     DateTime StartDate, DateTime EndDate, decimal CostEur, decimal SavedEur);
+
+/// <summary>Current stock of one material at one plant, with what moved in the period.</summary>
+public record StockReportDto(
+    string PlantCode, string PlantName, string MaterialCode, string MaterialName, string Unit, double Quantity,
+    double SafetyStock, double DailyConsumption, double DaysLeft, double Received, double Sent);
+
+/// <summary>
+/// One plant over the period. Cost and savings belong to the plant that was helped. Load, crew and open
+/// posts are current values.
+/// </summary>
+public record PlantReportDto(
+    string PlantCode, string PlantName, double LoadPercent, int Workers, int RequiredWorkers, int OpenPosts,
+    int LowStockItems, int Disruptions, decimal RiskEur, int ShipmentsIn, int ShipmentsOut, int StaffIn, int StaffOut,
+    decimal CostEur, decimal SavedEur);
+
+/// <summary>Totals of the period. Decisions count recommendations, not single orders.</summary>
+public record ReportSummaryDto(
+    int Disruptions, decimal RiskEur, decimal SavedEur, decimal CostEur, int Approved, int Rejected, int Pending);
+
+/// <summary>Summary and plant rows of one filter.</summary>
+public record ReportOverviewDto(ReportSummaryDto Summary, List<PlantReportDto> Plants);
