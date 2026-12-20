@@ -30,8 +30,7 @@ async function loadSession() {
     // Avatar initials from the first two name parts.
     const initials = currentUser.fullName.split(/\s+/).filter(Boolean).slice(0, 2)
         .map(part => part[0].toLocaleUpperCase('tr-TR')).join('');
-    document.getElementById('user-initials').textContent = initials;
-    document.getElementById('user-name').textContent = currentUser.fullName;
+    document.getElementById('drawer-initials').textContent = initials;
     document.getElementById('user-role').textContent = currentUser.isGuest
         ? 'Yalnız izleme' : ROLE_LABELS[currentUser.role] || currentUser.role;
     document.getElementById('user-menu-name').textContent = currentUser.fullName;
@@ -42,12 +41,34 @@ async function loadSession() {
     if (currentUser.isGuest) watchInactiveControls();
 }
 
-// Opens or closes the user menu.
-function toggleUserMenu(force) {
-    const menu = document.getElementById('user-menu');
-    const open = force ?? menu.classList.contains('hidden');
-    menu.classList.toggle('hidden', !open);
-    document.getElementById('user-menu-button').setAttribute('aria-expanded', String(open));
+// Opens the side menu: profile on top, then the home page, records and reports.
+function openSideMenu() {
+    closeController?.abort();
+    document.getElementById('side-menu').classList.remove('closing');
+    setModalOpen('side-menu', true);
+}
+
+// Slides the side menu out, then closes it; focus goes back to the button that opened it.
+function closeSideMenu() {
+    const menu = document.getElementById('side-menu');
+    if (menu.classList.contains('hidden') || menu.classList.contains('closing')) return;
+    const finish = () => {
+        closeController?.abort();
+        menu.classList.remove('closing');
+        setModalOpen('side-menu', false);
+    };
+    menu.classList.add('closing');
+    // Without animation (reduced motion) there is no end event to wait for.
+    if (getComputedStyle(menu).animationName === 'none') finish();
+    else menu.addEventListener('animationend', (e) => { if (e.target === menu) finish(); }, { signal: closeSignal() });
+}
+
+// One pending close at a time: a new close or a reopen drops the previous listener.
+let closeController = null;
+function closeSignal() {
+    closeController?.abort();
+    closeController = new AbortController();
+    return closeController.signal;
 }
 
 // Ends the session and returns to the sign-in page.
@@ -81,9 +102,8 @@ function showPasswordError(message) {
 
 // Opens the password dialog with a clean form.
 function openAccountModal() {
-    toggleUserMenu(false);
-    // The menu item is hidden now; the dialog returns focus to the menu button instead.
-    document.getElementById('user-menu-button').focus();
+    // Focus goes back to the button that opened the menu, then the dialog takes it.
+    closeSideMenu();
     document.getElementById('password-form').reset();
     showPasswordError('');
     setModalOpen('account-modal', true);
@@ -214,14 +234,9 @@ document.addEventListener('DOMContentLoaded', () => {
         const button = e.target.closest('[data-save-role]');
         if (button) saveUserRole(button.parentElement.querySelector('select'));
     });
-    document.addEventListener('click', (e) => {
-        if (!e.target.closest('#user-menu-root')) toggleUserMenu(false);
-    });
     document.addEventListener('keydown', (e) => {
         if (e.key !== 'Escape') return;
-        const menuHadFocus = document.getElementById('user-menu').contains(document.activeElement);
-        toggleUserMenu(false);
-        if (menuHadFocus) document.getElementById('user-menu-button').focus();
+        closeSideMenu();
         setModalOpen('account-modal', false);
     });
 });
