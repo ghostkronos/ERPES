@@ -85,6 +85,8 @@ function applyRoute() {
         if (link.dataset.nav === key) link.setAttribute('aria-current', 'page');
         else link.removeAttribute('aria-current');
     });
+    // Pages kept in the side menu mark the menu button instead.
+    document.getElementById('menu-button').classList.toggle('has-current', Boolean(document.querySelector('#side-menu [aria-current]')));
     document.getElementById('page-title').textContent = PAGES[key].title;
     document.title = `${PAGES[key].title} — ERPES Kontrol Kulesi`;
     // Role-gated entries appear after the session loads, which moves the others.
