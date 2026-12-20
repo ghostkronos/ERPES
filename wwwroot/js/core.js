@@ -60,8 +60,42 @@ function findByHandler(handler, root = document) {
         : null;
 }
 
+// Parses markup with one root element.
+function elementFrom(html) {
+    const template = document.createElement('template');
+    template.innerHTML = html.trim();
+    return template.content.firstElementChild;
+}
+
+// Applies the differences between two versions of a node's markup to the node itself. State added at
+// run time (open class, pressed buttons, scroll position) is in neither version and stays.
+function patchNode(live, was, now) {
+    if (was.isEqualNode(now)) return;
+    const changedKind = live.nodeName !== now.nodeName || was.nodeName !== now.nodeName ||
+        (now.nodeType === Node.ELEMENT_NODE && was.getAttribute('data-needs') !== now.getAttribute('data-needs'));
+    if (changedKind) return live.replaceWith(now.cloneNode(true));
+    if (now.nodeType !== Node.ELEMENT_NODE) {
+        live.data = now.data;
+        return;
+    }
+    [...now.attributes].forEach(({ name, value }) => {
+        if (was.getAttribute(name) !== value) live.setAttribute(name, value);
+    });
+    [...was.attributes].forEach(({ name }) => {
+        if (!now.hasAttribute(name)) live.removeAttribute(name);
+    });
+    const [liveNodes, wasNodes, nowNodes] = [live, was, now].map(node => [...node.childNodes]);
+    if (liveNodes.length !== wasNodes.length) return live.replaceChildren(...now.cloneNode(true).childNodes);
+    nowNodes.forEach((node, i) => {
+        if (i < liveNodes.length) patchNode(liveNodes[i], wasNodes[i], node);
+        else live.append(node.cloneNode(true));
+    });
+    liveNodes.slice(nowNodes.length).forEach(node => node.remove());
+}
+
 // Brings a list in line with `items` (one root element each) and leaves unchanged entries in the
-// page, so a live update neither replays their animations nor takes the focus away.
+// page, so a live update neither replays their animations nor takes the focus away. A changed entry
+// with a data-key is updated in place, so an open row does not close and unfold again.
 function syncList(container, items) {
     if (!container) return;
     const focused = container.contains(document.activeElement) ? document.activeElement : null;
@@ -69,17 +103,27 @@ function syncList(container, items) {
     const linkIndex = focused ? [...container.querySelectorAll('a[href]')].indexOf(focused) : -1;
 
     const kept = new Map();
+    const changed = new Map();
     [...container.children].forEach(node => {
         if (items.includes(node.sourceHtml) && !kept.has(node.sourceHtml)) kept.set(node.sourceHtml, node);
+        else if (node.sourceHtml && node.dataset.key) changed.set(node.dataset.key, node);
         else node.remove();
     });
+    items.filter(html => changed.size > 0 && !kept.has(html)).forEach(html => {
+        const now = elementFrom(html);
+        const node = changed.get(now.dataset.key);
+        if (!node) return;
+        changed.delete(now.dataset.key);
+        patchNode(node, elementFrom(node.sourceHtml), now);
+        node.sourceHtml = html;
+        kept.set(html, node);
+    });
+    changed.forEach(node => node.remove());
     items.forEach((html, i) => {
         let node = kept.get(html);
         kept.delete(html);
         if (!node) {
-            const template = document.createElement('template');
-            template.innerHTML = html.trim();
-            node = template.content.firstElementChild;
+            node = elementFrom(html);
             node.sourceHtml = html;
         }
         if (container.children[i] !== node) container.insertBefore(node, container.children[i] || null);
