@@ -194,7 +194,7 @@ function toggleLiveVessels() {
     applyLiveVesselVisibility();
 }
 
-// Focus requested while the map was on a hidden page; applied when it becomes visible.
+// Focus requested while the map was on a hidden page: a function run when it becomes visible.
 let pendingMapFocus = null;
 
 // True when the map container is laid out on screen.
@@ -212,7 +212,7 @@ function focusMapOn(lat, lng, zoom = 9) {
     if (!map) return;
     // Leaflet cannot animate a zero-sized (hidden) map.
     if (!isMapVisible()) {
-        pendingMapFocus = [lat, lng, zoom];
+        pendingMapFocus = () => map.setView([lat, lng], zoom);
         return;
     }
     map.flyTo([lat, lng], zoom, { duration: 1.0 });
@@ -221,9 +221,9 @@ function focusMapOn(lat, lng, zoom = 9) {
 // Applies a focus that was queued while the map was hidden.
 function applyPendingFocus() {
     if (!pendingMapFocus || !isMapVisible()) return;
-    const [lat, lng, zoom] = pendingMapFocus;
+    const focus = pendingMapFocus;
     pendingMapFocus = null;
-    map.setView([lat, lng], zoom);
+    focus();
 }
 
 // Explicit "show me" click: opens the map page if the map is not on screen.
@@ -232,7 +232,42 @@ function showOnMap(lat, lng, zoom = 9) {
         focusMapOn(lat, lng, zoom);
         return;
     }
-    pendingMapFocus = [lat, lng, zoom];
+    pendingMapFocus = () => map.setView([lat, lng], zoom);
+    navigateTo('harita');
+}
+
+// Explicit "show me" click on shipments or staff moves: fits their plants and road routes on the map.
+function showOrdersOnMap(kind, orderIds) {
+    const orders = ((kind === 'worker' ? currentState?.workerTransfers : currentState?.materialTransfers) || [])
+        .filter(o => orderIds.includes(o.id));
+    const plants = currentState?.plants || [];
+    const points = [];
+    const units = new Set();
+    orders.forEach(order => {
+        const from = plants.find(p => p.id === order.fromPlantId);
+        const to = plants.find(p => p.id === order.toPlantId);
+        [from, to].filter(Boolean).forEach(p => points.push([p.latitude, p.longitude]));
+        // Staff on the same route share one shuttle.
+        const unit = (currentRadar?.landVehicles || []).find(lv => kind === 'worker'
+            ? isShuttleUnit(lv) && lv.sourcePlantCode === from?.code && lv.targetPlantCode === to?.code
+            : lv.vehicleCode === `ACİL-SEVKIYAT-${order.id}`);
+        if (unit) units.add(unit);
+    });
+    if (!map || points.length === 0) return;
+    units.forEach(unit => points.push(...(unit.path || [])));
+
+    // The routes must not stay hidden behind a map filter.
+    if (onlyAffected) toggleOnlyAffected();
+    if (activeRadarFilter !== 'all' && activeRadarFilter !== 'land') setMapFilter('all');
+    selectUnitRoute(units.size === 1 ? unitCode([...units][0]) : null);
+
+    const bounds = L.latLngBounds(points);
+    const options = { padding: [50, 50], maxZoom: 9 };
+    if (isMapVisible()) {
+        map.flyToBounds(bounds, { ...options, duration: 1.0 });
+        return;
+    }
+    pendingMapFocus = () => map.fitBounds(bounds, options);
     navigateTo('harita');
 }
 
