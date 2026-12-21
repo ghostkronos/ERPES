@@ -442,7 +442,7 @@ function drawRadarUnits(radar) {
 
         const m = L.marker([v.latitude, v.longitude], { icon }).addTo(vesselLayerGroup);
         m.bindTooltip(`${escapeHtml(v.vesselName)} · ${escapeHtml(v.eta)}`, { direction: 'top', offset: [0, -8] });
-        nameMarker(m, `${v.vesselName}, şirket gemisi`);
+        nameMarker(m, `${v.vesselName}, tedarik gemisi`);
         m.on('click', () => openVehicleDetailModal('sea', v.mmsi));
         trackUnit(m, v, true);
     });
@@ -467,7 +467,7 @@ function drawRadarUnits(radar) {
 
         const m = L.marker([a.latitude, a.longitude], { icon }).addTo(isCargo ? aircraftLayerGroup : trafficLayerGroup);
         m.bindTooltip(`${escapeHtml(callsign)} · ${escapeHtml(a.eta)}`, { direction: 'top', offset: [0, -6] });
-        nameMarker(m, `${callsign}, ${isCargo ? 'şirket kargo uçağı' : 'canlı kargo uçuşu'}`);
+        nameMarker(m, `${callsign}, ${isCargo ? 'tedarik uçağı' : 'canlı kargo uçuşu'}`);
         m.on('click', () => openVehicleDetailModal('air', callsign));
         trackUnit(m, a, true);
     });
