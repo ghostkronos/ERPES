@@ -99,7 +99,7 @@ function openVehicleDetailModal(type, code) {
             showOnMap(lv.latitude, lv.longitude, 9);
         };
     } else if (type === 'air') {
-        // Aircraft: company flight panel, replaced by a facts list for non-company traffic.
+        // Aircraft: supply flight panel (outside carriers), replaced by a facts list for unrelated traffic.
         const a = (currentRadar?.aircraft || []).find(x => x.callsign === code);
         if (!a) return;
         unit = a;
@@ -117,8 +117,8 @@ function openVehicleDetailModal(type, code) {
                     <div class="font-semibold text-white font-mono">${escapeHtml(a.callsign)} (${escapeHtml(a.icao24)})</div>
                 </div>
                 <div>
-                    <div class="text-[11px] text-zinc-400">Operatör & Ekip</div>
-                    <div class="font-semibold text-white">${escapeHtml(a.pilotOrOperator || 'Hava Kargo Filosu')}</div>
+                    <div class="text-[11px] text-zinc-400">Taşıyıcı ve kaptan</div>
+                    <div class="font-semibold text-white">${escapeHtml(a.pilotOrOperator || 'Hava kargo firması')}</div>
                     <div class="text-[11px] text-amber-300">${escapeHtml(a.originCountry)}</div>
                 </div>
             </div>
@@ -171,7 +171,7 @@ function openVehicleDetailModal(type, code) {
                 <dl class="grid grid-cols-2 gap-3 bg-zinc-950 p-3 rounded-xl border border-zinc-800">
                     ${facts.map(([label, value]) => `<div><dt class="text-xs text-zinc-400">${label}</dt><dd class="font-semibold text-white font-mono">${escapeHtml(value)}</dd></div>`).join('')}
                 </dl>
-                <p class="text-xs text-zinc-400 leading-relaxed">Açık ADS-B verisi; uçuş, çağrı kodundan kargo seferi olarak tanınır. Şirket filosuna ait değildir; yük ve rota bilgisi yoktur.</p>`;
+                <p class="text-xs text-zinc-400 leading-relaxed">Açık ADS-B verisi; uçuş, çağrı kodundan kargo seferi olarak tanınır. Tedarik ağımızın parçası değildir; yük ve rota bilgisi yoktur.</p>`;
         }
 
         focusBtn.onclick = () => {
@@ -179,7 +179,7 @@ function openVehicleDetailModal(type, code) {
             showOnMap(a.latitude, a.longitude, 8);
         };
     } else if (type === 'sea') {
-        // Company container ship.
+        // Outside carrier's container ship bringing stock.
         const v = (currentRadar?.vessels || []).find(x => x.mmsi === code);
         if (!v) return;
         unit = v;
@@ -197,7 +197,7 @@ function openVehicleDetailModal(type, code) {
                     <div class="font-semibold text-white font-mono">${escapeHtml(v.vesselName)} • ${escapeHtml(v.mmsi)}</div>
                 </div>
                 <div>
-                    <div class="text-[11px] text-zinc-400">Deniz Acentesi & Kaptan</div>
+                    <div class="text-[11px] text-zinc-400">Taşıyıcı ve kaptan</div>
                     <div class="font-semibold text-white">${escapeHtml(v.captainOrAgency || 'Deniz Lojistik Hattı')}</div>
                 </div>
             </div>
@@ -271,7 +271,7 @@ function openVehicleDetailModal(type, code) {
             <dl class="grid grid-cols-2 gap-3 bg-zinc-950 p-3 rounded-xl border border-zinc-800">
                 ${facts.map(([label, value]) => `<div class="min-w-0"><dt class="text-xs text-zinc-400">${label}</dt><dd class="font-semibold text-white font-mono break-words">${escapeHtml(value)}</dd></div>`).join('')}
             </dl>
-            <p class="text-xs text-zinc-400 leading-relaxed">Açık AIS verisi; varış bilgisi geminin kendi bildirimidir. Şirket filosuna ait değildir.</p>`;
+            <p class="text-xs text-zinc-400 leading-relaxed">Açık AIS verisi; varış bilgisi geminin kendi bildirimidir. Tedarik ağımızın parçası değildir.</p>`;
 
         focusBtn.onclick = () => {
             closeVehicleDetailModal();

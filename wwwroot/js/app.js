@@ -189,7 +189,7 @@ async function fetchRadar() {
                 .replace(/ \(kaynak: Open Waters AIS\)|: Open Waters AIS$/, '');
             if (sourceBadgeEl) {
                 const totalVehicles = (radar.landVehicles || []).length + companyFlights.length + (radar.vessels || []).length;
-                sourceBadgeEl.innerText = `Şirket filosu: ${totalVehicles} araç`;
+                sourceBadgeEl.innerText = `Tedarik ağı: ${totalVehicles} araç`;
             }
             // New counts change the width of the filter buttons.
             moveMapSegment();
